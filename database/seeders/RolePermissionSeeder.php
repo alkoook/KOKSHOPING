@@ -1,0 +1,204 @@
+<?php
+
+namespace Database\Seeders;
+
+use Illuminate\Database\Seeder;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+
+class RolePermissionSeeder extends Seeder
+{
+    /**
+     * Run the database seeds.
+     */
+    public function run(): void
+    {
+        /*
+        |--------------------------------------------------------------------------
+        | Clear Spatie Permission Cache
+        |--------------------------------------------------------------------------
+        */
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        /*
+        |--------------------------------------------------------------------------
+        | Permissions
+        |--------------------------------------------------------------------------
+        */
+        $permissions = [
+            'dashboard.view',
+
+            // Catalog
+            'catalog.view',
+            'products.create',
+            'products.update',
+            'products.delete',
+            'categories.manage',
+            'brands.manage',
+            'attributes.manage',
+
+            // Inventory
+            'inventory.view',
+            'inventory.adjust',
+
+            // Sales
+            'sales.view',
+            'sales.create',
+            'sales.refund',
+
+            // Purchases
+            'purchases.view',
+            'purchases.create',
+            'purchases.return',
+
+            // Orders
+            'orders.view',
+            'orders.update',
+
+            // Parties
+            'customers.manage',
+            'suppliers.manage',
+
+            // Finance
+            'expenses.manage',
+
+            // Reports
+            'reports.view',
+
+            // Administration
+            'users.manage',
+            'settings.manage',
+            'audit.view',
+        ];
+
+        /*
+        |--------------------------------------------------------------------------
+        | Create Permissions
+        |--------------------------------------------------------------------------
+        */
+        foreach ($permissions as $permission) {
+            Permission::findOrCreate($permission, 'web');
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | IMPORTANT:
+        | Refresh Spatie cache after creating permissions and before assigning
+        | them to roles.
+        |--------------------------------------------------------------------------
+        */
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        /*
+        |--------------------------------------------------------------------------
+        | Get Web Permissions Only
+        |--------------------------------------------------------------------------
+        */
+        $allPermissions = Permission::query()
+            ->where('guard_name', 'web')
+            ->pluck('name')
+            ->all();
+
+        /*
+        |--------------------------------------------------------------------------
+        | Super Admin
+        |--------------------------------------------------------------------------
+        */
+        Role::findOrCreate('Super Admin', 'web')
+            ->syncPermissions($allPermissions);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Admin
+        |--------------------------------------------------------------------------
+        */
+        Role::findOrCreate('Admin', 'web')
+            ->syncPermissions($allPermissions);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Sales
+        |--------------------------------------------------------------------------
+        */
+        Role::findOrCreate('Sales', 'web')
+            ->syncPermissions([
+                'dashboard.view',
+                'catalog.view',
+                'sales.view',
+                'sales.create',
+                'orders.view',
+                'orders.update',
+                'customers.manage',
+            ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Inventory
+        |--------------------------------------------------------------------------
+        */
+        Role::findOrCreate('Inventory', 'web')
+            ->syncPermissions([
+                'dashboard.view',
+                'catalog.view',
+                'products.create',
+                'products.update',
+                'categories.manage',
+                'inventory.view',
+                'inventory.adjust',
+            ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Purchasing
+        |--------------------------------------------------------------------------
+        */
+        Role::findOrCreate('Purchasing', 'web')
+            ->syncPermissions([
+                'dashboard.view',
+                'catalog.view',
+                'inventory.view',
+                'purchases.view',
+                'purchases.create',
+                'purchases.return',
+                'suppliers.manage',
+            ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Accounting
+        |--------------------------------------------------------------------------
+        */
+        Role::findOrCreate('Accounting', 'web')
+            ->syncPermissions([
+                'dashboard.view',
+                'sales.view',
+                'purchases.view',
+                'expenses.manage',
+                'reports.view',
+                'customers.manage',
+                'suppliers.manage',
+            ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Support
+        |--------------------------------------------------------------------------
+        */
+        Role::findOrCreate('Support', 'web')
+            ->syncPermissions([
+                'dashboard.view',
+                'catalog.view',
+                'orders.view',
+                'orders.update',
+                'customers.manage',
+            ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Final Cache Reset
+        |--------------------------------------------------------------------------
+        */
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+    }
+}

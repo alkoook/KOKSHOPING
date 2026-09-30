@@ -1,0 +1,215 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\OrderStatus;
+use App\Enums\PartyStatus;
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
+use App\Models\Customer;
+use App\Models\Order;
+use App\Models\ProductVariant;
+use App\Models\Setting;
+use App\Models\Warehouse;
+use DomainException;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Ramsey\Uuid\Uuid;
+
+class StorefrontOrderService
+{
+    public function __construct(
+        private DocumentNumberService $numbers,
+        private InventoryService $inventory,
+        private PhoneNormalizer $phones,
+        private StorefrontPaymentService $payments,
+        private AuditService $audit,
+    ) {}
+
+    /**
+     * @param  array<int, int>  $cart
+     * @param  array{name: string, phone: string, alternative_phone?: string|null, region: string, city: string, area: string, address: string, landmark?: string|null, notes?: string|null, payment_reference: string}  $customerData
+     */
+    public function place(array $cart, array $customerData, string $idempotencyKey): Order
+    {
+        return DB::transaction(function () use ($cart, $customerData, $idempotencyKey): Order {
+            $existingOrder = Order::query()->where('idempotency_key', $idempotencyKey)->first();
+
+            if ($existingOrder !== null) {
+                return $existingOrder;
+            }
+
+            if ($cart === [] || count($cart) > 50) {
+                throw new DomainException('The cart is empty or exceeds the maximum number of lines.');
+            }
+
+            ksort($cart);
+            $warehouse = $this->storefrontWarehouse();
+            $variants = ProductVariant::query()
+                ->whereIn('id', array_keys($cart))
+                ->where('is_active', true)
+                ->whereHas('product', fn (Builder $query): Builder => $query->published())
+                ->with(['product', 'options.attribute:id,name'])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            if ($variants->count() !== count($cart)) {
+                throw new DomainException('One or more cart items are no longer available.');
+            }
+
+            $normalizedPhone = $this->phones->normalize($customerData['phone']);
+            $customer = $this->findOrCreateCustomer($normalizedPhone, $customerData);
+            $subtotal = '0.0000';
+            $preparedLines = [];
+
+            foreach ($cart as $variantId => $quantity) {
+                if ($quantity < 1 || $quantity > 99) {
+                    throw new DomainException('Cart quantities must be between 1 and 99.');
+                }
+
+                /** @var ProductVariant $variant */
+                $variant = $variants->get($variantId);
+                $unitPrice = $variant->effectivePrice();
+                $lineTotal = bcmul($unitPrice, (string) $quantity, 4);
+                $subtotal = bcadd($subtotal, $lineTotal, 4);
+                $preparedLines[] = [
+                    'variant' => $variant,
+                    'quantity' => $quantity,
+                    'unit_price' => $unitPrice,
+                    'line_total' => $lineTotal,
+                    'attributes_snapshot' => $variant->options->map(fn ($option): array => [
+                        'attribute' => $option->attribute->name,
+                        'value' => $option->label,
+                    ])->values()->all(),
+                ];
+            }
+
+            $currency = Setting::query()->where('key', 'currency.default')->value('value') ?: 'USD';
+            $order = Order::query()->create([
+                'order_number' => $this->numbers->next('order', 'ORD'),
+                'tracking_token' => (string) Str::uuid(),
+                'customer_id' => $customer->id,
+                'source_warehouse_id' => $warehouse->id,
+                'customer_name' => $customerData['name'],
+                'customer_phone' => $normalizedPhone,
+                'customer_alternative_phone' => $customerData['alternative_phone'] ?? null,
+                'shipping_address' => $customerData['address'],
+                'shipping_region' => $customerData['region'],
+                'shipping_city' => $customerData['city'],
+                'shipping_area' => $customerData['area'],
+                'shipping_landmark' => $customerData['landmark'] ?? null,
+                'status' => OrderStatus::Pending,
+                'payment_status' => PaymentStatus::PendingVerification,
+                'payment_method' => PaymentMethod::ShamCash,
+                'channel' => 'storefront',
+                'currency' => $currency,
+                'subtotal' => $subtotal,
+                'grand_total' => $subtotal,
+                'notes' => $customerData['notes'] ?? null,
+                'idempotency_key' => $idempotencyKey,
+            ]);
+
+            foreach ($preparedLines as $line) {
+                /** @var ProductVariant $variant */
+                $variant = $line['variant'];
+                $order->items()->create([
+                    'product_variant_id' => $variant->id,
+                    'product_name' => $variant->product->name,
+                    'sku' => $variant->sku,
+                    'quantity' => $line['quantity'],
+                    'unit_price' => $line['unit_price'],
+                    'line_total' => $line['line_total'],
+                    'attributes_snapshot' => $line['attributes_snapshot'],
+                ]);
+
+                if ($variant->track_inventory && $variant->product->track_inventory) {
+                    $this->inventory->reserve($variant, $warehouse, (string) $line['quantity']);
+                }
+            }
+
+            $order->statusHistory()->create([
+                'from_status' => null,
+                'to_status' => OrderStatus::Pending,
+                'changed_by' => null,
+                'notes' => 'Storefront guest checkout.',
+            ]);
+            $paymentKey = Uuid::uuid5(Uuid::NAMESPACE_DNS, $idempotencyKey.':sham-cash')->toString();
+            $this->payments->createPendingShamCash($order, $customerData['payment_reference'], $paymentKey);
+            $this->audit->record('storefront.order_created', $order, null, newValues: [
+                'order_number' => $order->order_number,
+                'customer_id' => $customer->id,
+                'grand_total' => $order->grand_total,
+                'payment_method' => PaymentMethod::ShamCash->value,
+            ], request: request());
+
+            return $order->load(['items', 'paymentAttempts']);
+        }, attempts: 3);
+    }
+
+    private function storefrontWarehouse(): Warehouse
+    {
+        $configuredWarehouseId = Setting::query()->where('key', 'storefront.warehouse_id')->value('value');
+
+        $warehouse = Warehouse::query()
+            ->where('is_active', true)
+            ->when($configuredWarehouseId, fn (Builder $query): Builder => $query->whereKey($configuredWarehouseId))
+            ->orderByRaw("CASE WHEN code = 'MAIN' THEN 0 ELSE 1 END")
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->first();
+
+        if ($warehouse === null) {
+            throw new DomainException('No active storefront warehouse is configured.');
+        }
+
+        return $warehouse;
+    }
+
+    /**
+     * @param  array{name: string, phone: string, alternative_phone?: string|null, region: string, city: string, area: string, address: string, landmark?: string|null, notes?: string|null, payment_reference: string}  $customerData
+     */
+    private function findOrCreateCustomer(string $normalizedPhone, array $customerData): Customer
+    {
+        $customer = Customer::query()->where('phone_normalized', $normalizedPhone)->lockForUpdate()->first();
+
+        if ($customer === null) {
+            $phoneSuffix = substr(ltrim($normalizedPhone, '+'), -8);
+            $customer = Customer::query()
+                ->whereNull('phone_normalized')
+                ->where('phone', 'like', '%'.$phoneSuffix)
+                ->limit(20)
+                ->lockForUpdate()
+                ->get()
+                ->first(fn (Customer $candidate): bool => $this->phones->normalize((string) $candidate->phone) === $normalizedPhone);
+        }
+
+        $customer ??= new Customer;
+        $customer->fill([
+            'name' => $customerData['name'],
+            'phone' => $normalizedPhone,
+            'phone_normalized' => $normalizedPhone,
+            'alternative_phone' => $customerData['alternative_phone'] ?? null,
+            'status' => PartyStatus::Active,
+        ]);
+        $customer->save();
+
+        $address = $customer->addresses()->firstOrNew([
+            'city' => $customerData['city'],
+            'area' => $customerData['area'],
+            'address_line' => $customerData['address'],
+        ]);
+        $customer->addresses()->where('is_default', true)->update(['is_default' => false]);
+        $address->fill([
+            'label' => 'عنوان التوصيل',
+            'contact_name' => $customerData['name'],
+            'phone' => $normalizedPhone,
+            'country' => 'SY',
+            'is_default' => true,
+        ])->save();
+
+        return $customer;
+    }
+}

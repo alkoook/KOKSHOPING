@@ -1,0 +1,387 @@
+<?php
+
+namespace App\Livewire\Admin\Products;
+
+use App\Enums\AttributeType;
+use App\Enums\ProductStatus;
+use App\Enums\ProductType;
+use App\Models\Attribute;
+use App\Models\AttributeOption;
+use App\Models\Brand;
+use App\Models\Category;
+use App\Models\InventoryLevel;
+use App\Models\Product;
+use App\Models\ProductAttributeValue;
+use App\Models\ProductImage;
+use App\Models\ProductVariant;
+use App\Models\Tag;
+use App\Models\Unit;
+use App\Models\Warehouse;
+use App\Services\AuditService;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Livewire\Component;
+use Livewire\WithFileUploads;
+
+class Form extends Component
+{
+    use WithFileUploads;
+
+    public ?int $productId = null;
+
+    public string $name = '';
+
+    public string $slug = '';
+
+    public string $sku = '';
+
+    public ?int $categoryId = null;
+
+    public ?int $brandId = null;
+
+    public ?int $unitId = null;
+
+    public string $type = 'physical';
+
+    public string $status = 'draft';
+
+    public string $cost = '0.0000';
+
+    public string $price = '0.0000';
+
+    public ?string $compareAtPrice = null;
+
+    public string $shortDescription = '';
+
+    public string $description = '';
+
+    public string $seoTitle = '';
+
+    public string $seoDescription = '';
+
+    public bool $trackInventory = true;
+
+    public bool $isFeatured = false;
+
+    public string $publishAt = '';
+
+    /** @var array<int, mixed> */
+    public array $attributeValues = [];
+
+    /** @var list<int|string> */
+    public array $selectedTagIds = [];
+
+    /** @var array<int, mixed> */
+    public array $newImages = [];
+
+    public string $variantName = '';
+
+    public string $variantSku = '';
+
+    public string $variantBarcode = '';
+
+    public string $variantCost = '';
+
+    public string $variantPrice = '';
+
+    /** @var list<int|string> */
+    public array $variantOptionIds = [];
+
+    public function mount(?Product $product = null): void
+    {
+        if (! $product?->exists) {
+            return;
+        }
+
+        $product->load(['variants', 'attributeValues.attribute', 'tags:id']);
+        $defaultVariant = $product->variants->firstWhere('option_signature', 'default') ?? $product->variants->first();
+        $this->productId = $product->id;
+        $this->name = $product->name;
+        $this->slug = $product->slug;
+        $this->sku = $defaultVariant?->sku ?? $product->sku_base ?? '';
+        $this->categoryId = $product->category_id;
+        $this->brandId = $product->brand_id;
+        $this->unitId = $product->unit_id;
+        $this->type = $product->type->value;
+        $this->status = $product->status->value;
+        $this->cost = $product->cost;
+        $this->price = $product->price;
+        $this->compareAtPrice = $product->compare_at_price;
+        $this->shortDescription = $product->short_description ?? '';
+        $this->description = $product->description ?? '';
+        $this->seoTitle = $product->seo_title ?? '';
+        $this->seoDescription = $product->seo_description ?? '';
+        $this->trackInventory = $product->track_inventory;
+        $this->isFeatured = $product->is_featured;
+        $this->publishAt = $product->published_at?->format('Y-m-d\TH:i') ?? '';
+        $this->selectedTagIds = $product->tags->pluck('id')->all();
+
+        foreach ($product->attributeValues as $value) {
+            $this->attributeValues[$value->attribute_id] = match ($value->attribute->type) {
+                AttributeType::Number => $value->value_number,
+                AttributeType::Boolean => $value->value_boolean,
+                AttributeType::Date => $value->value_date?->format('Y-m-d'),
+                AttributeType::Select => $value->attribute_option_id,
+                AttributeType::MultiSelect => $value->value_json ?? [],
+                default => $value->value_string,
+            };
+        }
+    }
+
+    public function updatedType(string $value): void
+    {
+        $this->trackInventory = ProductType::tryFrom($value)?->tracksInventoryByDefault() ?? false;
+    }
+
+    public function save(AuditService $audit): void
+    {
+        abort_unless(auth()->user()->can($this->productId ? 'products.update' : 'products.create'), 403);
+        $this->slug = $this->slug !== '' ? Str::slug($this->slug) : Str::slug($this->name);
+        $product = $this->productId ? Product::query()->with('variants')->findOrFail($this->productId) : null;
+        $defaultVariant = $product?->variants->firstWhere('option_signature', 'default') ?? $product?->variants->first();
+        $oldValues = $product?->only(['category_id', 'brand_id', 'name', 'slug', 'type', 'status', 'cost', 'price', 'track_inventory', 'is_featured']);
+        $rules = $this->productRules($defaultVariant?->id);
+        $categoryAttributes = $this->categoryAttributes();
+
+        foreach ($categoryAttributes as $attribute) {
+            $rules['attributeValues.'.$attribute->id] = $this->attributeRule($attribute);
+
+            if ($attribute->type === AttributeType::MultiSelect) {
+                $rules['attributeValues.'.$attribute->id.'.*'] = [
+                    'integer', 'distinct', Rule::exists('attribute_options', 'id')->where('attribute_id', $attribute->id),
+                ];
+            }
+        }
+
+        $validated = $this->validate($rules);
+
+        $savedProduct = DB::transaction(function () use ($validated, $product, $defaultVariant, $categoryAttributes, $audit, $oldValues): Product {
+            $savedProduct = Product::query()->updateOrCreate(
+                ['id' => $product?->id],
+                [
+                    'category_id' => $validated['categoryId'], 'brand_id' => $validated['brandId'], 'unit_id' => $validated['unitId'],
+                    'name' => $validated['name'], 'slug' => $validated['slug'], 'sku_base' => $validated['sku'],
+                    'type' => $validated['type'], 'status' => $validated['status'], 'cost' => $validated['cost'], 'price' => $validated['price'],
+                    'compare_at_price' => $validated['compareAtPrice'], 'short_description' => $validated['shortDescription'] ?: null,
+                    'description' => $validated['description'] ?: null, 'track_inventory' => $validated['trackInventory'],
+                    'is_featured' => $validated['isFeatured'], 'seo_title' => $validated['seoTitle'] ?: null,
+                    'seo_description' => $validated['seoDescription'] ?: null,
+                    'published_at' => match ($validated['status']) {
+                        ProductStatus::Active->value => $product?->published_at ?? now(),
+                        ProductStatus::Scheduled->value => $validated['publishAt'],
+                        default => null,
+                    },
+                ],
+            );
+
+            $variantValues = ['name' => 'Default', 'sku' => $validated['sku'], 'option_signature' => 'default', 'cost' => null, 'price' => null, 'track_inventory' => $validated['trackInventory'], 'is_active' => true, 'deleted_at' => null];
+            $variant = $defaultVariant;
+
+            if ($variant !== null) {
+                $variant->restore();
+                $variant->update($variantValues);
+            } else {
+                $variant = $savedProduct->variants()->create($variantValues);
+            }
+
+            foreach (Warehouse::query()->where('is_active', true)->pluck('id') as $warehouseId) {
+                InventoryLevel::query()->firstOrCreate(['warehouse_id' => $warehouseId, 'product_variant_id' => $variant->id]);
+            }
+
+            $this->syncAttributeValues($savedProduct, $categoryAttributes);
+            $savedProduct->tags()->sync($validated['selectedTagIds']);
+            $audit->record($product ? 'product.updated' : 'product.created', $savedProduct, auth()->user(), $oldValues, $savedProduct->only(['category_id', 'brand_id', 'name', 'slug', 'type', 'status', 'cost', 'price', 'track_inventory', 'is_featured']), request: request());
+
+            return $savedProduct;
+        }, attempts: 3);
+
+        session()->flash('success', $this->productId ? 'تم تحديث المنتج.' : 'تم إنشاء المنتج.');
+        $this->redirectRoute('admin.products.edit', ['product' => $savedProduct], navigate: true);
+    }
+
+    public function uploadImages(): void
+    {
+        abort_unless($this->productId && auth()->user()->can('products.update'), 403);
+        $validated = $this->validate([
+            'newImages' => ['required', 'array', 'min:1', 'max:10'],
+            'newImages.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ]);
+        $product = Product::query()->withCount('images')->findOrFail($this->productId);
+        $nextOrder = (int) $product->images()->max('sort_order') + 1;
+
+        foreach ($validated['newImages'] as $image) {
+            $path = $image->store("products/{$product->id}", 'public');
+            $product->images()->create([
+                'disk' => 'public', 'path' => $path, 'alt_text' => $product->name,
+                'is_primary' => $product->images_count === 0 && $nextOrder === 1, 'sort_order' => $nextOrder++,
+            ]);
+        }
+
+        $this->reset('newImages');
+        session()->flash('success', 'تم رفع صور المنتج.');
+    }
+
+    public function setPrimaryImage(int $imageId): void
+    {
+        abort_unless($this->productId && auth()->user()->can('products.update'), 403);
+        DB::transaction(function () use ($imageId): void {
+            ProductImage::query()->where('product_id', $this->productId)->update(['is_primary' => false]);
+            ProductImage::query()->where('product_id', $this->productId)->findOrFail($imageId)->update(['is_primary' => true]);
+        });
+    }
+
+    public function deleteImage(int $imageId): void
+    {
+        abort_unless($this->productId && auth()->user()->can('products.update'), 403);
+        $image = ProductImage::query()->where('product_id', $this->productId)->findOrFail($imageId);
+        Storage::disk($image->disk)->delete($image->path);
+        $wasPrimary = $image->is_primary;
+        $image->delete();
+
+        if ($wasPrimary) {
+            ProductImage::query()->where('product_id', $this->productId)->orderBy('sort_order')->first()?->update(['is_primary' => true]);
+        }
+    }
+
+    public function addVariant(): void
+    {
+        abort_unless($this->productId && auth()->user()->can('products.update'), 403);
+        $validated = $this->validate([
+            'variantName' => ['required', 'string', 'max:255'],
+            'variantSku' => ['required', 'string', 'max:255', 'unique:product_variants,sku'],
+            'variantBarcode' => ['nullable', 'string', 'max:255', 'unique:product_variants,barcode'],
+            'variantCost' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
+            'variantPrice' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
+            'variantOptionIds' => ['required', 'array', 'min:1'],
+            'variantOptionIds.*' => ['integer', 'distinct', 'exists:attribute_options,id'],
+        ]);
+        $product = Product::query()->findOrFail($this->productId);
+        $options = AttributeOption::query()->with('attribute')->whereIn('id', $validated['variantOptionIds'])->get();
+
+        if ($options->count() !== count($validated['variantOptionIds']) || $options->pluck('attribute_id')->duplicates()->isNotEmpty()) {
+            $this->addError('variantOptionIds', 'اختر خيارًا واحدًا فقط من كل خاصية.');
+
+            return;
+        }
+
+        $allowedAttributeIds = $product->category->attributes()->wherePivot('is_variant_axis', true)->pluck('attributes.id');
+
+        if ($options->pluck('attribute_id')->diff($allowedAttributeIds)->isNotEmpty()) {
+            $this->addError('variantOptionIds', 'أحد الخيارات لا ينتمي لمحاور متغيرات هذا التصنيف.');
+
+            return;
+        }
+
+        $signature = $options->pluck('id')->sort()->implode('-');
+        $variant = DB::transaction(function () use ($product, $validated, $options, $signature): ProductVariant {
+            $variant = $product->variants()->create([
+                'name' => $validated['variantName'], 'sku' => $validated['variantSku'], 'barcode' => $validated['variantBarcode'] ?: null,
+                'option_signature' => $signature, 'cost' => $validated['variantCost'] ?: null, 'price' => $validated['variantPrice'] ?: null,
+                'track_inventory' => $product->track_inventory, 'is_active' => true,
+            ]);
+            $variant->options()->sync($options->pluck('id'));
+
+            foreach (Warehouse::query()->where('is_active', true)->pluck('id') as $warehouseId) {
+                InventoryLevel::query()->firstOrCreate(['warehouse_id' => $warehouseId, 'product_variant_id' => $variant->id]);
+            }
+
+            return $variant;
+        });
+        $this->reset(['variantName', 'variantSku', 'variantBarcode', 'variantCost', 'variantPrice', 'variantOptionIds']);
+        session()->flash('success', "تم إنشاء المتغير {$variant->sku}.");
+    }
+
+    public function toggleVariant(int $variantId): void
+    {
+        abort_unless($this->productId && auth()->user()->can('products.update'), 403);
+        $variant = ProductVariant::query()->where('product_id', $this->productId)->where('option_signature', '!=', 'default')->findOrFail($variantId);
+        $variant->update(['is_active' => ! $variant->is_active]);
+    }
+
+    public function render(): View
+    {
+        $categoryAttributes = $this->categoryAttributes();
+        $product = $this->productId
+            ? Product::query()->with(['images', 'variants.options.attribute'])->findOrFail($this->productId)
+            : null;
+
+        return view('livewire.admin.products.form', [
+            'product' => $product,
+            'categories' => Category::query()->orderBy('name')->limit(500)->get(['id', 'name']),
+            'brands' => Brand::query()->where('is_active', true)->orderBy('name')->limit(500)->get(['id', 'name']),
+            'units' => Unit::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'symbol']),
+            'types' => ProductType::cases(), 'statuses' => ProductStatus::cases(), 'categoryAttributes' => $categoryAttributes,
+            'tags' => Tag::query()->where('is_active', true)->orderBy('name')->limit(500)->get(['id', 'name']),
+            'variantAttributes' => $categoryAttributes->where('pivot.is_variant_axis', true),
+        ])->layout('layouts.app', ['title' => $this->productId ? 'تعديل المنتج' : 'منتج جديد']);
+    }
+
+    /** @return array<string, mixed> */
+    private function productRules(?int $defaultVariantId): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:255'],
+            'slug' => ['required', 'string', 'max:255', Rule::unique('products', 'slug')->ignore($this->productId)],
+            'sku' => ['required', 'string', 'max:255', Rule::unique('product_variants', 'sku')->ignore($defaultVariantId)],
+            'categoryId' => ['required', Rule::exists('categories', 'id')->whereNull('deleted_at')],
+            'brandId' => ['nullable', Rule::exists('brands', 'id')->whereNull('deleted_at')],
+            'unitId' => ['nullable', 'exists:units,id'], 'type' => ['required', Rule::enum(ProductType::class)],
+            'status' => ['required', Rule::enum(ProductStatus::class)], 'cost' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
+            'price' => ['required', 'numeric', 'min:0', 'decimal:0,4'], 'compareAtPrice' => ['nullable', 'numeric', 'gte:price', 'decimal:0,4'],
+            'shortDescription' => ['nullable', 'string', 'max:1000'], 'description' => ['nullable', 'string', 'max:20000'],
+            'seoTitle' => ['nullable', 'string', 'max:255'], 'seoDescription' => ['nullable', 'string', 'max:1000'],
+            'trackInventory' => ['boolean'], 'isFeatured' => ['boolean'],
+            'publishAt' => ['nullable', 'required_if:status,'.ProductStatus::Scheduled->value, 'date', 'after:now'],
+            'selectedTagIds' => ['array', 'max:50'],
+            'selectedTagIds.*' => ['integer', 'distinct', Rule::exists('tags', 'id')->where('is_active', true)],
+        ];
+    }
+
+    /** @return list<mixed> */
+    private function attributeRule(Attribute $attribute): array
+    {
+        $rules = $attribute->pivot->is_required ? ['required'] : ['nullable'];
+
+        return [...$rules, ...match ($attribute->type) {
+            AttributeType::Number => ['numeric'],
+            AttributeType::Boolean => ['boolean'],
+            AttributeType::Date => ['date'],
+            AttributeType::Select => ['integer', Rule::exists('attribute_options', 'id')->where('attribute_id', $attribute->id)],
+            AttributeType::MultiSelect => ['array'],
+            default => ['string', 'max:2000'],
+        }];
+    }
+
+    private function categoryAttributes()
+    {
+        return $this->categoryId
+            ? Category::query()->find($this->categoryId)?->attributes()->with('options')->get() ?? collect()
+            : collect();
+    }
+
+    private function syncAttributeValues(Product $product, $attributes): void
+    {
+        $allowedIds = $attributes->pluck('id');
+        ProductAttributeValue::query()->whereBelongsTo($product)->whereNotIn('attribute_id', $allowedIds)->delete();
+
+        foreach ($attributes as $attribute) {
+            $value = $this->attributeValues[$attribute->id] ?? null;
+
+            if ($value === null || $value === '' || $value === []) {
+                ProductAttributeValue::query()->whereBelongsTo($product)->where('attribute_id', $attribute->id)->delete();
+
+                continue;
+            }
+
+            $columns = ['attribute_option_id' => null, 'value_string' => null, 'value_number' => null, 'value_boolean' => null, 'value_date' => null, 'value_json' => null];
+            $columns[match ($attribute->type) {
+                AttributeType::Number => 'value_number', AttributeType::Boolean => 'value_boolean', AttributeType::Date => 'value_date',
+                AttributeType::Select => 'attribute_option_id', AttributeType::MultiSelect => 'value_json', default => 'value_string',
+            }] = $value;
+            ProductAttributeValue::query()->updateOrCreate(['product_id' => $product->id, 'attribute_id' => $attribute->id], $columns);
+        }
+    }
+}

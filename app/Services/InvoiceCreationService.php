@@ -1,0 +1,172 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\DocumentStatus;
+use App\Enums\PaymentStatus;
+use App\Models\Customer;
+use App\Models\ProductVariant;
+use App\Models\PurchaseInvoice;
+use App\Models\SalesInvoice;
+use App\Models\Supplier;
+use App\Models\User;
+use App\Models\Warehouse;
+use DomainException;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+
+class InvoiceCreationService
+{
+    public function __construct(private DocumentNumberService $numbers, private AuditService $audit) {}
+
+    /**
+     * @param  list<array{variant_id:int, quantity:string, unit_price:string}>  $lines
+     */
+    public function createSale(?Customer $customer, Warehouse $warehouse, string $invoiceDate, string $currency, array $lines, User $actor, ?string $notes = null, string $discountTotal = '0.0000', string $taxTotal = '0.0000', string $shippingTotal = '0.0000'): SalesInvoice
+    {
+        return DB::transaction(function () use ($customer, $warehouse, $invoiceDate, $currency, $lines, $actor, $notes, $discountTotal, $taxTotal, $shippingTotal): SalesInvoice {
+            $variants = $this->loadVariants($lines);
+            $subtotal = '0.0000';
+
+            foreach ($lines as $line) {
+                $subtotal = bcadd($subtotal, bcmul($line['quantity'], $line['unit_price'], 4), 4);
+            }
+            $grandTotal = bcadd(bcsub($subtotal, $discountTotal, 4), bcadd($taxTotal, $shippingTotal, 4), 4);
+
+            if (bccomp($discountTotal, '0', 4) < 0 || bccomp($discountTotal, $subtotal, 4) > 0 || bccomp($taxTotal, '0', 4) < 0 || bccomp($shippingTotal, '0', 4) < 0 || bccomp($grandTotal, '0', 4) < 0) {
+                throw new DomainException('Invoice adjustments are invalid.');
+            }
+
+            $invoice = SalesInvoice::query()->create([
+                'invoice_number' => $this->numbers->next('sales', 'SI'),
+                'customer_id' => $customer?->id,
+                'warehouse_id' => $warehouse->id,
+                'invoice_date' => $invoiceDate,
+                'status' => DocumentStatus::Draft,
+                'payment_status' => PaymentStatus::Unpaid,
+                'currency' => strtoupper($currency),
+                'subtotal' => $subtotal,
+                'discount_total' => $discountTotal,
+                'tax_total' => $taxTotal,
+                'shipping_total' => $shippingTotal,
+                'grand_total' => $grandTotal,
+                'notes' => $notes,
+                'created_by' => $actor->id,
+            ]);
+
+            $allocatedDiscount = '0.0000';
+            $lastLineIndex = array_key_last($lines);
+
+            foreach ($lines as $index => $line) {
+                $variant = $variants->get($line['variant_id']);
+                $grossLineTotal = bcmul($line['quantity'], $line['unit_price'], 4);
+                $lineDiscount = $index === $lastLineIndex
+                    ? bcsub($discountTotal, $allocatedDiscount, 4)
+                    : (bccomp($subtotal, '0', 4) > 0 ? bcdiv(bcmul($discountTotal, $grossLineTotal, 8), $subtotal, 4) : '0.0000');
+                $allocatedDiscount = bcadd($allocatedDiscount, $lineDiscount, 4);
+                $invoice->items()->create([
+                    'product_variant_id' => $variant->id,
+                    'product_name' => $variant->product->name,
+                    'sku' => $variant->sku,
+                    'quantity' => $line['quantity'],
+                    'unit_price' => $line['unit_price'],
+                    'discount_total' => $lineDiscount,
+                    'line_total' => bcsub($grossLineTotal, $lineDiscount, 4),
+                ]);
+            }
+
+            $this->audit->record('sales_invoice.created', $invoice, $actor, newValues: $invoice->only(['invoice_number', 'customer_id', 'warehouse_id', 'grand_total', 'currency']), request: request());
+
+            return $invoice->load('items');
+        }, attempts: 3);
+    }
+
+    /**
+     * @param  list<array{variant_id:int, quantity:string, unit_cost:string}>  $lines
+     */
+    public function createPurchase(Supplier $supplier, Warehouse $warehouse, string $invoiceDate, string $currency, array $lines, User $actor, ?string $supplierNumber = null, ?string $notes = null, string $discountTotal = '0.0000', string $taxTotal = '0.0000', string $shippingTotal = '0.0000'): PurchaseInvoice
+    {
+        return DB::transaction(function () use ($supplier, $warehouse, $invoiceDate, $currency, $lines, $actor, $supplierNumber, $notes, $discountTotal, $taxTotal, $shippingTotal): PurchaseInvoice {
+            $variants = $this->loadVariants($lines);
+            $subtotal = '0.0000';
+
+            foreach ($lines as $line) {
+                $subtotal = bcadd($subtotal, bcmul($line['quantity'], $line['unit_cost'], 4), 4);
+            }
+            $grandTotal = bcadd(bcsub($subtotal, $discountTotal, 4), bcadd($taxTotal, $shippingTotal, 4), 4);
+
+            if (bccomp($discountTotal, '0', 4) < 0 || bccomp($discountTotal, $subtotal, 4) > 0 || bccomp($taxTotal, '0', 4) < 0 || bccomp($shippingTotal, '0', 4) < 0 || bccomp($grandTotal, '0', 4) < 0) {
+                throw new DomainException('Invoice adjustments are invalid.');
+            }
+
+            $invoice = PurchaseInvoice::query()->create([
+                'invoice_number' => $this->numbers->next('purchase', 'PI'),
+                'supplier_invoice_number' => $supplierNumber,
+                'supplier_id' => $supplier->id,
+                'warehouse_id' => $warehouse->id,
+                'invoice_date' => $invoiceDate,
+                'status' => DocumentStatus::Draft,
+                'payment_status' => PaymentStatus::Unpaid,
+                'currency' => strtoupper($currency),
+                'subtotal' => $subtotal,
+                'discount_total' => $discountTotal,
+                'tax_total' => $taxTotal,
+                'shipping_total' => $shippingTotal,
+                'grand_total' => $grandTotal,
+                'notes' => $notes,
+                'created_by' => $actor->id,
+            ]);
+
+            $allocatedDiscount = '0.0000';
+            $lastLineIndex = array_key_last($lines);
+
+            foreach ($lines as $index => $line) {
+                $variant = $variants->get($line['variant_id']);
+                $grossLineTotal = bcmul($line['quantity'], $line['unit_cost'], 4);
+                $lineDiscount = $index === $lastLineIndex
+                    ? bcsub($discountTotal, $allocatedDiscount, 4)
+                    : (bccomp($subtotal, '0', 4) > 0 ? bcdiv(bcmul($discountTotal, $grossLineTotal, 8), $subtotal, 4) : '0.0000');
+                $allocatedDiscount = bcadd($allocatedDiscount, $lineDiscount, 4);
+                $invoice->items()->create([
+                    'product_variant_id' => $variant->id,
+                    'product_name' => $variant->product->name,
+                    'sku' => $variant->sku,
+                    'quantity' => $line['quantity'],
+                    'unit_cost' => $line['unit_cost'],
+                    'discount_total' => $lineDiscount,
+                    'line_total' => bcsub($grossLineTotal, $lineDiscount, 4),
+                ]);
+            }
+
+            $this->audit->record('purchase_invoice.created', $invoice, $actor, newValues: $invoice->only(['invoice_number', 'supplier_id', 'warehouse_id', 'grand_total', 'currency']), request: request());
+
+            return $invoice->load('items');
+        }, attempts: 3);
+    }
+
+    /**
+     * @param  list<array{variant_id:int}>  $lines
+     * @return Collection<int, ProductVariant>
+     */
+    private function loadVariants(array $lines)
+    {
+        if ($lines === []) {
+            throw new DomainException('An invoice requires at least one item.');
+        }
+
+        $variantIds = collect($lines)->pluck('variant_id')->unique()->values();
+        $variants = ProductVariant::query()
+            ->with('product')
+            ->where('is_active', true)
+            ->whereIn('id', $variantIds)
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        if ($variants->count() !== $variantIds->count()) {
+            throw new DomainException('One or more invoice items are unavailable.');
+        }
+
+        return $variants;
+    }
+}

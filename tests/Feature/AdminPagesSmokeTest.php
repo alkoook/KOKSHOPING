@@ -1,0 +1,23 @@
+<?php
+
+use App\Models\User;
+use Database\Seeders\ReferenceDataSeeder;
+use Database\Seeders\RolePermissionSeeder;
+
+test('a super administrator can render every top-level admin module', function () {
+    $this->seed([RolePermissionSeeder::class, ReferenceDataSeeder::class]);
+    $user = User::factory()->create(['is_active' => true]);
+    $user->assignRole('Super Admin');
+
+    $routes = [
+        'admin.dashboard', 'admin.categories.index', 'admin.catalog.master-data', 'admin.products.index',
+        'admin.products.create', 'admin.inventory.index', 'admin.customers.index', 'admin.suppliers.index',
+        'admin.orders.index', 'admin.sales.index', 'admin.sales.create', 'admin.purchases.index',
+        'admin.purchases.create', 'admin.expenses.index', 'admin.reports.index', 'admin.audit.index',
+        'admin.users.index', 'admin.settings.index',
+    ];
+
+    foreach ($routes as $route) {
+        $this->actingAs($user)->get(route($route))->assertOk();
+    }
+});

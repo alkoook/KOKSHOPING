@@ -1,0 +1,1 @@
+<a href="{{ route('storefront.cart') }}" wire:navigate class="store-icon-btn relative" aria-label="سلة التسوق، {{ $count }} عنصر"><span aria-hidden="true">⌑</span>@if($count > 0)<span class="absolute -end-1 -top-1 grid min-w-5 place-items-center rounded-full bg-[var(--kok-accent)] px-1 text-[.62rem] font-black leading-5 text-black">{{ min($count, 99) }}</span>@endif</a>
