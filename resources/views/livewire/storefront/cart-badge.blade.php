@@ -1,1 +1,6 @@
-<a href="{{ route('storefront.cart') }}" wire:navigate class="store-icon-btn relative" aria-label="سلة التسوق، {{ $count }} عنصر"><span aria-hidden="true">⌑</span>@if($count > 0)<span class="absolute -end-1 -top-1 grid min-w-5 place-items-center rounded-full bg-[var(--kok-accent)] px-1 text-[.62rem] font-black leading-5 text-black">{{ min($count, 99) }}</span>@endif</a>
+<a href="{{ route('storefront.cart') }}" wire:navigate x-data="{ updated: false, timer: null }" x-on:cart-updated.window="updated = false; clearTimeout(timer); $nextTick(() => { updated = true; timer = setTimeout(() => updated = false, 520) })" x-bind:class="{ 'is-updated': updated }" class="store-icon-btn store-cart-trigger relative" aria-label="سلة التسوق، {{ $count }} عنصر">
+    <x-storefront.icon name="cart" />
+    @if($count > 0)
+        <span class="store-cart-count">{{ min($count, 99) }}</span>
+    @endif
+</a>

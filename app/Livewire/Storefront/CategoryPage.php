@@ -10,6 +10,7 @@ use App\Models\Tag;
 use App\Services\StorefrontSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -77,8 +78,11 @@ class CategoryPage extends Component
             'sort' => ['required', Rule::in(['newest', 'price_asc', 'price_desc', 'name'])],
             'minPrice' => ['nullable', 'numeric', 'min:0'],
             'maxPrice' => ['nullable', 'numeric', 'min:0'],
+            'brands' => ['array'],
             'brands.*' => ['integer'],
+            'tags' => ['array'],
             'tags.*' => ['integer'],
+            'options' => ['array'],
             'options.*' => ['integer'],
         ])->validate();
         $categoryIds = $this->category->children()->publiclyVisible()->pluck('id')->prepend($this->category->id);
@@ -108,7 +112,7 @@ class CategoryPage extends Component
             ->whereHas('products', fn (Builder $query): Builder => $query->published()->whereIn('category_id', $categoryIds))
             ->orderBy('name')->limit(100)->get(['id', 'name']);
         $attributes = Attribute::query()->whereHas('categories', fn (Builder $query): Builder => $query->whereIn('categories.id', $categoryIds)->where('category_attribute.is_filterable', true))
-            ->with(['options' => fn (Builder $query): Builder => $query->where('is_active', true)->whereHas('variants.product', fn (Builder $productQuery): Builder => $productQuery->published()->whereIn('category_id', $categoryIds))])
+            ->with(['options' => fn (HasMany $query): HasMany => $query->where('is_active', true)->whereHas('variants.product', fn (Builder $productQuery): Builder => $productQuery->published()->whereIn('category_id', $categoryIds))])
             ->where('is_filterable', true)->orderBy('name')->get();
 
         return view('livewire.storefront.category-page', [

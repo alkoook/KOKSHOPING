@@ -1,64 +1,106 @@
-<div class="space-y-16 pb-8">
-    @if(filled($settings['storefront.hero_headline'] ?? null))
-        <section class="store-shell pt-5 sm:pt-8">
-            <div class="store-hero relative isolate overflow-hidden rounded-[2rem] px-5 py-12 sm:px-10 sm:py-16 lg:min-h-[30rem] lg:px-16 lg:py-20">
-                <div class="relative z-10 max-w-2xl space-y-6">
-                    <p class="text-xs font-black tracking-[.2em] text-[var(--kok-accent-strong)]">KOKSHOPING MARKETPLACE</p>
-                    <h1 class="text-4xl font-black leading-[1.25] sm:text-5xl lg:text-6xl">{{ $settings['storefront.hero_headline'] }}</h1>
-                    @if(filled($settings['storefront.hero_subtitle'] ?? null))<p class="max-w-xl text-base leading-8 text-[var(--kok-muted)] sm:text-lg">{{ $settings['storefront.hero_subtitle'] }}</p>@endif
-                    <div class="flex flex-wrap gap-3">
-                        @if($categories->isNotEmpty())<a href="{{ route('storefront.categories.show', $categories->first()) }}" wire:navigate class="store-btn store-btn-primary">ابدأ التسوق <span aria-hidden="true">←</span></a>@endif
-                        <a href="{{ route('storefront.offers') }}" wire:navigate class="store-btn store-btn-secondary">شاهد العروض</a>
-                    </div>
+@php
+    $heroProduct = $featuredProducts->first() ?? $offerProducts->first() ?? $newProducts->first();
+    $heroImage = $heroProduct?->images->first();
+    $marketProducts = $featuredProducts->concat($newProducts)->concat($offerProducts)->unique('id')->values();
+    $spotlightOffer = $offerProducts->first();
+@endphp
+
+<div class="store-home">
+    <section class="store-home-hero">
+        <div class="store-shell store-hero-grid">
+            <div class="store-hero-copy">
+                <p class="store-kicker">سوق واحد لاختيارات كل يوم</p>
+                <h1>{{ $settings['storefront.hero_headline'] ?? 'كل ما تحتاجه، في تجربة أقرب إليك.' }}</h1>
+                @if(filled($settings['storefront.hero_subtitle'] ?? null))
+                    <p class="store-hero-lead">{{ $settings['storefront.hero_subtitle'] }}</p>
+                @endif
+                <div class="store-hero-actions">
+                    @if($heroProduct)
+                        <a href="{{ route('storefront.products.show', $heroProduct) }}" wire:navigate class="store-btn store-btn-primary">اكتشف اختيار اليوم <x-storefront.icon name="arrow" /></a>
+                    @elseif($categories->isNotEmpty())
+                        <a href="{{ route('storefront.categories.show', $categories->first()) }}" wire:navigate class="store-btn store-btn-primary">ابدأ التسوق <x-storefront.icon name="arrow" /></a>
+                    @endif
+                    <a href="{{ route('storefront.offers') }}" wire:navigate class="store-text-link">شاهد العروض <x-storefront.icon name="arrow" /></a>
                 </div>
-                <div class="store-hero-orbit" aria-hidden="true"><span>K</span></div>
+                <div class="store-hero-trust"><span><x-storefront.icon name="truck" /> توصيل منظم</span><span><x-storefront.icon name="shield" /> شراء موثوق</span></div>
             </div>
-        </section>
-    @endif
+
+            <a href="{{ $heroProduct ? route('storefront.products.show', $heroProduct) : route('storefront.offers') }}" wire:navigate class="store-hero-product">
+                <div class="store-hero-media">
+                    @if($heroImage)
+                        <img src="{{ \Illuminate\Support\Facades\Storage::disk($heroImage->disk)->url($heroImage->path) }}" alt="{{ $heroImage->alt_text ?: $heroProduct->name }}" loading="eager" decoding="async" fetchpriority="high">
+                    @else
+                        <span class="store-image-fallback store-image-fallback-large"><x-storefront.icon name="image" /><span>الصورة قيد الإضافة</span><small>{{ $heroProduct?->category?->name ?? 'KOKSHOPING' }}</small></span>
+                    @endif
+                </div>
+                @if($heroProduct)
+                    <div class="store-hero-product-meta">
+                        <div><span>{{ $heroProduct->category->name }}</span><strong>{{ $heroProduct->name }}</strong></div>
+                        <x-storefront.price :amount="$heroProduct->storefrontPrice()" :currency="$currency" :compare-at="$heroProduct->compare_at_price" />
+                    </div>
+                @endif
+            </a>
+        </div>
+    </section>
 
     @if($categories->isNotEmpty())
-        <section class="store-shell space-y-6">
-            <div class="store-section-heading"><div><p>اكتشف السوق</p><h2>تسوق حسب القسم</h2></div></div>
-            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <section class="store-shell store-category-discovery" aria-labelledby="store-categories-title">
+            <div class="store-compact-heading"><div><p class="store-kicker">اكتشف السوق</p><h2 id="store-categories-title">تسوق حسب القسم</h2></div><span>اختر المساحة الأقرب إلى يومك</span></div>
+            <div class="store-category-rail">
                 @foreach($categories as $category)
-                    <a href="{{ route('storefront.categories.show', $category) }}" wire:navigate class="store-category-card group">
-                        <span class="grid size-12 place-items-center rounded-2xl bg-[var(--kok-surface-2)] text-xl font-black text-[var(--kok-accent-strong)] transition group-hover:bg-[var(--kok-accent)] group-hover:text-black">{{ mb_substr($category->name, 0, 1) }}</span>
-                        <span class="min-w-0"><strong class="block truncate">{{ $category->name }}</strong><small class="text-[var(--kok-muted)]">{{ $category->products_count }} منتج</small></span>
+                    @php $visibleProductsCount = (int) $category->products_count + (int) $category->children->sum('products_count'); @endphp
+                    <a href="{{ route('storefront.categories.show', $category) }}" wire:navigate class="store-category-card">
+                        <span class="store-category-number">{{ str_pad((string) $loop->iteration, 2, '0', STR_PAD_LEFT) }}</span>
+                        <div><strong>{{ $category->name }}</strong><small>{{ $visibleProductsCount }} منتج</small></div>
+                        <x-storefront.icon name="arrow" />
                     </a>
                 @endforeach
             </div>
         </section>
     @endif
 
-    @if($offerProducts->isNotEmpty())
-        <section class="store-shell space-y-6">
-            <div class="store-section-heading"><div><p>لفترة محدودة</p><h2>عروض تستحق المشاهدة</h2></div><a href="{{ route('storefront.offers') }}" wire:navigate>كل العروض ←</a></div>
-            <div class="store-product-grid">@foreach($offerProducts as $product)<x-storefront.product-card :product="$product" :currency="$currency" />@endforeach</div>
+    @if($marketProducts->isNotEmpty())
+        <section class="store-shell store-home-section">
+            <div class="store-section-heading">
+                <div><p class="store-kicker">مختارة لك</p><h2>اختيارات تستحق مكانًا في يومك</h2></div>
+                <p class="store-section-intro">منتجات من أقسام مختلفة، مع السعر والتوفر بوضوح من أول نظرة.</p>
+            </div>
+            <div class="store-product-grid">@foreach($marketProducts->take(8) as $product)<x-storefront.product-card :product="$product" :currency="$currency" />@endforeach</div>
         </section>
     @endif
 
-    @if($featuredProducts->isNotEmpty())
-        <section class="store-shell space-y-6">
-            <div class="store-section-heading"><div><p>مختارات المتجر</p><h2>منتجات مميزة</h2></div></div>
-            <div class="store-product-grid">@foreach($featuredProducts as $product)<x-storefront.product-card :product="$product" :currency="$currency" />@endforeach</div>
-        </section>
-    @endif
-
-    @if($newProducts->isNotEmpty())
-        <section class="store-shell space-y-6">
-            <div class="store-section-heading"><div><p>وصل حديثًا</p><h2>أحدث الإضافات</h2></div></div>
-            <div class="store-product-grid">@foreach($newProducts as $product)<x-storefront.product-card :product="$product" :currency="$currency" />@endforeach</div>
+    @if($spotlightOffer)
+        @php $spotlightImage = $spotlightOffer->images->first(); @endphp
+        <section class="store-shell store-editorial-offer">
+            <div class="store-editorial-offer-copy">
+                <p class="store-kicker">سعر مميز لفترة محدودة</p>
+                <h2>{{ $spotlightOffer->name }}</h2>
+                @if($spotlightOffer->short_description)<p>{{ $spotlightOffer->short_description }}</p>@endif
+                <x-storefront.price :amount="$spotlightOffer->storefrontPrice()" :currency="$currency" :compare-at="$spotlightOffer->compare_at_price" size="large" />
+                <a href="{{ route('storefront.products.show', $spotlightOffer) }}" wire:navigate class="store-btn store-btn-primary">عرض المنتج <x-storefront.icon name="arrow" /></a>
+            </div>
+            <a href="{{ route('storefront.products.show', $spotlightOffer) }}" wire:navigate class="store-editorial-offer-media">
+                @if($spotlightImage)
+                    <img src="{{ \Illuminate\Support\Facades\Storage::disk($spotlightImage->disk)->url($spotlightImage->path) }}" alt="{{ $spotlightImage->alt_text ?: $spotlightOffer->name }}" loading="lazy" decoding="async">
+                @else
+                    <span class="store-image-fallback"><x-storefront.icon name="image" /><span>الصورة قيد الإضافة</span><small>{{ $spotlightOffer->category->name }}</small></span>
+                @endif
+            </a>
         </section>
     @endif
 
     @if(filled($settings['storefront.delivery_summary'] ?? null) || filled($settings['storefront.trust_summary'] ?? null))
-        <section class="store-shell"><div class="grid gap-4 rounded-[2rem] border bg-[var(--kok-surface)] p-6 shadow-[var(--kok-shadow)] sm:grid-cols-2 lg:p-8">
-            @if(filled($settings['storefront.delivery_summary'] ?? null))<article class="flex gap-4"><span class="store-feature-icon">⌁</span><div><h2 class="font-black">توصيل واضح</h2><p class="pt-1 text-sm leading-7 text-[var(--kok-muted)]">{{ $settings['storefront.delivery_summary'] }}</p></div></article>@endif
-            @if(filled($settings['storefront.trust_summary'] ?? null))<article class="flex gap-4"><span class="store-feature-icon">✓</span><div><h2 class="font-black">تسوق بثقة</h2><p class="pt-1 text-sm leading-7 text-[var(--kok-muted)]">{{ $settings['storefront.trust_summary'] }}</p></div></article>@endif
-        </div></section>
+        <section class="store-shell store-service-strip">
+            @if(filled($settings['storefront.delivery_summary'] ?? null))
+                <article><x-storefront.icon name="truck" /><div><h2>توصيل واضح</h2><p>{{ $settings['storefront.delivery_summary'] }}</p></div></article>
+            @endif
+            @if(filled($settings['storefront.trust_summary'] ?? null))
+                <article><x-storefront.icon name="shield" /><div><h2>تسوق بثقة</h2><p>{{ $settings['storefront.trust_summary'] }}</p></div></article>
+            @endif
+        </section>
     @endif
 
-    @if($categories->isEmpty() && $featuredProducts->isEmpty() && $newProducts->isEmpty())
+    @if($categories->isEmpty() && $marketProducts->isEmpty())
         <section class="store-shell py-24"><x-empty-state title="المتجر قيد التجهيز" description="ستظهر الأقسام والمنتجات المنشورة هنا فور إضافتها." /></section>
     @endif
 </div>

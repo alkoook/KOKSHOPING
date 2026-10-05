@@ -1,12 +1,29 @@
-<div class="relative hidden w-full max-w-xl lg:block" x-data="{ open: false }" x-on:click.outside="open = false">
-    <label class="sr-only" for="global-search">بحث عام</label>
-    <input id="global-search" type="search" wire:model.live.debounce.300ms="query" x-on:focus="open = true" x-on:input="open = true" class="kok-input h-10 min-h-10" placeholder="بحث سريع: منتج، عميل، فاتورة…" autocomplete="off">
+<div class="admin-command" x-data="{ open: false, mobileOpen: false }" x-on:click.outside="open = false; mobileOpen = false" x-on:keydown.escape="open = false; mobileOpen = false" x-on:keydown.window="if (($event.metaKey || $event.ctrlKey) && $event.key.toLowerCase() === 'k') { $event.preventDefault(); mobileOpen = true; $nextTick(() => $refs.search.focus()) }">
+    <button type="button" class="admin-icon-button admin-command-mobile-trigger md:hidden" x-on:click="mobileOpen = !mobileOpen; $nextTick(() => mobileOpen && $refs.search.focus())" aria-label="فتح البحث العام" x-bind:aria-expanded="mobileOpen"><x-admin.icon name="search" /></button>
+
+    <div class="admin-command-field" x-bind:class="mobileOpen ? 'is-mobile-open' : ''">
+        <x-admin.icon name="search" class="admin-command-icon" />
+        <label class="sr-only" for="global-search">بحث عام</label>
+        <input id="global-search" x-ref="search" type="search" wire:model.live.debounce.300ms="query" x-on:focus="open = true" x-on:input="open = true" class="admin-command-input" placeholder="ابحث في المنتجات والعملاء والفواتير…" autocomplete="off">
+        <kbd>Ctrl K</kbd>
+    </div>
+
     @if(mb_strlen($term) >= 2)
-        <div x-show="open" x-transition.opacity class="absolute inset-x-0 top-full z-50 mt-2 max-h-[70vh] overflow-y-auto rounded-xl border bg-[var(--kok-surface)] p-2 shadow-2xl">
-            @if($products->isEmpty() && $customers->isEmpty() && $invoices->isEmpty())<p class="p-4 text-sm text-[var(--kok-muted)]">لا توجد نتائج مطابقة.</p>@endif
-            @if($products->isNotEmpty())<p class="px-3 py-2 text-[.65rem] font-bold text-[var(--kok-muted)]">المنتجات</p>@foreach($products as $product)<a href="{{ route('admin.products.edit', $product) }}" wire:navigate class="flex justify-between rounded-lg px-3 py-2 text-sm hover:bg-[var(--kok-surface-muted)]"><strong>{{ $product->name }}</strong><span dir="ltr" class="text-[var(--kok-muted)]">{{ $product->sku_base }}</span></a>@endforeach @endif
-            @if($customers->isNotEmpty())<p class="mt-2 border-t px-3 py-2 text-[.65rem] font-bold text-[var(--kok-muted)]">العملاء</p>@foreach($customers as $customer)<a href="{{ route('admin.customers.show', $customer) }}" wire:navigate class="flex justify-between rounded-lg px-3 py-2 text-sm hover:bg-[var(--kok-surface-muted)]"><strong>{{ $customer->name }}</strong><span dir="ltr" class="text-[var(--kok-muted)]">{{ $customer->phone }}</span></a>@endforeach @endif
-            @if($invoices->isNotEmpty())<p class="mt-2 border-t px-3 py-2 text-[.65rem] font-bold text-[var(--kok-muted)]">فواتير البيع</p>@foreach($invoices as $invoice)<a href="{{ route('admin.sales.show', $invoice) }}" wire:navigate class="flex justify-between rounded-lg px-3 py-2 text-sm hover:bg-[var(--kok-surface-muted)]"><strong dir="ltr">{{ $invoice->invoice_number }}</strong><span dir="ltr">{{ number_format((float)$invoice->grand_total, 2) }} {{ $invoice->currency }}</span></a>@endforeach @endif
+        <div x-show="open" x-transition class="admin-search-results overflow-y-auto" role="listbox" aria-label="نتائج البحث العام">
+            <div class="admin-search-results-head"><span>نتائج البحث</span><small>{{ $products->count() + $customers->count() + $invoices->count() }} نتيجة</small></div>
+            @if($products->isEmpty() && $customers->isEmpty() && $invoices->isEmpty())<p class="admin-search-empty">لا توجد نتائج مطابقة.</p>@endif
+            @if($products->isNotEmpty())
+                <p class="admin-search-group">المنتجات</p>
+                @foreach($products as $product)<a href="{{ route('admin.products.edit', $product) }}" wire:navigate role="option"><span><strong>{{ $product->name }}</strong><small>منتج</small></span><code dir="ltr">{{ $product->sku_base }}</code></a>@endforeach
+            @endif
+            @if($customers->isNotEmpty())
+                <p class="admin-search-group">العملاء</p>
+                @foreach($customers as $customer)<a href="{{ route('admin.customers.show', $customer) }}" wire:navigate role="option"><span><strong>{{ $customer->name }}</strong><small>عميل</small></span><code dir="ltr">{{ $customer->phone }}</code></a>@endforeach
+            @endif
+            @if($invoices->isNotEmpty())
+                <p class="admin-search-group">فواتير البيع</p>
+                @foreach($invoices as $invoice)<a href="{{ route('admin.sales.show', $invoice) }}" wire:navigate role="option"><span><strong dir="ltr">{{ $invoice->invoice_number }}</strong><small>فاتورة بيع</small></span><code dir="ltr">{{ number_format((float)$invoice->grand_total, 2) }} {{ $invoice->currency }}</code></a>@endforeach
+            @endif
         </div>
     @endif
 </div>

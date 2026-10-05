@@ -3,8 +3,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f2ef">
     <title>{{ $title ?? 'KOKSHOPING' }} · KOKSHOPING</title>
-    <script>document.documentElement.classList.toggle('dark',localStorage.getItem('kok-theme')==='dark'||(!localStorage.getItem('kok-theme')&&matchMedia('(prefers-color-scheme: dark)').matches));</script>
+    <x-theme-initializer />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>

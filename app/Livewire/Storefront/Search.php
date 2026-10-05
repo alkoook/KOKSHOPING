@@ -25,7 +25,7 @@ class Search extends Component
 
     public function render(StorefrontSettings $settings): View
     {
-        $term = Str::squish($this->query);
+        $term = Str::limit(Str::squish($this->query), 100, '');
         $products = Product::query()->published()->withStorefrontCardData()
             ->when(Str::length($term) >= 2, function (Builder $query) use ($term): void {
                 $search = '%'.$term.'%';

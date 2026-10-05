@@ -1,17 +1,73 @@
-<div class="store-shell py-8">
+<div class="store-shell store-tracking-page">
     @if($order === null)
-        <div class="mx-auto max-w-xl space-y-7 py-10"><header class="text-center"><p class="store-eyebrow">ابقَ على اطلاع</p><h1 class="pt-2 text-3xl font-black">تتبع طلبك</h1><p class="pt-3 text-sm leading-7 text-[var(--kok-muted)]">أدخل رقم الطلب ورقم الهاتف نفسه المستخدم عند الشراء.</p></header><form wire:submit="track" class="rounded-[2rem] border bg-[var(--kok-surface)] p-5 shadow-[var(--kok-shadow)] sm:p-8"><div class="grid gap-5"><label class="store-field"><span>رقم الطلب</span><input wire:model="orderNumber" dir="ltr" class="store-input" placeholder="ORD-2026-…">@error('orderNumber')<small class="text-red-600">{{ $message }}</small>@enderror</label><label class="store-field"><span>رقم الهاتف</span><input wire:model="phone" dir="ltr" class="store-input" placeholder="+963…">@error('phone')<small class="text-red-600">{{ $message }}</small>@enderror</label>@error('tracking')<p class="text-sm font-bold text-red-600">{{ $message }}</p>@enderror<button class="store-btn store-btn-primary" wire:loading.attr="disabled">عرض حالة الطلب</button></div></form></div>
+        <div class="store-tracking-entry">
+            <header><p class="store-kicker">من التأكيد حتى الوصول</p><h1>أين وصل طلبك؟</h1><p>أدخل رقم الطلب ورقم الهاتف نفسه المستخدم عند الشراء، وستظهر لك آخر حالة مسجلة.</p></header>
+            <form wire:submit="track" class="store-tracking-form">
+                <div class="store-tracking-form-head"><x-storefront.icon name="package" /><span>بيانات الطلب</span></div>
+                <label class="store-field"><span>رقم الطلب</span><input wire:model="orderNumber" dir="ltr" class="store-input" placeholder="ORD-2026-…">@error('orderNumber')<small class="store-field-error">{{ $message }}</small>@enderror</label>
+                <label class="store-field"><span>رقم الهاتف</span><input wire:model="phone" dir="ltr" class="store-input" placeholder="+963…">@error('phone')<small class="store-field-error">{{ $message }}</small>@enderror</label>
+                @error('tracking')<p class="store-field-error">{{ $message }}</p>@enderror
+                <button class="store-btn store-btn-primary" wire:loading.attr="disabled">عرض حالة الطلب <x-storefront.icon name="arrow" /></button>
+                <p class="store-tracking-privacy"><x-storefront.icon name="shield" />لا نعرض بيانات الطلب إلا عند تطابق الرقم والهاتف.</p>
+            </form>
+        </div>
     @else
-        <div class="mx-auto max-w-5xl space-y-8">
-            @if($success)<section class="rounded-[2rem] border border-emerald-500/25 bg-emerald-500/10 p-6 text-center sm:p-10"><span class="mx-auto grid size-16 place-items-center rounded-full bg-emerald-600 text-3xl text-white">✓</span><p class="store-eyebrow pt-5">تم استلام طلبك</p><h1 class="pt-2 text-3xl font-black sm:text-4xl">شكرًا {{ $order->customer_name }}</h1><p class="mx-auto max-w-xl pt-3 text-sm leading-7 text-[var(--kok-muted)]">حجزنا الكميات المطلوبة، والدفعة بانتظار مراجعة فريق المتجر.</p></section>@endif
-            <section class="store-page-hero"><div><p class="store-eyebrow">رقم الطلب</p><h1 dir="ltr">{{ $order->order_number }}</h1><p>أُنشئ في {{ $order->created_at->format('Y-m-d H:i') }}</p></div><div class="flex flex-col items-start gap-2 sm:items-end"><span class="store-status-pill">{{ $order->status->label() }}</span><span class="text-sm font-bold text-[var(--kok-muted)]">الدفع: {{ $order->payment_status->label() }}</span></div></section>
+        <div class="store-order-page">
+            @if($success)
+                <section class="store-success-hero">
+                    <span class="store-success-mark"><x-storefront.icon name="check" /></span>
+                    <div><p class="store-kicker">تم استلام طلبك</p><h1>شكرًا {{ $order->customer_name }}</h1><p>حجزنا الكميات المطلوبة، والدفعة بانتظار مراجعة فريق المتجر.</p><a href="{{ route('storefront.orders.track', ['token' => $order->tracking_token]) }}" wire:navigate class="store-text-link">متابعة حالة الطلب <x-storefront.icon name="arrow" /></a></div>
+                    <span class="store-success-number" dir="ltr">{{ $order->order_number }}</span>
+                </section>
+            @endif
 
-            <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-                <section class="store-content-panel"><p class="store-eyebrow">تقدم الطلب</p><h2>الحالة الحالية</h2><ol class="relative mt-6 space-y-0 border-s-2 border-[var(--kok-border)] ps-6">@foreach($order->statusHistory->sortBy('created_at') as $history)<li class="relative pb-7 last:pb-0"><span class="absolute -start-[1.96rem] top-0 grid size-4 place-items-center rounded-full bg-[var(--kok-accent)] ring-4 ring-[var(--kok-surface)]"></span><strong>{{ $history->to_status->label() }}</strong><p class="pt-1 text-xs text-[var(--kok-muted)]">{{ $history->created_at->format('Y-m-d H:i') }}</p></li>@endforeach</ol></section>
-                <aside class="store-order-summary"><h2 class="text-lg font-black">ملخص الطلب</h2><div class="space-y-3 border-b py-5">@foreach($order->items as $item)<div class="flex justify-between gap-3 text-sm"><div><strong>{{ $item->product_name }}</strong>@if($item->attributes_snapshot)<small class="block text-[var(--kok-muted)]">{{ collect($item->attributes_snapshot)->pluck('value')->join('، ') }}</small>@endif</div><span class="shrink-0" dir="ltr">{{ $item->quantity }} × {{ number_format((float) $item->unit_price, 2) }}</span></div>@endforeach</div><div class="flex items-end justify-between py-5"><strong>الإجمالي</strong><x-storefront.price :amount="$order->grand_total" :currency="$order->currency" /></div></aside>
+            <header class="store-order-header">
+                <div><p class="store-kicker">رقم الطلب</p><h1 dir="ltr">{{ $order->order_number }}</h1><p>أُنشئ في {{ $order->created_at->format('Y-m-d H:i') }}</p></div>
+                <div><span class="store-status-pill">{{ $order->status->label() }}</span><span>الدفع: {{ $order->payment_status->label() }}</span></div>
+            </header>
+
+            <div class="store-order-layout">
+                <section class="store-order-progress">
+                    <p class="store-kicker">تقدم الطلب</p><h2>الحالة الحالية</h2>
+                    @php
+                        $standardJourney = collect([
+                            \App\Enums\OrderStatus::Pending,
+                            \App\Enums\OrderStatus::Confirmed,
+                            \App\Enums\OrderStatus::Processing,
+                            \App\Enums\OrderStatus::Shipped,
+                            \App\Enums\OrderStatus::Delivered,
+                        ]);
+                        $currentJourneyIndex = $standardJourney->search($order->status);
+                        $journeyStatuses = $currentJourneyIndex === false
+                            ? $order->statusHistory->sortBy('created_at')->pluck('to_status')->unique()
+                            : $standardJourney;
+                    @endphp
+                    <ol>
+                        @foreach($journeyStatuses as $journeyStatus)
+                            @php
+                                $journeyIndex = $standardJourney->search($journeyStatus);
+                                $history = $order->statusHistory->first(fn ($item) => $item->to_status === $journeyStatus);
+                                $isCurrent = $journeyStatus === $order->status;
+                                $isFuture = $currentJourneyIndex !== false && $journeyIndex > $currentJourneyIndex;
+                            @endphp
+                            <li @class(['is-current' => $isCurrent, 'is-future' => $isFuture])>
+                                <span>@if($isFuture){{ $loop->iteration }}@else<x-storefront.icon name="check" />@endif</span>
+                                <div><strong>{{ $journeyStatus->label() }}</strong>@if($history)<time>{{ $history->created_at->format('Y-m-d H:i') }}</time>@elseif($isFuture)<small>الخطوة التالية</small>@endif</div>
+                            </li>
+                        @endforeach
+                    </ol>
+                </section>
+                <aside class="store-order-summary">
+                    <p class="store-kicker">المشتريات</p><h2>ملخص الطلب</h2>
+                    <div class="store-checkout-items">@foreach($order->items as $item)<div><div><strong>{{ $item->product_name }}</strong>@if($item->attributes_snapshot)<small>{{ collect($item->attributes_snapshot)->pluck('value')->join('، ') }}</small>@endif</div><span dir="ltr">{{ $item->quantity }} × {{ number_format((float) $item->unit_price, 2) }}</span></div>@endforeach</div>
+                    <div class="store-summary-total"><strong>الإجمالي</strong><x-storefront.price :amount="$order->grand_total" :currency="$order->currency" /></div>
+                </aside>
             </div>
 
-            <div class="grid gap-6 md:grid-cols-2"><section class="store-content-panel"><p class="store-eyebrow">التوصيل</p><h2>عنوان الاستلام</h2><div class="pt-5 text-sm leading-8 text-[var(--kok-muted)]"><p class="font-bold text-[var(--kok-text)]">{{ $order->customer_name }}</p><p>{{ $order->shipping_region }}، {{ $order->shipping_city }}، {{ $order->shipping_area }}</p><p>{{ $order->shipping_address }}</p>@if($order->shipping_landmark)<p>علامة قريبة: {{ $order->shipping_landmark }}</p>@endif</div></section><section class="store-content-panel"><p class="store-eyebrow">Sham Cash</p><h2>{{ $order->payment_status->label() }}</h2><p class="pt-5 text-sm leading-8 text-[var(--kok-muted)]">{{ $shamCashInstructions }}</p></section></div>
+            <div class="store-order-details">
+                <section><x-storefront.icon name="location" /><div><p class="store-kicker">التوصيل</p><h2>عنوان الاستلام</h2><div class="store-order-address"><strong>{{ $order->customer_name }}</strong><p>{{ $order->shipping_region }}، {{ $order->shipping_city }}، {{ $order->shipping_area }}</p><p>{{ $order->shipping_address }}</p>@if($order->shipping_landmark)<p>علامة قريبة: {{ $order->shipping_landmark }}</p>@endif</div></div></section>
+                <section><x-storefront.icon name="phone" /><div><p class="store-kicker">Sham Cash</p><h2>{{ $order->payment_status->label() }}</h2><p class="store-order-address">{{ $shamCashInstructions }}</p></div></section>
+            </div>
         </div>
     @endif
 </div>

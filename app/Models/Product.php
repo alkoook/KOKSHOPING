@@ -56,7 +56,7 @@ class Product extends Model
             'category:id,name,slug',
             'brand:id,name,slug',
             'images',
-            'variants' => fn (Builder $variants): Builder => $variants
+            'variants' => fn (HasMany $variants): HasMany => $variants
                 ->where('is_active', true)
                 ->with('inventoryLevels'),
         ]);

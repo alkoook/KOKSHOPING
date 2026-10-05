@@ -49,7 +49,7 @@
         <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
             <div class="md:col-span-2"><h2 class="font-black">تفضيلات حسابي</h2></div>
             <label class="kok-field"><span class="kok-label">اللغة</span><select wire:model="preferredLocale" class="kok-input"><option value="ar">العربية</option><option value="en">English</option></select></label>
-            <label class="kok-field"><span class="kok-label">المظهر</span><select wire:model="preferredTheme" x-on:change="localStorage.setItem('kok-theme', $event.target.value); document.documentElement.classList.toggle('dark', $event.target.value === 'dark' || ($event.target.value === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))" class="kok-input"><option value="system">حسب النظام</option><option value="light">فاتح</option><option value="dark">داكن</option></select></label>
+            <label class="kok-field"><span class="kok-label">المظهر</span><select wire:model="preferredTheme" x-on:change="window.KokTheme.setMode($event.target.value)" class="kok-input"><option value="system">حسب النظام</option><option value="light">فاتح</option><option value="dark">داكن</option></select></label>
         </section>
 
         <div class="flex justify-end"><button class="kok-btn kok-btn-primary" wire:loading.attr="disabled">حفظ الإعدادات</button></div>

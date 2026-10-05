@@ -95,7 +95,7 @@ class ReferenceDataSeeder extends Seeder
             ['key' => 'storefront.page.terms', 'value' => '', 'group' => 'storefront', 'is_public' => true],
             ['key' => 'storefront.page.contact', 'value' => '', 'group' => 'storefront', 'is_public' => true],
         ] as $setting) {
-            Setting::query()->updateOrCreate(['key' => $setting['key']], $setting + ['type' => 'string']);
+            Setting::query()->firstOrCreate(['key' => $setting['key']], $setting + ['type' => 'string']);
         }
     }
 }

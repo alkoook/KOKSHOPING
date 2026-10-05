@@ -1,7 +1,57 @@
 <?php
 
-test('example', function () {
-    $response = $this->get('/');
+use App\Enums\ProductStatus;
+use App\Models\Category;
+use App\Models\InventoryLevel;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\Warehouse;
 
-    $response->assertStatus(200);
+function browsingProduct(array $overrides = []): Product
+{
+    $product = Product::factory()->create($overrides);
+    $variant = ProductVariant::factory()->for($product)->create(['price' => '22.5000']);
+    $warehouse = Warehouse::factory()->create();
+    InventoryLevel::query()->create([
+        'warehouse_id' => $warehouse->id,
+        'product_variant_id' => $variant->id,
+        'quantity' => '8.0000',
+        'reserved_quantity' => '0.0000',
+    ]);
+
+    return $product;
+}
+
+test('guests can browse the public home category and published product', function () {
+    $product = browsingProduct(['name' => 'Public Linen Shirt', 'published_at' => now()->subMinute()]);
+
+    $this->get(route('storefront.home'))->assertOk()->assertSee('Public Linen Shirt');
+    $this->get(route('storefront.categories.show', $product->category))->assertOk()->assertSee('Public Linen Shirt');
+    $this->get(route('storefront.products.show', $product))->assertOk()->assertSee('Public Linen Shirt');
+});
+
+test('draft future scheduled and inactive-category products are not public', function () {
+    $draft = browsingProduct(['status' => ProductStatus::Draft, 'name' => 'Private Draft Product']);
+    $future = browsingProduct(['status' => ProductStatus::Scheduled, 'published_at' => now()->addDay(), 'name' => 'Future Scheduled Product']);
+    $inactiveCategory = Category::factory()->create(['is_active' => false]);
+    $inactive = browsingProduct(['category_id' => $inactiveCategory->id, 'name' => 'Inactive Category Product']);
+
+    $this->get(route('storefront.products.show', $draft))->assertNotFound();
+    $this->get(route('storefront.products.show', $future))->assertNotFound();
+    $this->get(route('storefront.products.show', $inactive))->assertNotFound();
+    $this->get(route('storefront.search', ['q' => 'Product']))
+        ->assertOk()
+        ->assertDontSee('Private Draft Product')
+        ->assertDontSee('Future Scheduled Product')
+        ->assertDontSee('Inactive Category Product');
+});
+
+test('scheduled products become public after their publication time', function () {
+    $product = browsingProduct([
+        'status' => ProductStatus::Scheduled,
+        'published_at' => now()->subSecond(),
+        'name' => 'Released Scheduled Product',
+    ]);
+
+    $this->get(route('storefront.products.show', $product))->assertOk()->assertSee('Released Scheduled Product');
 });

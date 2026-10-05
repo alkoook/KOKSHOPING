@@ -2,29 +2,33 @@
 
 @php
     $image = $product->images->first();
+    $secondaryImage = $product->images->skip(1)->first();
     $price = $product->storefrontPrice();
 @endphp
 
 <article {{ $attributes->class(['store-product-card group']) }}>
-    <a href="{{ route('storefront.products.show', $product) }}" wire:navigate class="relative block aspect-[4/5] overflow-hidden bg-[var(--kok-surface-2)]">
+    <a href="{{ route('storefront.products.show', $product) }}" wire:navigate class="store-product-media">
         @if($image)
-            <img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" loading="lazy" class="size-full object-cover transition duration-300 group-hover:scale-[1.025]">
+            <img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" loading="lazy" decoding="async" class="store-product-image">
+            @if($secondaryImage)
+                <img src="{{ \Illuminate\Support\Facades\Storage::disk($secondaryImage->disk)->url($secondaryImage->path) }}" alt="" loading="lazy" decoding="async" class="store-product-image store-product-image-secondary" aria-hidden="true">
+            @endif
         @else
-            <span class="store-image-fallback"><span>K</span><small>صورة المنتج</small></span>
+            <span class="store-image-fallback"><x-storefront.icon name="image" /><span>الصورة قيد الإضافة</span><small>{{ $product->category->name }}</small></span>
         @endif
         @if($product->compare_at_price && bccomp($product->compare_at_price, $price, 4) > 0)
-            <span class="absolute start-3 top-3 rounded-full bg-[#17130c] px-2.5 py-1 text-[.68rem] font-black text-[#f3d983]">عرض</span>
+            <span class="store-product-badge">عرض</span>
         @endif
-        <span @class(['absolute end-3 top-3 rounded-full px-2.5 py-1 text-[.65rem] font-black', 'bg-emerald-600 text-white' => $product->hasAvailableStock(), 'bg-zinc-700 text-white' => ! $product->hasAvailableStock()])>{{ $product->hasAvailableStock() ? 'متوفر' : 'غير متوفر' }}</span>
+        @unless($product->hasAvailableStock())<span class="store-product-soldout">نفد المخزون</span>@endunless
     </a>
-    <div class="grid min-h-40 content-between gap-3 p-4">
-        <div class="space-y-1.5">
-            <p class="text-[.68rem] font-bold text-[var(--kok-accent-strong)]">{{ $product->brand?->name ?? $product->category->name }}</p>
-            <h3 class="line-clamp-2 min-h-12 text-sm font-black leading-6"><a href="{{ route('storefront.products.show', $product) }}" wire:navigate>{{ $product->name }}</a></h3>
+    <div class="store-product-body">
+        <div class="min-w-0">
+            <p class="store-product-kicker">{{ $product->brand?->name ?? $product->category->name }}</p>
+            <h3 class="store-product-title"><a href="{{ route('storefront.products.show', $product) }}" wire:navigate>{{ $product->name }}</a></h3>
         </div>
-        <div class="flex items-end justify-between gap-3">
+        <div class="store-product-foot">
             <x-storefront.price :amount="$price" :currency="$currency" :compare-at="$product->compare_at_price" />
-            <a href="{{ route('storefront.products.show', $product) }}" wire:navigate class="grid size-10 shrink-0 place-items-center rounded-xl border bg-[var(--kok-surface)] text-lg transition hover:border-[var(--kok-accent)]" aria-label="عرض {{ $product->name }}">←</a>
+            <a href="{{ route('storefront.products.show', $product) }}" wire:navigate class="store-card-arrow" aria-label="عرض {{ $product->name }}"><x-storefront.icon name="arrow" /></a>
         </div>
     </div>
 </article>

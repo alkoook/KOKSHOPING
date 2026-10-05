@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Services\StorefrontSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Livewire\Component;
 
 class Home extends Component
@@ -17,6 +18,9 @@ class Home extends Component
             ->publiclyVisible()
             ->whereNull('parent_id')
             ->withCount(['products' => fn (Builder $query): Builder => $query->published()])
+            ->with(['children' => fn (HasMany $query): HasMany => $query
+                ->publiclyVisible()
+                ->withCount(['products' => fn (Builder $productQuery): Builder => $productQuery->published()])])
             ->orderBy('sort_order')
             ->orderBy('name')
             ->limit(10)

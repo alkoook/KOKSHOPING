@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Product;
-use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class SitemapController extends Controller
@@ -12,7 +11,7 @@ class SitemapController extends Controller
     /**
      * Handle the incoming request.
      */
-    public function __invoke(Request $request): Response
+    public function __invoke(): Response
     {
         $categories = Category::query()->publiclyVisible()->orderBy('id')->limit(10000)->get(['slug', 'updated_at']);
         $products = Product::query()->published()->orderBy('id')->limit(10000)->get(['slug', 'updated_at']);

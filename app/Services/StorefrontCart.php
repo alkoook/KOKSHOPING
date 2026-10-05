@@ -80,7 +80,7 @@ class StorefrontCart
 
     public function count(): int
     {
-        return array_sum($this->raw());
+        return (int) $this->items()->sum('quantity');
     }
 
     /**
@@ -106,6 +106,13 @@ class StorefrontCart
             ])
             ->get()
             ->keyBy('id');
+
+        $validCart = collect($cart)->only($variants->keys()->all())->all();
+
+        if ($validCart !== $cart) {
+            session()->put(self::SESSION_KEY, $validCart);
+            $cart = $validCart;
+        }
 
         return collect($cart)->map(function (int $quantity, int $variantId) use ($variants): ?array {
             $variant = $variants->get($variantId);

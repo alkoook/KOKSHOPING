@@ -3,89 +3,114 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f2ef">
     <title>{{ $title ?? 'لوحة الإدارة' }} · KOKSHOPING</title>
-    <script>(()=>{const selected=localStorage.getItem('kok-theme')||@js(auth()->user()->theme||'system');document.documentElement.classList.toggle('dark',selected==='dark'||(selected==='system'&&matchMedia('(prefers-color-scheme: dark)').matches));})();</script>
+    <x-theme-initializer :default-mode="auth()->user()->theme ?? 'system'" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
-<body x-data="{ drawer: false, collapsed: localStorage.getItem('kok-sidebar') === 'collapsed' }" x-on:keydown.escape.window="drawer = false">
-    <div class="min-h-screen lg:grid lg:grid-cols-[auto_1fr]">
-        <div x-cloak x-show="drawer" x-transition.opacity class="fixed inset-0 z-40 bg-black/55 lg:hidden" x-on:click="drawer = false"></div>
-        <aside
-            x-bind:class="[drawer ? 'translate-x-0' : (document.documentElement.dir === 'rtl' ? 'translate-x-full lg:translate-x-0' : '-translate-x-full lg:translate-x-0'), collapsed ? 'lg:w-20' : 'lg:w-72']"
-            class="fixed inset-y-0 start-0 z-50 flex w-72 flex-col border-e bg-[var(--kok-surface)] transition-[width,transform] duration-200 lg:sticky lg:top-0 lg:h-screen"
-        >
-            <div class="flex h-18 items-center justify-between border-b px-5">
-                <a href="{{ route('admin.dashboard') }}" wire:navigate class="flex min-w-0 items-center gap-3">
-                    <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-gold-500 font-black text-zinc-950">K</span>
-                    <span x-show="!collapsed" class="truncate text-sm font-black tracking-[.16em]">KOKSHOPING</span>
+<body class="admin-body" x-data="{ drawer: false, collapsed: localStorage.getItem('kok-sidebar') === 'collapsed', themeOpen: false, accountOpen: false, themeMode: window.KokTheme.getMode(), setTheme(mode) { this.themeMode = window.KokTheme.setMode(mode); this.themeOpen = false }, closeDrawer() { this.drawer = false; this.$nextTick(() => requestAnimationFrame(() => this.$refs.menuTrigger?.focus())) } }" x-bind:class="{ 'admin-drawer-open': drawer }" x-on:kokshopping:theme-changed.window="themeMode = $event.detail.mode" x-on:keydown.escape.window="drawer ? closeDrawer() : (themeOpen = false, accountOpen = false)">
+    <div class="admin-shell" x-bind:class="{ 'is-collapsed': collapsed }">
+        <div x-cloak x-show="drawer" x-transition.opacity.duration.160ms class="admin-sidebar-backdrop" x-on:click="closeDrawer()"></div>
+
+        <aside id="admin-sidebar" class="admin-sidebar" x-bind:class="drawer ? 'is-open' : ''" x-bind:aria-hidden="window.innerWidth < 1024 && !drawer" x-trap.noscroll="drawer" aria-label="التنقل الإداري">
+            <div class="admin-sidebar-head">
+                <a href="{{ route('admin.dashboard') }}" wire:navigate class="admin-brand" aria-label="KOKSHOPING Admin">
+                    <span class="admin-brand-mark">K</span>
+                    <span class="admin-brand-copy"><strong>KOKSHOPING</strong><small>Commerce OS</small></span>
                 </a>
-                <button type="button" class="kok-btn kok-btn-secondary size-9 p-0 lg:hidden" x-on:click="drawer = false" aria-label="إغلاق القائمة">×</button>
+                <button type="button" class="admin-icon-button admin-sidebar-close lg:hidden" x-ref="drawerClose" x-on:click="closeDrawer()" aria-label="إغلاق القائمة"><x-admin.icon name="close" /></button>
+                <button type="button" class="admin-icon-button admin-collapse-control hidden lg:grid" x-on:click="collapsed = !collapsed; localStorage.setItem('kok-sidebar', collapsed ? 'collapsed' : 'expanded')" x-bind:aria-label="collapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'"><x-admin.icon name="panel" /></button>
             </div>
 
-            <nav class="flex-1 space-y-6 overflow-y-auto px-3 py-5">
-                <div class="space-y-1">
-                    <p x-show="!collapsed" class="px-3 pb-2 text-[.65rem] font-bold uppercase tracking-widest text-[var(--kok-muted)]">نظرة عامة</p>
-                    @can('dashboard.view') <x-nav-link :href="route('admin.dashboard')" :active="request()->routeIs('admin.dashboard')" icon="◈">لوحة القيادة</x-nav-link> @endcan
-                </div>
-                <div class="space-y-1">
-                    <p x-show="!collapsed" class="px-3 pb-2 text-[.65rem] font-bold uppercase tracking-widest text-[var(--kok-muted)]">الكتالوج والمخزون</p>
-                    @can('catalog.view') <x-nav-link :href="route('admin.products.index')" :active="request()->routeIs('admin.products.*')" icon="◇">المنتجات</x-nav-link> @endcan
-                    @can('categories.manage') <x-nav-link :href="route('admin.categories.index')" :active="request()->routeIs('admin.categories.*')" icon="⌘">التصنيفات</x-nav-link> @endcan
-                    @canany(['brands.manage', 'attributes.manage']) <x-nav-link :href="route('admin.catalog.master-data')" :active="request()->routeIs('admin.catalog.*')" icon="◫">بيانات الكتالوج</x-nav-link> @endcanany
-                    @can('inventory.view') <x-nav-link :href="route('admin.inventory.index')" :active="request()->routeIs('admin.inventory.*')" icon="▦">المخزون</x-nav-link> @endcan
-                </div>
-                <div class="space-y-1">
-                    <p x-show="!collapsed" class="px-3 pb-2 text-[.65rem] font-bold uppercase tracking-widest text-[var(--kok-muted)]">العمليات</p>
-                    @can('orders.view') <x-nav-link :href="route('admin.orders.index')" :active="request()->routeIs('admin.orders.*')" icon="◎">الطلبات</x-nav-link> @endcan
-                    @can('sales.view') <x-nav-link :href="route('admin.sales.index')" :active="request()->routeIs('admin.sales.*')" icon="↗">المبيعات</x-nav-link> @endcan
-                    @can('purchases.view') <x-nav-link :href="route('admin.purchases.index')" :active="request()->routeIs('admin.purchases.*')" icon="↙">المشتريات</x-nav-link> @endcan
-                    @can('expenses.manage') <x-nav-link :href="route('admin.expenses.index')" :active="request()->routeIs('admin.expenses.*')" icon="−">المصروفات</x-nav-link> @endcan
-                    @can('reports.view') <x-nav-link :href="route('admin.reports.index')" :active="request()->routeIs('admin.reports.*')" icon="⌁">التقارير</x-nav-link> @endcan
-                </div>
-                <div class="space-y-1">
-                    <p x-show="!collapsed" class="px-3 pb-2 text-[.65rem] font-bold uppercase tracking-widest text-[var(--kok-muted)]">العلاقات والإدارة</p>
-                    @can('customers.manage') <x-nav-link :href="route('admin.customers.index')" :active="request()->routeIs('admin.customers.*')" icon="♙">العملاء</x-nav-link> @endcan
-                    @can('suppliers.manage') <x-nav-link :href="route('admin.suppliers.index')" :active="request()->routeIs('admin.suppliers.*')" icon="♜">الموردون</x-nav-link> @endcan
-                    @can('users.manage') <x-nav-link :href="route('admin.users.index')" :active="request()->routeIs('admin.users.*')" icon="♚">المستخدمون</x-nav-link> @endcan
-                    @can('audit.view') <x-nav-link :href="route('admin.audit.index')" :active="request()->routeIs('admin.audit.*')" icon="◉">سجل التدقيق</x-nav-link> @endcan
-                    @can('settings.manage') <x-nav-link :href="route('admin.settings.index')" :active="request()->routeIs('admin.settings.*')" icon="⚙">الإعدادات</x-nav-link> @endcan
-                </div>
+            <nav class="admin-navigation overflow-y-auto">
+                <section class="admin-nav-group">
+                    <p class="admin-nav-group-label">نظرة عامة</p>
+                    @can('dashboard.view') <x-nav-link :href="route('admin.dashboard')" :active="request()->routeIs('admin.dashboard')" icon="dashboard">لوحة القيادة</x-nav-link> @endcan
+                </section>
+                <section class="admin-nav-group">
+                    <p class="admin-nav-group-label">التجارة</p>
+                    @can('orders.view') <x-nav-link :href="route('admin.orders.index')" :active="request()->routeIs('admin.orders.*')" icon="orders">الطلبات</x-nav-link> @endcan
+                    @can('sales.view') <x-nav-link :href="route('admin.sales.index')" :active="request()->routeIs('admin.sales.*')" icon="sales">المبيعات</x-nav-link> @endcan
+                </section>
+                <section class="admin-nav-group">
+                    <p class="admin-nav-group-label">الكتالوج</p>
+                    @can('catalog.view') <x-nav-link :href="route('admin.products.index')" :active="request()->routeIs('admin.products.*')" icon="products">المنتجات</x-nav-link> @endcan
+                    @can('categories.manage') <x-nav-link :href="route('admin.categories.index')" :active="request()->routeIs('admin.categories.*')" icon="categories">التصنيفات</x-nav-link> @endcan
+                    @canany(['brands.manage', 'attributes.manage']) <x-nav-link :href="route('admin.catalog.master-data')" :active="request()->routeIs('admin.catalog.*')" icon="catalog">بيانات الكتالوج</x-nav-link> @endcanany
+                </section>
+                <section class="admin-nav-group">
+                    <p class="admin-nav-group-label">المخزون والتوريد</p>
+                    @can('inventory.view') <x-nav-link :href="route('admin.inventory.index')" :active="request()->routeIs('admin.inventory.*')" icon="inventory">المخزون</x-nav-link> @endcan
+                    @can('purchases.view') <x-nav-link :href="route('admin.purchases.index')" :active="request()->routeIs('admin.purchases.*')" icon="purchases">المشتريات</x-nav-link> @endcan
+                    @can('suppliers.manage') <x-nav-link :href="route('admin.suppliers.index')" :active="request()->routeIs('admin.suppliers.*')" icon="suppliers">الموردون</x-nav-link> @endcan
+                </section>
+                <section class="admin-nav-group">
+                    <p class="admin-nav-group-label">المالية والتحليل</p>
+                    @can('expenses.manage') <x-nav-link :href="route('admin.expenses.index')" :active="request()->routeIs('admin.expenses.*')" icon="expenses">المصروفات</x-nav-link> @endcan
+                    @can('reports.view') <x-nav-link :href="route('admin.reports.index')" :active="request()->routeIs('admin.reports.*')" icon="reports">التقارير</x-nav-link> @endcan
+                </section>
+                <section class="admin-nav-group">
+                    <p class="admin-nav-group-label">العلاقات والإدارة</p>
+                    @can('customers.manage') <x-nav-link :href="route('admin.customers.index')" :active="request()->routeIs('admin.customers.*')" icon="customers">العملاء</x-nav-link> @endcan
+                    @can('users.manage') <x-nav-link :href="route('admin.users.index')" :active="request()->routeIs('admin.users.*')" icon="users">المستخدمون</x-nav-link> @endcan
+                    @can('audit.view') <x-nav-link :href="route('admin.audit.index')" :active="request()->routeIs('admin.audit.*')" icon="audit">سجل التدقيق</x-nav-link> @endcan
+                    @can('settings.manage') <x-nav-link :href="route('admin.settings.index')" :active="request()->routeIs('admin.settings.*')" icon="settings">الإعدادات</x-nav-link> @endcan
+                </section>
             </nav>
 
-            <div class="hidden border-t p-3 lg:block">
-                <button type="button" class="kok-btn kok-btn-secondary w-full" x-on:click="collapsed = !collapsed; localStorage.setItem('kok-sidebar', collapsed ? 'collapsed' : 'expanded')">
-                    <span x-text="collapsed ? '‹' : '›'"></span><span x-show="!collapsed">طي القائمة</span>
-                </button>
+            <div class="admin-sidebar-foot">
+                <a href="{{ route('storefront.home') }}" class="admin-sidebar-utility" data-tooltip="فتح المتجر"><x-admin.icon name="store" /><span class="admin-nav-label">فتح المتجر</span></a>
+                <div class="admin-sidebar-status"><span class="admin-status-dot"></span><span class="admin-nav-label"><strong>النظام متصل</strong><small>كل الخدمات تعمل</small></span></div>
             </div>
         </aside>
 
-        <div class="min-w-0">
-            <header class="sticky top-0 z-30 flex h-18 items-center justify-between border-b bg-[color-mix(in_srgb,var(--kok-bg)_88%,transparent)] px-4 backdrop-blur-xl sm:px-7">
-                <div class="flex min-w-0 items-center gap-3">
-                    <button type="button" class="kok-btn kok-btn-secondary size-10 p-0 lg:hidden" x-on:click="drawer = true" aria-label="فتح القائمة">☰</button>
-                    <div class="min-w-0">
-                        <p class="truncate text-sm font-black">{{ $title ?? 'لوحة الإدارة' }}</p>
-                        <p class="hidden text-[.68rem] text-[var(--kok-muted)] sm:block">إدارة العمليات بوضوح ودقة</p>
+        <div class="admin-workspace">
+            <header class="admin-topbar">
+                <div class="admin-topbar-inner">
+                    <div class="admin-page-context">
+                        <button type="button" class="admin-icon-button lg:hidden" x-ref="menuTrigger" x-on:click="drawer = true; $nextTick(() => $refs.drawerClose?.focus())" aria-label="فتح القائمة" aria-controls="admin-sidebar" x-bind:aria-expanded="drawer"><x-admin.icon name="menu" /></button>
+                        <div class="admin-page-context-copy"><span>KOKSHOPING / الإدارة</span><strong>{{ $title ?? 'لوحة الإدارة' }}</strong></div>
                     </div>
-                </div>
-                <livewire:admin.global-search />
-                <div class="flex items-center gap-2">
-                    <button type="button" class="kok-btn kok-btn-secondary size-10 p-0" x-data="{ dark: document.documentElement.classList.contains('dark') }" x-on:click="dark = !dark; document.documentElement.classList.toggle('dark', dark); localStorage.setItem('kok-theme', dark ? 'dark' : 'light')" x-bind:aria-label="dark ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'">
-                        <span x-text="dark ? '☀' : '◐'"></span>
-                    </button>
-                    <div class="hidden text-start sm:block">
-                        <p class="text-xs font-extrabold">{{ auth()->user()->name }}</p>
-                        <p class="text-[.65rem] text-[var(--kok-muted)]">{{ auth()->user()->roles->pluck('name')->join('، ') }}</p>
+
+                    <livewire:admin.global-search />
+
+                    <div class="admin-topbar-actions">
+                        <div class="relative" x-on:click.outside="themeOpen = false">
+                            <button type="button" class="admin-icon-button" x-on:click="themeOpen = !themeOpen; accountOpen = false" aria-label="تفضيلات المظهر" aria-haspopup="menu" x-bind:aria-expanded="themeOpen">
+                                <span x-show="themeMode === 'light'"><x-admin.icon name="sun" /></span>
+                                <span x-cloak x-show="themeMode === 'dark'"><x-admin.icon name="moon" /></span>
+                                <span x-cloak x-show="themeMode === 'system'"><x-admin.icon name="system" /></span>
+                            </button>
+                            <div x-cloak x-show="themeOpen" x-transition class="admin-popover admin-theme-popover" role="menu" aria-label="اختيار المظهر">
+                                <p class="admin-popover-eyebrow">المظهر</p>
+                                <div class="admin-theme-options">
+                                    <button type="button" x-on:click="setTheme('light')" x-bind:class="themeMode === 'light' ? 'is-selected' : ''" role="menuitemradio" x-bind:aria-checked="themeMode === 'light'"><x-admin.icon name="sun" /><span>فاتح</span></button>
+                                    <button type="button" x-on:click="setTheme('dark')" x-bind:class="themeMode === 'dark' ? 'is-selected' : ''" role="menuitemradio" x-bind:aria-checked="themeMode === 'dark'"><x-admin.icon name="moon" /><span>داكن</span></button>
+                                    <button type="button" x-on:click="setTheme('system')" x-bind:class="themeMode === 'system' ? 'is-selected' : ''" role="menuitemradio" x-bind:aria-checked="themeMode === 'system'"><x-admin.icon name="system" /><span>النظام</span></button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="relative" x-on:click.outside="accountOpen = false">
+                            <button type="button" class="admin-account-trigger" x-on:click="accountOpen = !accountOpen; themeOpen = false" aria-label="قائمة الحساب" aria-haspopup="menu" x-bind:aria-expanded="accountOpen">
+                                <span class="admin-avatar">{{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</span>
+                                <span class="admin-account-copy"><strong>{{ auth()->user()->name }}</strong><small>{{ auth()->user()->roles->pluck('name')->join('، ') }}</small></span>
+                                <x-admin.icon name="chevron" class="admin-account-chevron" />
+                            </button>
+                            <div x-cloak x-show="accountOpen" x-transition class="admin-popover admin-account-popover" role="menu">
+                                <div class="admin-account-summary"><span class="admin-avatar">{{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</span><div><strong>{{ auth()->user()->name }}</strong><small dir="ltr">{{ auth()->user()->email }}</small></div></div>
+                                @can('settings.manage')<a href="{{ route('admin.settings.index') }}" wire:navigate role="menuitem"><x-admin.icon name="settings" /> تفضيلات الحساب</a>@endcan
+                                <a href="{{ route('storefront.home') }}" role="menuitem"><x-admin.icon name="store" /> عرض المتجر</a>
+                                <form method="POST" action="{{ route('logout') }}">@csrf<button type="submit" role="menuitem"><x-admin.icon name="logout" /> تسجيل الخروج</button></form>
+                            </div>
+                        </div>
                     </div>
-                    <form method="POST" action="{{ route('logout') }}">@csrf<button class="kok-btn kok-btn-secondary">خروج</button></form>
                 </div>
             </header>
 
-            <main class="mx-auto w-full max-w-[100rem] p-4 sm:p-7">
-                @if (session('success'))
-                    <div class="mb-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">{{ session('success') }}</div>
-                @endif
+            <main class="admin-content">
+                @if (session('success'))<div class="mb-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300" role="status">{{ session('success') }}</div>@endif
                 {{ $slot }}
             </main>
         </div>

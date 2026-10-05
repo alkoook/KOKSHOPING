@@ -30,10 +30,11 @@ class StorefrontDemoSeeder extends Seeder
             $category = Category::query()->where('slug', 'fashion')->firstOrFail();
             $unit = Unit::query()->where('symbol', 'pc')->firstOrFail();
             $warehouse = Warehouse::query()->where('code', 'MAIN')->firstOrFail();
-            $brand = Brand::query()->updateOrCreate(
+            $brand = Brand::withTrashed()->updateOrCreate(
                 ['slug' => 'kok-essentials'],
                 ['name' => 'KOK Essentials', 'description' => 'تشكيلة تجريبية مخصصة للتحقق من واجهة المتجر.', 'is_active' => true],
             );
+            $brand->restore();
 
             $color = Attribute::query()->where('code', 'color')->firstOrFail();
             $size = Attribute::query()->where('code', 'size')->firstOrFail();
@@ -64,7 +65,7 @@ class StorefrontDemoSeeder extends Seeder
             $offerTag = Tag::query()->updateOrCreate(['slug' => 'offers'], ['name' => 'عروض', 'is_active' => true]);
             $newTag = Tag::query()->updateOrCreate(['slug' => 'new-arrivals'], ['name' => 'وصل حديثاً', 'is_active' => true]);
 
-            $shirt = Product::query()->updateOrCreate(
+            $shirt = Product::withTrashed()->updateOrCreate(
                 ['slug' => 'essential-cotton-shirt'],
                 [
                     'category_id' => $category->id,
@@ -86,6 +87,7 @@ class StorefrontDemoSeeder extends Seeder
                     'seo_description' => 'قميص قطني تجريبي بخيارات لون ومقاس متعددة.',
                 ],
             );
+            $shirt->restore();
             $shirt->tags()->sync([$offerTag->id, $newTag->id]);
             ProductAttributeValue::query()->updateOrCreate(
                 ['product_id' => $shirt->id, 'attribute_id' => $material->id],
@@ -99,7 +101,7 @@ class StorefrontDemoSeeder extends Seeder
                 ['sand', 'l', 'DEMO-SHIRT-SND-L', '31.0000', '9.0000'],
             ] as [$colorCode, $sizeCode, $sku, $price, $quantity]) {
                 $signature = 'color:'.$colorCode.'|size:'.$sizeCode;
-                $variant = ProductVariant::query()->updateOrCreate(
+                $variant = ProductVariant::withTrashed()->updateOrCreate(
                     ['sku' => $sku],
                     [
                         'product_id' => $shirt->id,
@@ -111,6 +113,7 @@ class StorefrontDemoSeeder extends Seeder
                         'is_active' => true,
                     ],
                 );
+                $variant->restore();
                 $variant->options()->sync([$options[$color->code.'.'.$colorCode]->id, $options[$size->code.'.'.$sizeCode]->id]);
                 InventoryLevel::query()->firstOrCreate(
                     ['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id],
@@ -118,7 +121,7 @@ class StorefrontDemoSeeder extends Seeder
                 );
             }
 
-            $bag = Product::query()->updateOrCreate(
+            $bag = Product::withTrashed()->updateOrCreate(
                 ['slug' => 'minimal-everyday-bag'],
                 [
                     'category_id' => $category->id,
@@ -140,19 +143,97 @@ class StorefrontDemoSeeder extends Seeder
                     'seo_description' => 'حقيبة عملية خفيفة بتصميم بسيط.',
                 ],
             );
+            $bag->restore();
             $bag->tags()->sync([$newTag->id]);
             ProductAttributeValue::query()->updateOrCreate(
                 ['product_id' => $bag->id, 'attribute_id' => $material->id],
                 ['value_string' => 'قماش متين'],
             );
-            $bagVariant = ProductVariant::query()->updateOrCreate(
+            $bagVariant = ProductVariant::withTrashed()->updateOrCreate(
                 ['sku' => 'DEMO-BAG-DEFAULT'],
                 ['product_id' => $bag->id, 'name' => 'الخيار الأساسي', 'option_signature' => 'default', 'cost' => '18.0000', 'price' => '34.0000', 'track_inventory' => true, 'is_active' => true],
             );
+            $bagVariant->restore();
             $bagVariant->options()->sync([]);
             InventoryLevel::query()->firstOrCreate(
                 ['warehouse_id' => $warehouse->id, 'product_variant_id' => $bagVariant->id],
                 ['quantity' => '20.0000', 'reserved_quantity' => '0.0000', 'reorder_point' => '3.0000'],
+            );
+
+            $groceryCategory = Category::query()->where('slug', 'groceries')->firstOrFail();
+            $weight = Attribute::query()->where('code', 'weight')->firstOrFail();
+            $groceryCategory->attributes()->syncWithoutDetaching([
+                $weight->id => ['is_required' => true, 'is_filterable' => true, 'is_variant_axis' => false, 'sort_order' => 1],
+            ]);
+            $coffee = Product::withTrashed()->updateOrCreate(
+                ['slug' => 'demo-arabic-coffee'],
+                [
+                    'category_id' => $groceryCategory->id,
+                    'brand_id' => $brand->id,
+                    'unit_id' => $unit->id,
+                    'name' => 'قهوة عربية محمصة',
+                    'sku_base' => 'DEMO-COFFEE',
+                    'type' => ProductType::Physical,
+                    'status' => ProductStatus::Active,
+                    'short_description' => 'عبوة تجريبية بوزن واضح لاختبار خصائص المنتجات الغذائية.',
+                    'description' => 'منتج تجريبي يوضح عرض الوزن والعبوة ضمن نظام السمات المرن.',
+                    'cost' => '5.0000',
+                    'price' => '8.5000',
+                    'compare_at_price' => '10.0000',
+                    'track_inventory' => true,
+                    'is_featured' => false,
+                    'published_at' => now()->subHours(4),
+                ],
+            );
+            $coffee->restore();
+            $coffee->tags()->sync([$offerTag->id]);
+            ProductAttributeValue::query()->updateOrCreate(
+                ['product_id' => $coffee->id, 'attribute_id' => $weight->id],
+                ['value_number' => '500.000000'],
+            );
+            $coffeeVariant = ProductVariant::withTrashed()->updateOrCreate(
+                ['sku' => 'DEMO-COFFEE-500G'],
+                ['product_id' => $coffee->id, 'name' => 'عبوة 500 غرام', 'option_signature' => 'default', 'cost' => '5.0000', 'price' => '8.5000', 'track_inventory' => true, 'is_active' => true],
+            );
+            $coffeeVariant->restore();
+            $coffeeVariant->options()->sync([]);
+            InventoryLevel::query()->firstOrCreate(
+                ['warehouse_id' => $warehouse->id, 'product_variant_id' => $coffeeVariant->id],
+                ['quantity' => '35.0000', 'reserved_quantity' => '0.0000', 'reorder_point' => '5.0000'],
+            );
+
+            $electronicsCategory = Category::query()->where('slug', 'electronics')->firstOrFail();
+            $headphones = Product::withTrashed()->updateOrCreate(
+                ['slug' => 'demo-wireless-headphones'],
+                [
+                    'category_id' => $electronicsCategory->id,
+                    'brand_id' => $brand->id,
+                    'unit_id' => $unit->id,
+                    'name' => 'سماعات لاسلكية يومية',
+                    'sku_base' => 'DEMO-HEADPHONES',
+                    'type' => ProductType::Physical,
+                    'status' => ProductStatus::Active,
+                    'short_description' => 'سماعات تجريبية لاختبار منتجات الإلكترونيات العامة.',
+                    'description' => 'منتج تجريبي بخيار واحد، وسعر ومخزون مستقلين على مستوى المتغير.',
+                    'cost' => '21.0000',
+                    'price' => '39.0000',
+                    'compare_at_price' => null,
+                    'track_inventory' => true,
+                    'is_featured' => true,
+                    'published_at' => now()->subHours(2),
+                ],
+            );
+            $headphones->restore();
+            $headphones->tags()->sync([$newTag->id]);
+            $headphonesVariant = ProductVariant::withTrashed()->updateOrCreate(
+                ['sku' => 'DEMO-HEADPHONES-DEFAULT'],
+                ['product_id' => $headphones->id, 'name' => 'الخيار الأساسي', 'option_signature' => 'default', 'cost' => '21.0000', 'price' => '39.0000', 'track_inventory' => true, 'is_active' => true],
+            );
+            $headphonesVariant->restore();
+            $headphonesVariant->options()->sync([]);
+            InventoryLevel::query()->firstOrCreate(
+                ['warehouse_id' => $warehouse->id, 'product_variant_id' => $headphonesVariant->id],
+                ['quantity' => '16.0000', 'reserved_quantity' => '0.0000', 'reorder_point' => '3.0000'],
             );
 
             foreach ([

@@ -1,16 +1,40 @@
-<div class="store-shell space-y-8 py-8">
-    <header class="store-section-heading"><div><p>اختياراتك</p><h1>سلة التسوق</h1></div><span class="text-sm text-[var(--kok-muted)]">{{ $items->sum('quantity') }} عنصر</span></header>
-    @error('cart')<div class="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-sm font-bold text-red-700 dark:text-red-300">{{ $message }}</div>@enderror
+<div class="store-shell store-cart-page">
+    <header class="store-page-heading store-page-heading-row"><div><p class="store-kicker">اختياراتك</p><h1>سلة التسوق</h1></div><span>{{ $items->sum('quantity') }} عنصر</span></header>
+    @error('cart')<div class="store-alert store-alert-danger" role="alert">{{ $message }}</div>@enderror
+
     @if($items->isEmpty())
         <x-empty-state title="سلتك فارغة" description="ابدأ بتصفح المنتجات واختر ما يناسبك."><a href="{{ route('storefront.home') }}" wire:navigate class="store-btn store-btn-primary">تصفح المتجر</a></x-empty-state>
     @else
-        <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-            <section class="grid gap-3">@foreach($items as $item)@php($variant = $item['variant'])<article class="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-4 rounded-2xl border bg-[var(--kok-surface)] p-3 shadow-[var(--kok-shadow)] sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:items-center">
-                <a href="{{ route('storefront.products.show', $variant->product) }}" wire:navigate class="aspect-square overflow-hidden rounded-xl bg-[var(--kok-surface-2)]">@if($variant->product->images->first())<img src="{{ \Illuminate\Support\Facades\Storage::disk($variant->product->images->first()->disk)->url($variant->product->images->first()->path) }}" alt="{{ $variant->product->name }}" class="size-full object-cover">@else<span class="store-image-fallback"><span>K</span></span>@endif</a>
-                <div class="min-w-0 space-y-2"><h2 class="font-black"><a href="{{ route('storefront.products.show', $variant->product) }}" wire:navigate>{{ $variant->product->name }}</a></h2><p class="text-xs text-[var(--kok-muted)]">{{ $variant->options->pluck('label')->join('، ') ?: 'الخيار الأساسي' }}</p><x-storefront.price :amount="$item['unit_price']" :currency="$totals['currency']" /><button type="button" wire:click="remove({{ $variant->id }})" class="text-xs font-bold text-red-600">إزالة</button></div>
-                <div class="col-span-2 flex items-center justify-between gap-4 border-t pt-3 sm:col-span-1 sm:block sm:border-0 sm:pt-0"><label class="store-field w-24"><span>الكمية</span><input type="number" min="1" max="99" value="{{ $item['quantity'] }}" wire:change="updateQuantity({{ $variant->id }}, $event.target.value)" class="store-input" aria-label="كمية {{ $variant->product->name }}"></label><strong class="sm:mt-3 sm:block" dir="ltr">{{ number_format((float) $item['line_total'], 2) }}</strong></div>
-            </article>@endforeach</section>
-            <aside class="store-order-summary sticky top-36"><h2 class="text-lg font-black">ملخص الطلب</h2><dl class="space-y-3 border-b py-5 text-sm"><div class="flex justify-between"><dt class="text-[var(--kok-muted)]">المجموع الفرعي</dt><dd dir="ltr">{{ number_format((float) $totals['subtotal'], 2) }} {{ $totals['currency'] }}</dd></div><div class="flex justify-between"><dt class="text-[var(--kok-muted)]">التوصيل</dt><dd>يحدد لاحقًا</dd></div></dl><div class="flex items-end justify-between py-5"><strong>الإجمالي</strong><x-storefront.price :amount="$totals['grand_total']" :currency="$totals['currency']" size="large" /></div><a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary w-full">المتابعة لإتمام الطلب</a><a href="{{ route('storefront.home') }}" wire:navigate class="store-btn store-btn-secondary mt-2 w-full">متابعة التسوق</a></aside>
+        <div class="store-cart-layout">
+            <section class="store-cart-items" aria-label="عناصر السلة">
+                <div class="store-cart-columns" aria-hidden="true"><span>المنتج</span><span>الكمية</span><span>الإجمالي</span></div>
+                @foreach($items as $item)
+                    @php $variant = $item['variant']; @endphp
+                    <article class="store-cart-item">
+                        <a href="{{ route('storefront.products.show', $variant->product) }}" wire:navigate class="store-cart-media">
+                            @if($variant->product->images->first())<img src="{{ \Illuminate\Support\Facades\Storage::disk($variant->product->images->first()->disk)->url($variant->product->images->first()->path) }}" alt="{{ $variant->product->name }}" loading="lazy" decoding="async">@else<span class="store-image-fallback"><x-storefront.icon name="image" /><span class="sr-only">لا توجد صورة</span></span>@endif
+                        </a>
+                        <div class="store-cart-copy">
+                            <p>{{ $variant->product->category->name }}</p>
+                            <h2><a href="{{ route('storefront.products.show', $variant->product) }}" wire:navigate>{{ $variant->product->name }}</a></h2>
+                            <small>{{ $variant->options->pluck('label')->join('، ') ?: 'الخيار الأساسي' }}</small>
+                            <x-storefront.price :amount="$item['unit_price']" :currency="$totals['currency']" />
+                            <button type="button" wire:click="remove({{ $variant->id }})" class="store-remove-btn">إزالة</button>
+                        </div>
+                        <label class="store-field store-cart-quantity"><span>الكمية</span><input type="number" min="1" max="99" value="{{ $item['quantity'] }}" wire:change="updateQuantity({{ $variant->id }}, $event.target.value)" class="store-input" aria-label="كمية {{ $variant->product->name }}"></label>
+                        <strong class="store-cart-line-total" dir="ltr">{{ number_format((float) $item['line_total'], 2) }} <small>{{ $totals['currency'] }}</small></strong>
+                    </article>
+                @endforeach
+            </section>
+
+            <aside class="store-order-summary sticky top-32">
+                <p class="store-kicker">المراجعة</p><h2>ملخص الطلب</h2>
+                <dl class="store-summary-list"><div><dt>المجموع الفرعي</dt><dd dir="ltr">{{ number_format((float) $totals['subtotal'], 2) }} {{ $totals['currency'] }}</dd></div><div><dt>التوصيل</dt><dd>يحدد لاحقًا</dd></div></dl>
+                <div class="store-summary-total"><strong>الإجمالي</strong><x-storefront.price :amount="$totals['grand_total']" :currency="$totals['currency']" size="large" /></div>
+                <a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary w-full">المتابعة لإتمام الطلب <x-storefront.icon name="arrow" /></a>
+                <a href="{{ route('storefront.home') }}" wire:navigate class="store-text-link justify-center">متابعة التسوق</a>
+                <p class="store-summary-assurance"><x-storefront.icon name="shield" />الأسعار والمخزون يتحقق منهما قبل إنشاء الطلب.</p>
+            </aside>
         </div>
     @endif
 </div>

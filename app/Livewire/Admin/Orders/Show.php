@@ -22,6 +22,7 @@ class Show extends Component
 
         try {
             $payments->verify($attempt, auth()->user());
+            $this->order->refresh();
             session()->flash('success', 'تم تأكيد دفعة Sham Cash.');
         } catch (DomainException $exception) {
             $this->addError('payment', $exception->getMessage());
@@ -36,6 +37,7 @@ class Show extends Component
 
         try {
             $payments->reject($attempt, auth()->user(), $validated['rejectionReason']);
+            $this->order->refresh();
             $this->reset('rejectionReason');
             session()->flash('success', 'تم رفض مرجع الدفع وتحديث حالة الطلب.');
         } catch (DomainException $exception) {
