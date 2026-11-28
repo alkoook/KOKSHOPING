@@ -125,6 +125,9 @@ class StorefrontSettings
         'storefront.seo_description' => 'storefront',
         'storefront.sham_cash_destination' => 'storefront',
         'storefront.sham_cash_instructions' => 'storefront',
+        'storefront.sham_cash_treasury_account_id_usd' => 'storefront',
+        'storefront.sham_cash_treasury_account_id_syp' => 'storefront',
+        'storefront.customer_advances_account_id' => 'storefront',
         'storefront.page.about' => 'storefront',
         'storefront.page.delivery' => 'storefront',
         'storefront.page.returns' => 'storefront',
@@ -185,6 +188,9 @@ class StorefrontSettings
         'invoice.date_format',
         'invoice.number_format',
         'storefront.warehouse_id',
+        'storefront.sham_cash_treasury_account_id_usd',
+        'storefront.sham_cash_treasury_account_id_syp',
+        'storefront.customer_advances_account_id',
         'store.registration_number',
     ];
 

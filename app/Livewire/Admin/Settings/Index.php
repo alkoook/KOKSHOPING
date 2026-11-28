@@ -2,12 +2,19 @@
 
 namespace App\Livewire\Admin\Settings;
 
+use App\Enums\AccountType;
+use App\Enums\ControlAccountPurpose;
+use App\Enums\FundOwnership;
+use App\Models\Account;
+use App\Models\AccountingControlAccount;
+use App\Models\TreasuryAccount;
 use App\Services\AuditService;
 use App\Services\StorefrontSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Throwable;
@@ -30,6 +37,9 @@ class Index extends Component
         'seo_description' => 'storefront.seo_description',
         'sham_cash_destination' => 'storefront.sham_cash_destination',
         'sham_cash_instructions' => 'storefront.sham_cash_instructions',
+        'sham_cash_treasury_account_id_usd' => 'storefront.sham_cash_treasury_account_id_usd',
+        'sham_cash_treasury_account_id_syp' => 'storefront.sham_cash_treasury_account_id_syp',
+        'customer_advances_account_id' => 'storefront.customer_advances_account_id',
         'page_about' => 'storefront.page.about',
         'page_delivery' => 'storefront.page.delivery',
         'page_returns' => 'storefront.page.returns',
@@ -171,6 +181,9 @@ class Index extends Component
             'storefront.seo_description' => ['nullable', 'string', 'max:170'],
             'storefront.sham_cash_destination' => ['nullable', 'string', 'max:100'],
             'storefront.sham_cash_instructions' => ['nullable', 'string', 'max:1000'],
+            'storefront.sham_cash_treasury_account_id_usd' => ['nullable', 'integer', 'exists:treasury_accounts,id'],
+            'storefront.sham_cash_treasury_account_id_syp' => ['nullable', 'integer', 'exists:treasury_accounts,id'],
+            'storefront.customer_advances_account_id' => ['nullable', 'integer', 'exists:accounts,id'],
             'storefront.page_about' => ['nullable', 'string', 'max:10000'],
             'storefront.page_delivery' => ['nullable', 'string', 'max:10000'],
             'storefront.page_returns' => ['nullable', 'string', 'max:10000'],
@@ -218,6 +231,8 @@ class Index extends Component
             'invoiceSignatureUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
             'invoiceStampUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
         ]);
+
+        $this->validateShamCashAccountingSettings($validated['storefront']);
 
         $assetSettingKeys = $settings->assetSettingKeys();
         $oldAssetPaths = $settings->valuesForAdmin(array_values($assetSettingKeys));
@@ -404,8 +419,76 @@ class Index extends Component
         session()->flash('success', 'تم حذف ملف الفاتورة المحفوظ.');
     }
 
+    /** @param array<string, mixed> $storefront */
+    private function validateShamCashAccountingSettings(array $storefront): void
+    {
+        $messages = [];
+
+        foreach ([
+            'sham_cash_treasury_account_id_usd' => 'USD',
+            'sham_cash_treasury_account_id_syp' => 'SYP',
+        ] as $field => $currency) {
+            $accountId = $storefront[$field] ?? null;
+
+            if ($accountId === null || $accountId === '') {
+                continue;
+            }
+
+            $account = TreasuryAccount::query()->with('ledgerAccount.children')->find((int) $accountId);
+
+            if ($account === null
+                || ! $account->is_active
+                || $account->fund_ownership !== FundOwnership::Platform
+                || $account->currency_code !== $currency
+                || $account->ledgerAccount === null
+                || ! $account->ledgerAccount->is_active
+                || ! $account->ledgerAccount->is_control_account
+                || $account->ledgerAccount->children->isNotEmpty()) {
+                $messages['storefront.'.$field] = "يجب اختيار خزينة منصة نشطة بعملة {$currency} وحساب أستاذ عام رقابي نشط.";
+            }
+        }
+
+        $advanceAccountId = $storefront['customer_advances_account_id'] ?? null;
+
+        if ($advanceAccountId !== null && $advanceAccountId !== '') {
+            $advanceAccount = Account::query()->with('children')->find((int) $advanceAccountId);
+            $mapping = AccountingControlAccount::query()
+                ->where('purpose', ControlAccountPurpose::CustomerAdvances->value)
+                ->first();
+
+            if ($advanceAccount === null
+                || ! $advanceAccount->is_active
+                || $advanceAccount->type !== AccountType::Liability
+                || ! $advanceAccount->is_control_account
+                || $advanceAccount->allows_posting
+                || $advanceAccount->children->isNotEmpty()
+                || $mapping === null
+                || $mapping->account_id !== $advanceAccount->id) {
+                $messages['storefront.customer_advances_account_id'] = 'يجب اختيار حساب التزامات رقابي نشط ومطابق لتعيين Customer Advances المحاسبي.';
+            }
+        }
+
+        if ($messages !== []) {
+            throw ValidationException::withMessages($messages);
+        }
+    }
+
     public function render(): View
     {
+        $treasuryAccounts = TreasuryAccount::query()
+            ->with('ledgerAccount:id,code,name,is_active,is_control_account')
+            ->where('is_active', true)
+            ->where('fund_ownership', FundOwnership::Platform)
+            ->whereIn('currency_code', ['USD', 'SYP'])
+            ->orderBy('currency_code')
+            ->orderBy('name')
+            ->get();
+        $customerAdvanceAccounts = Account::query()
+            ->where('is_active', true)
+            ->where('type', AccountType::Liability)
+            ->orderBy('code')
+            ->get(['id', 'code', 'name']);
+        view()->share(compact('treasuryAccounts', 'customerAdvanceAccounts'));
         $publicSettings = app(StorefrontSettings::class)->all();
         $assetPreviews = [
             'primaryLogo' => $publicSettings['brand.primary_logo_url'] ?? null,

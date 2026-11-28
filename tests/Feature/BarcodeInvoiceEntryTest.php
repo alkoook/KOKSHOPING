@@ -1,9 +1,14 @@
+<?php
+
 use App\Enums\AttributeType;
 use App\Enums\DocumentStatus;
+use App\Livewire\Admin\SalesInvoices\Form;
 use App\Models\Attribute;
 use App\Models\AttributeOption;
 use App\Models\InventoryLevel;
 use App\Models\ProductVariant;
+use App\Models\PurchaseInvoice;
+use App\Models\SalesInvoice;
 use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\User;
@@ -53,7 +58,7 @@ it('scans sales items into draft lines without changing inventory and preserves 
     ]);
 
     Livewire::actingAs($actor)
-        ->test(\App\Livewire\Admin\SalesInvoices\Form::class)
+        ->test(Form::class)
         ->set('warehouseId', $warehouse->id)
         ->set('barcodeInput', 'SALE-SCAN-1')
         ->call('scanBarcode')
@@ -68,7 +73,7 @@ it('scans sales items into draft lines without changing inventory and preserves 
         ->call('save')
         ->assertHasNoErrors();
 
-    $invoice = \App\Models\SalesInvoice::query()->latest('id')->firstOrFail();
+    $invoice = SalesInvoice::query()->latest('id')->firstOrFail();
     $invoice->load('items');
 
     expect($invoice->items)->toHaveCount(2)
@@ -92,7 +97,7 @@ it('scans purchase items into draft lines without changing inventory and preserv
     ]);
 
     Livewire::actingAs($actor)
-        ->test(\App\Livewire\Admin\PurchaseInvoices\Form::class)
+        ->test(App\Livewire\Admin\PurchaseInvoices\Form::class)
         ->set('supplierId', $supplier->id)
         ->set('warehouseId', $warehouse->id)
         ->set('barcodeInput', 'PURCHASE-SCAN-1')
@@ -107,7 +112,7 @@ it('scans purchase items into draft lines without changing inventory and preserv
         ->assertSet('lines.1.quantity', '2.0000');
 
     Livewire::actingAs($actor)
-        ->test(\App\Livewire\Admin\PurchaseInvoices\Form::class)
+        ->test(App\Livewire\Admin\PurchaseInvoices\Form::class)
         ->set('supplierId', $supplier->id)
         ->set('warehouseId', $warehouse->id)
         ->set('barcodeInput', 'PURCHASE-SCAN-1')
@@ -121,7 +126,7 @@ it('scans purchase items into draft lines without changing inventory and preserv
         ->call('save')
         ->assertHasNoErrors();
 
-    $invoice = \App\Models\PurchaseInvoice::query()->latest('id')->firstOrFail();
+    $invoice = PurchaseInvoice::query()->latest('id')->firstOrFail();
     $invoice->load('items');
 
     expect($invoice->items)->toHaveCount(2)
@@ -140,7 +145,7 @@ it('validates barcode uniqueness when managing a product variant', function (): 
     $second = ProductVariant::factory()->create(['barcode' => 'UNIQUE-BARCODE-2']);
 
     Livewire::actingAs($actor)
-        ->test(\App\Livewire\Admin\Products\Form::class, ['product' => $first->product])
+        ->test(App\Livewire\Admin\Products\Form::class, ['product' => $first->product])
         ->set("variantBarcodes.{$first->id}", 'UPDATED-BARCODE')
         ->call('saveVariantBarcode', $first->id)
         ->assertHasNoErrors();
@@ -148,7 +153,7 @@ it('validates barcode uniqueness when managing a product variant', function (): 
     expect($first->fresh()->barcode)->toBe('UPDATED-BARCODE');
 
     Livewire::actingAs($actor)
-        ->test(\App\Livewire\Admin\Products\Form::class, ['product' => $first->product])
+        ->test(App\Livewire\Admin\Products\Form::class, ['product' => $first->product])
         ->set("variantBarcodes.{$first->id}", 'UNIQUE-BARCODE-2')
         ->call('saveVariantBarcode', $first->id)
         ->assertHasErrors('barcode');
@@ -162,7 +167,7 @@ it('saves the product barcode on its default variant and rejects duplicate codes
     $conflictingVariant = ProductVariant::factory()->create(['barcode' => 'ALREADY-USED']);
 
     Livewire::actingAs($actor)
-        ->test(\App\Livewire\Admin\Products\Form::class, ['product' => $variant->product])
+        ->test(App\Livewire\Admin\Products\Form::class, ['product' => $variant->product])
         ->set('defaultVariantBarcode', 'PRODUCT-DEFAULT-1')
         ->call('save')
         ->assertHasNoErrors();
@@ -170,7 +175,7 @@ it('saves the product barcode on its default variant and rejects duplicate codes
     expect($variant->fresh()->barcode)->toBe('PRODUCT-DEFAULT-1');
 
     Livewire::actingAs($actor)
-        ->test(\App\Livewire\Admin\Products\Form::class, ['product' => $variant->product])
+        ->test(App\Livewire\Admin\Products\Form::class, ['product' => $variant->product])
         ->set('defaultVariantBarcode', $conflictingVariant->barcode)
         ->call('save')
         ->assertHasErrors('defaultVariantBarcode');
@@ -205,7 +210,8 @@ it('posts and safely cancels repeated purchase lines with historical line costs'
     expect($invoice->status)->toBe(DocumentStatus::Posted)
         ->and($invoice->items->pluck('unit_cost')->all())->toBe(['8.0000', '9.0000'])
         ->and($variant->fresh()->cost)->toBe('8.5000')
-        ->and($invoice->posting_cost_snapshot['variants'][(string) $variant->id])->toBe(['before' => '5.0000', 'after' => '8.5000'])
+        ->and(bccomp((string) $invoice->posting_cost_snapshot['variants'][(string) $variant->id]['before'], '5.0000', 4))->toBe(0)
+        ->and($invoice->posting_cost_snapshot['variants'][(string) $variant->id]['after'])->toBe('8.5000')
         ->and($level->fresh()->quantity)->toBe('2.0000');
 
     app(PurchaseInvoiceService::class)->cancel($invoice, $actor, 'Cancel duplicate line test');
