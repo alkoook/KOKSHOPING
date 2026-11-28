@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable(['order_id', 'product_variant_id', 'product_name', 'sku', 'quantity', 'unit_price', 'discount_total', 'tax_total', 'line_total', 'attributes_snapshot'])]
 class OrderItem extends Model
@@ -22,5 +24,15 @@ class OrderItem extends Model
     public function variant(): BelongsTo
     {
         return $this->belongsTo(ProductVariant::class, 'product_variant_id');
+    }
+
+    public function supplierReservation(): HasOne
+    {
+        return $this->hasOne(SupplierQuantityReservation::class);
+    }
+
+    public function supplierProcurements(): HasMany
+    {
+        return $this->hasMany(SupplierProcurement::class);
     }
 }

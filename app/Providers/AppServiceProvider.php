@@ -17,7 +17,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(StorefrontSettings::class);
     }
 
     /**
@@ -30,8 +30,16 @@ class AppServiceProvider extends ServiceProvider
         });
 
         View::composer('layouts.store', function (ViewContract $view): void {
+            $settings = app(StorefrontSettings::class);
+            $storefrontSettings = $settings->all();
+            $brandDisplayName = app()->isLocale('ar')
+                ? ($storefrontSettings['brand.name.ar'] ?? $storefrontSettings['brand.name.en'] ?? $storefrontSettings['store.name'] ?? 'KOKSHOPING')
+                : ($storefrontSettings['brand.name.en'] ?? $storefrontSettings['store.name'] ?? 'KOKSHOPING');
+
             $view->with([
-                'storefrontSettings' => app(StorefrontSettings::class)->all(),
+                'storefrontSettings' => $storefrontSettings,
+                'brandDisplayName' => $brandDisplayName,
+                'brandColors' => $settings->brandColors(),
                 'navigationCategories' => Category::query()->publiclyVisible()
                     ->whereNull('parent_id')
                     ->orderBy('sort_order')

@@ -2,15 +2,20 @@
 
 namespace App\Livewire\Admin\Settings;
 
-use App\Models\Setting;
 use App\Services\AuditService;
+use App\Services\StorefrontSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Livewire\Component;
+use Livewire\WithFileUploads;
+use Throwable;
 
 class Index extends Component
 {
+    use WithFileUploads;
+
     /** @var array<string, string> */
     private const STOREFRONT_KEYS = [
         'hero_headline' => 'storefront.hero_headline',
@@ -50,27 +55,107 @@ class Index extends Component
     /** @var array<string, string> */
     public array $storefront = [];
 
-    public function mount(): void
+    /** @var array<string, string> */
+    public array $brand = [];
+
+    /** @var array<string, string> */
+    public array $storeInfo = [];
+
+    public mixed $primaryLogoUpload = null;
+
+    public mixed $darkLogoUpload = null;
+
+    public mixed $brandIconUpload = null;
+
+    public mixed $faviconUpload = null;
+
+    public mixed $openGraphImageUpload = null;
+
+    /** @var array<string, string> */
+    public array $invoiceSettings = [];
+
+    public mixed $invoiceLogoUpload = null;
+
+    public mixed $invoiceAlternateLogoUpload = null;
+
+    public mixed $invoiceSignatureUpload = null;
+
+    public mixed $invoiceStampUpload = null;
+
+    public function mount(StorefrontSettings $settings): void
     {
-        $keys = array_merge(['store.name', 'currency.default', 'locale.default', 'invoice.sales_prefix', 'invoice.purchase_prefix'], array_values(self::STOREFRONT_KEYS));
-        $values = Setting::query()->whereIn('key', $keys)->pluck('value', 'key');
-        $this->storeName = $values->get('store.name', 'KOKSHOPING');
-        $this->currency = $values->get('currency.default', 'USD');
-        $this->defaultLocale = $values->get('locale.default', 'ar');
-        $this->salesPrefix = $values->get('invoice.sales_prefix', 'SI');
-        $this->purchasePrefix = $values->get('invoice.purchase_prefix', 'PI');
+        $keys = [
+            'store.name', 'currency.default', 'locale.default', 'invoice.sales_prefix', 'invoice.purchase_prefix',
+            ...array_values(self::STOREFRONT_KEYS),
+            'brand.name.ar', 'brand.name.en', 'brand.slogan.ar', 'brand.description',
+            'brand.color.primary', 'brand.color.blue', 'brand.color.navy', 'brand.color.light_indigo', 'brand.color.white',
+            'store.legal_name', 'store.phone', 'store.whatsapp', 'store.email', 'store.country', 'store.city',
+            'store.address', 'store.working_hours', 'store.registration_number', 'storefront.contact_phone',
+            'storefront.contact_address', ...array_values($settings->assetSettingKeys()),
+            'invoice.logo_path', 'invoice.alternate_logo_path', 'invoice.signature_path', 'invoice.stamp_path',
+            'invoice.seller_name', 'invoice.seller_address', 'invoice.seller_phone', 'invoice.seller_email', 'invoice.seller_registration',
+            'invoice.footer', 'invoice.terms', 'invoice.show_logo', 'invoice.show_seller', 'invoice.show_customer',
+            'invoice.show_tax_registration', 'invoice.show_signature_stamp', 'invoice.date_format', 'invoice.number_format',
+        ];
+        $values = $settings->valuesForAdmin($keys);
+        $this->storeName = $values['brand.name.en'] ?? $values['store.name'] ?? 'KOKSHOPING';
+        $this->currency = $values['currency.default'] ?? 'USD';
+        $this->defaultLocale = $values['locale.default'] ?? 'ar';
+        $this->salesPrefix = $values['invoice.sales_prefix'] ?? 'SI';
+        $this->purchasePrefix = $values['invoice.purchase_prefix'] ?? 'PI';
         $this->preferredLocale = auth()->user()->locale;
         $this->preferredTheme = auth()->user()->theme;
         foreach (self::STOREFRONT_KEYS as $property => $key) {
-            $this->storefront[$property] = (string) $values->get($key, '');
+            $this->storefront[$property] = (string) ($values[$key] ?? '');
         }
+
+        $this->brand = [
+            'name_ar' => (string) ($values['brand.name.ar'] ?? $values['store.name'] ?? 'KOKSHOPING'),
+            'slogan_ar' => (string) ($values['brand.slogan.ar'] ?? 'تسوقك الأذكى، كل يوم'),
+            'description' => (string) ($values['brand.description'] ?? ''),
+            'color_primary' => (string) ($values['brand.color.primary'] ?? '#4F46E5'),
+            'color_blue' => (string) ($values['brand.color.blue'] ?? '#2563EB'),
+            'color_navy' => (string) ($values['brand.color.navy'] ?? '#111827'),
+            'color_light_indigo' => (string) ($values['brand.color.light_indigo'] ?? '#E0E7FF'),
+            'color_white' => (string) ($values['brand.color.white'] ?? '#FFFFFF'),
+        ];
+        $this->storeInfo = [
+            'legal_name' => (string) ($values['store.legal_name'] ?? ''),
+            'phone' => (string) ($values['store.phone'] ?? $values['storefront.contact_phone'] ?? ''),
+            'whatsapp' => (string) ($values['store.whatsapp'] ?? ''),
+            'email' => (string) ($values['store.email'] ?? ''),
+            'country' => (string) ($values['store.country'] ?? ''),
+            'city' => (string) ($values['store.city'] ?? ''),
+            'address' => (string) ($values['store.address'] ?? $values['storefront.contact_address'] ?? ''),
+            'working_hours' => (string) ($values['store.working_hours'] ?? ''),
+            'registration_number' => (string) ($values['store.registration_number'] ?? ''),
+        ];
+        $this->invoiceSettings = [
+            'seller_name' => (string) ($values['invoice.seller_name'] ?? $values['store.legal_name'] ?? ''),
+            'seller_address' => (string) ($values['invoice.seller_address'] ?? $values['store.address'] ?? ''),
+            'seller_phone' => (string) ($values['invoice.seller_phone'] ?? $values['store.phone'] ?? ''),
+            'seller_email' => (string) ($values['invoice.seller_email'] ?? $values['store.email'] ?? ''),
+            'seller_registration' => (string) ($values['invoice.seller_registration'] ?? $values['store.registration_number'] ?? ''),
+            'footer' => (string) ($values['invoice.footer'] ?? ''),
+            'terms' => (string) ($values['invoice.terms'] ?? ''),
+            'show_logo' => (string) ($values['invoice.show_logo'] ?? '1'),
+            'show_seller' => (string) ($values['invoice.show_seller'] ?? '1'),
+            'show_customer' => (string) ($values['invoice.show_customer'] ?? '1'),
+            'show_tax_registration' => (string) ($values['invoice.show_tax_registration'] ?? '1'),
+            'show_signature_stamp' => (string) ($values['invoice.show_signature_stamp'] ?? '0'),
+            'date_format' => (string) ($values['invoice.date_format'] ?? 'Y-m-d'),
+            'number_format' => (string) ($values['invoice.number_format'] ?? 'western'),
+        ];
     }
 
-    public function save(AuditService $audit): void
+    public function save(AuditService $audit, StorefrontSettings $settings): void
     {
         abort_unless(auth()->user()->can('settings.manage'), 403);
+        $this->currency = strtoupper(trim($this->currency));
+
         $validated = $this->validate([
-            'storeName' => ['required', 'string', 'max:255'], 'currency' => ['required', 'string', 'size:3'],
+            'storeName' => ['required', 'string', 'max:255'],
+            'currency' => ['required', 'string', 'size:3', Rule::exists('currencies', 'code')->where('is_active', true)],
             'defaultLocale' => ['required', Rule::in(['ar', 'en'])], 'salesPrefix' => ['required', 'alpha_num', 'max:10'],
             'purchasePrefix' => ['required', 'alpha_num', 'max:10'], 'preferredLocale' => ['required', Rule::in(['ar', 'en'])],
             'preferredTheme' => ['required', Rule::in(['system', 'light', 'dark'])],
@@ -92,43 +177,254 @@ class Index extends Component
             'storefront.page_privacy' => ['nullable', 'string', 'max:10000'],
             'storefront.page_terms' => ['nullable', 'string', 'max:10000'],
             'storefront.page_contact' => ['nullable', 'string', 'max:10000'],
+            'brand.name_ar' => ['required', 'string', 'max:255'],
+            'brand.slogan_ar' => ['nullable', 'string', 'max:255'],
+            'brand.description' => ['nullable', 'string', 'max:2000'],
+            'brand.color_primary' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'brand.color_blue' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'brand.color_navy' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'brand.color_light_indigo' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'brand.color_white' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'storeInfo.legal_name' => ['nullable', 'string', 'max:255'],
+            'storeInfo.phone' => ['nullable', 'string', 'max:40'],
+            'storeInfo.whatsapp' => ['nullable', 'string', 'max:40'],
+            'storeInfo.email' => ['nullable', 'email', 'max:255'],
+            'storeInfo.country' => ['nullable', 'string', 'max:120'],
+            'storeInfo.city' => ['nullable', 'string', 'max:120'],
+            'storeInfo.address' => ['nullable', 'string', 'max:1000'],
+            'storeInfo.working_hours' => ['nullable', 'string', 'max:1000'],
+            'storeInfo.registration_number' => ['nullable', 'string', 'max:100'],
+            'primaryLogoUpload' => ['nullable', 'image', 'mimes:png', 'max:3072'],
+            'darkLogoUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:4096'],
+            'brandIconUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'dimensions:ratio=1/1', 'max:2048'],
+            'faviconUpload' => ['nullable', 'image', 'mimes:png', 'dimensions:ratio=1/1', 'max:1024'],
+            'openGraphImageUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:5120'],
+            'invoiceSettings.seller_name' => ['nullable', 'string', 'max:255'],
+            'invoiceSettings.seller_address' => ['nullable', 'string', 'max:1000'],
+            'invoiceSettings.seller_phone' => ['nullable', 'string', 'max:40'],
+            'invoiceSettings.seller_email' => ['nullable', 'email', 'max:255'],
+            'invoiceSettings.seller_registration' => ['nullable', 'string', 'max:100'],
+            'invoiceSettings.footer' => ['nullable', 'string', 'max:1000'],
+            'invoiceSettings.terms' => ['nullable', 'string', 'max:3000'],
+            'invoiceSettings.show_logo' => ['required', 'boolean'],
+            'invoiceSettings.show_seller' => ['required', 'boolean'],
+            'invoiceSettings.show_customer' => ['required', 'boolean'],
+            'invoiceSettings.show_tax_registration' => ['required', 'boolean'],
+            'invoiceSettings.show_signature_stamp' => ['required', 'boolean'],
+            'invoiceSettings.date_format' => ['required', Rule::in(['Y-m-d', 'd/m/Y', 'd-m-Y'])],
+            'invoiceSettings.number_format' => ['required', Rule::in(['western', 'arabic'])],
+            'invoiceLogoUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:3072'],
+            'invoiceAlternateLogoUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:3072'],
+            'invoiceSignatureUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+            'invoiceStampUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
         ]);
 
-        DB::transaction(function () use ($validated, $audit): void {
-            $oldValues = Setting::query()->whereIn('key', ['store.name', 'currency.default', 'locale.default', 'invoice.sales_prefix', 'invoice.purchase_prefix'])->pluck('value', 'key')->all();
+        $assetSettingKeys = $settings->assetSettingKeys();
+        $oldAssetPaths = $settings->valuesForAdmin(array_values($assetSettingKeys));
+        $invoiceAssetKeys = [
+            'invoiceLogoUpload' => 'invoice.logo_path',
+            'invoiceAlternateLogoUpload' => 'invoice.alternate_logo_path',
+            'invoiceSignatureUpload' => 'invoice.signature_path',
+            'invoiceStampUpload' => 'invoice.stamp_path',
+        ];
+        $oldInvoiceAssetPaths = $settings->valuesForAdmin(array_values($invoiceAssetKeys));
+        $newAssetPaths = [];
+        $storeSettings = [
+            'store.name' => $validated['storeName'],
+            'currency.default' => $validated['currency'],
+            'locale.default' => $validated['defaultLocale'],
+            'invoice.sales_prefix' => strtoupper($validated['salesPrefix']),
+            'invoice.purchase_prefix' => strtoupper($validated['purchasePrefix']),
+            'brand.name.ar' => trim($validated['brand']['name_ar']),
+            'brand.name.en' => trim($validated['storeName']),
+            'brand.slogan.ar' => trim($validated['brand']['slogan_ar'] ?? ''),
+            'brand.description' => trim($validated['brand']['description'] ?? ''),
+            'brand.color.primary' => strtoupper($validated['brand']['color_primary']),
+            'brand.color.blue' => strtoupper($validated['brand']['color_blue']),
+            'brand.color.navy' => strtoupper($validated['brand']['color_navy']),
+            'brand.color.light_indigo' => strtoupper($validated['brand']['color_light_indigo']),
+            'brand.color.white' => strtoupper($validated['brand']['color_white']),
+            'store.legal_name' => trim($validated['storeInfo']['legal_name'] ?? ''),
+            'store.phone' => trim($validated['storeInfo']['phone'] ?? ''),
+            'store.whatsapp' => trim($validated['storeInfo']['whatsapp'] ?? ''),
+            'store.email' => trim($validated['storeInfo']['email'] ?? ''),
+            'store.country' => trim($validated['storeInfo']['country'] ?? ''),
+            'store.city' => trim($validated['storeInfo']['city'] ?? ''),
+            'store.address' => trim($validated['storeInfo']['address'] ?? ''),
+            'store.working_hours' => trim($validated['storeInfo']['working_hours'] ?? ''),
+            'store.registration_number' => trim($validated['storeInfo']['registration_number'] ?? ''),
+            'storefront.contact_phone' => trim($validated['storeInfo']['phone'] ?? ''),
+            'storefront.contact_address' => trim($validated['storeInfo']['address'] ?? ''),
+            'invoice.seller_name' => trim($validated['invoiceSettings']['seller_name'] ?? ''),
+            'invoice.seller_address' => trim($validated['invoiceSettings']['seller_address'] ?? ''),
+            'invoice.seller_phone' => trim($validated['invoiceSettings']['seller_phone'] ?? ''),
+            'invoice.seller_email' => trim($validated['invoiceSettings']['seller_email'] ?? ''),
+            'invoice.seller_registration' => trim($validated['invoiceSettings']['seller_registration'] ?? ''),
+            'invoice.footer' => trim($validated['invoiceSettings']['footer'] ?? ''),
+            'invoice.terms' => trim($validated['invoiceSettings']['terms'] ?? ''),
+            'invoice.show_logo' => (string) (int) $validated['invoiceSettings']['show_logo'],
+            'invoice.show_seller' => (string) (int) $validated['invoiceSettings']['show_seller'],
+            'invoice.show_customer' => (string) (int) $validated['invoiceSettings']['show_customer'],
+            'invoice.show_tax_registration' => (string) (int) $validated['invoiceSettings']['show_tax_registration'],
+            'invoice.show_signature_stamp' => (string) (int) $validated['invoiceSettings']['show_signature_stamp'],
+            'invoice.date_format' => $validated['invoiceSettings']['date_format'],
+            'invoice.number_format' => $validated['invoiceSettings']['number_format'],
+        ];
+        foreach (self::STOREFRONT_KEYS as $property => $key) {
+            if (in_array($property, ['contact_phone', 'contact_address'], true)) {
+                continue;
+            }
+
+            $storeSettings[$key] = trim($validated['storefront'][$property] ?? '');
+        }
+
+        try {
             foreach ([
-                ['key' => 'store.name', 'value' => $validated['storeName'], 'group' => 'company', 'is_public' => true],
-                ['key' => 'currency.default', 'value' => strtoupper($validated['currency']), 'group' => 'finance', 'is_public' => true],
-                ['key' => 'locale.default', 'value' => $validated['defaultLocale'], 'group' => 'localization', 'is_public' => true],
-                ['key' => 'invoice.sales_prefix', 'value' => strtoupper($validated['salesPrefix']), 'group' => 'numbering', 'is_public' => false],
-                ['key' => 'invoice.purchase_prefix', 'value' => strtoupper($validated['purchasePrefix']), 'group' => 'numbering', 'is_public' => false],
-            ] as $setting) {
-                Setting::query()->updateOrCreate(['key' => $setting['key']], $setting + ['type' => 'string']);
+                'primaryLogoUpload' => 'primaryLogo',
+                'darkLogoUpload' => 'darkLogo',
+                'brandIconUpload' => 'icon',
+                'faviconUpload' => 'favicon',
+                'openGraphImageUpload' => 'ogImage',
+            ] as $uploadProperty => $assetName) {
+                if ($this->{$uploadProperty} === null) {
+                    continue;
+                }
+
+                $path = $this->{$uploadProperty}->storePublicly('brand', 'public');
+                if (! is_string($path)) {
+                    throw new \RuntimeException('Unable to store the uploaded brand asset.');
+                }
+
+                $newAssetPaths[] = $path;
+                $storeSettings[$assetSettingKeys[$assetName]] = $path;
             }
 
-            foreach (self::STOREFRONT_KEYS as $property => $key) {
-                Setting::query()->updateOrCreate(
-                    ['key' => $key],
-                    ['value' => trim($validated['storefront'][$property] ?? ''), 'type' => 'string', 'group' => 'storefront', 'is_public' => true],
-                );
+            foreach ($invoiceAssetKeys as $uploadProperty => $settingKey) {
+                if ($this->{$uploadProperty} === null) {
+                    continue;
+                }
+
+                $path = $this->{$uploadProperty}->store('invoice-assets', 'local');
+
+                if (! is_string($path)) {
+                    throw new \RuntimeException('Unable to store the uploaded invoice asset.');
+                }
+
+                $newAssetPaths[] = 'private:'.$path;
+                $storeSettings[$settingKey] = $path;
             }
 
-            auth()->user()->update(['locale' => $validated['preferredLocale'], 'theme' => $validated['preferredTheme']]);
-            $audit->record('settings.updated', null, auth()->user(), $oldValues, [
-                'store.name' => $validated['storeName'], 'currency.default' => strtoupper($validated['currency']),
-                'locale.default' => $validated['defaultLocale'], 'invoice.sales_prefix' => strtoupper($validated['salesPrefix']),
-                'invoice.purchase_prefix' => strtoupper($validated['purchasePrefix']), 'user.locale' => $validated['preferredLocale'],
-                'user.theme' => $validated['preferredTheme'],
-                'storefront' => $validated['storefront'],
-            ], request: request());
-        });
+            DB::transaction(function () use ($validated, $audit, $settings, $storeSettings): void {
+                $user = auth()->user();
+                $settings->update($storeSettings, $audit, $user);
 
+                $oldPreferences = [];
+                $newPreferences = [];
+                foreach (['locale' => 'preferredLocale', 'theme' => 'preferredTheme'] as $column => $property) {
+                    if ($user->{$column} !== $validated[$property]) {
+                        $oldPreferences['user.'.$column] = $user->{$column};
+                        $newPreferences['user.'.$column] = $validated[$property];
+                    }
+                }
+
+                if ($newPreferences !== []) {
+                    $user->update([
+                        'locale' => $validated['preferredLocale'],
+                        'theme' => $validated['preferredTheme'],
+                    ]);
+                    $audit->record('settings.updated', $user, $user, $oldPreferences, $newPreferences, request: request());
+                }
+            });
+        } catch (Throwable $exception) {
+            Storage::disk('public')->delete(array_filter($newAssetPaths, fn (string $path): bool => ! str_starts_with($path, 'private:')));
+            Storage::disk('local')->delete(array_map(fn (string $path): string => substr($path, 8), array_filter($newAssetPaths, fn (string $path): bool => str_starts_with($path, 'private:'))));
+            throw $exception;
+        }
+
+        foreach ($assetSettingKeys as $settingKey) {
+            $oldPath = $oldAssetPaths[$settingKey] ?? null;
+            $newPath = $storeSettings[$settingKey] ?? $oldPath;
+
+            if (is_string($oldPath) && $oldPath !== $newPath) {
+                $settings->deleteAssetIfUnreferenced($oldPath);
+            }
+        }
+
+        foreach ($invoiceAssetKeys as $settingKey) {
+            $oldPath = $oldInvoiceAssetPaths[$settingKey] ?? null;
+            $newPath = $storeSettings[$settingKey] ?? $oldPath;
+
+            if (is_string($oldPath) && $oldPath !== $newPath) {
+                $settings->deleteInvoiceAssetIfUnreferenced($oldPath);
+            }
+        }
+
+        $this->reset(['primaryLogoUpload', 'darkLogoUpload', 'brandIconUpload', 'faviconUpload', 'openGraphImageUpload', 'invoiceLogoUpload', 'invoiceAlternateLogoUpload', 'invoiceSignatureUpload', 'invoiceStampUpload']);
+
+        session()->flash('theme_mode', $validated['preferredTheme']);
         session()->flash('success', 'تم حفظ الإعدادات.');
         $this->redirectRoute('admin.settings.index', navigate: true);
     }
 
+    public function removeAsset(string $assetName, StorefrontSettings $settings, AuditService $audit): void
+    {
+        abort_unless(auth()->user()->can('settings.manage'), 403);
+
+        $settingKey = $settings->assetSettingKeys()[$assetName] ?? abort(404);
+        $path = $settings->getManaged($settingKey);
+
+        if (! is_string($path) || $path === '') {
+            return;
+        }
+
+        $settings->update([$settingKey => null], $audit, auth()->user());
+        $settings->deleteAssetIfUnreferenced($path);
+        session()->flash('success', 'تم حذف الملف المحفوظ.');
+    }
+
+    public function removeInvoiceAsset(string $assetName, StorefrontSettings $settings, AuditService $audit): void
+    {
+        abort_unless(auth()->user()->can('settings.manage'), 403);
+
+        $keys = [
+            'logo' => 'invoice.logo_path',
+            'alternate-logo' => 'invoice.alternate_logo_path',
+            'signature' => 'invoice.signature_path',
+            'stamp' => 'invoice.stamp_path',
+        ];
+        $settingKey = $keys[$assetName] ?? abort(404);
+        $path = $settings->getManaged($settingKey);
+
+        if (! is_string($path) || $path === '') {
+            return;
+        }
+
+        $settings->update([$settingKey => null], $audit, auth()->user());
+        $settings->deleteInvoiceAssetIfUnreferenced($path);
+        session()->flash('success', 'تم حذف ملف الفاتورة المحفوظ.');
+    }
+
     public function render(): View
     {
-        return view('livewire.admin.settings.index')->layout('layouts.app', ['title' => 'الإعدادات']);
+        $publicSettings = app(StorefrontSettings::class)->all();
+        $assetPreviews = [
+            'primaryLogo' => $publicSettings['brand.primary_logo_url'] ?? null,
+            'darkLogo' => $publicSettings['brand.dark_logo_url'] ?? null,
+            'icon' => $publicSettings['brand.icon_url'] ?? null,
+            'favicon' => $publicSettings['brand.favicon_url'] ?? null,
+            'ogImage' => $publicSettings['brand.og_image_url'] ?? null,
+        ];
+
+        $invoiceAssetPreviews = [];
+
+        foreach (['logo', 'alternate-logo', 'signature', 'stamp'] as $asset) {
+            $invoiceAssetPreviews[$asset] = route('admin.settings.invoice-assets', ['asset' => $asset]);
+        }
+        $invoiceAssetAvailable = [];
+        foreach (['logo' => 'invoice.logo_path', 'alternate-logo' => 'invoice.alternate_logo_path', 'signature' => 'invoice.signature_path', 'stamp' => 'invoice.stamp_path'] as $asset => $key) {
+            $invoiceAssetAvailable[$asset] = is_string(app(StorefrontSettings::class)->getManaged($key));
+        }
+
+        return view('livewire.admin.settings.index', compact('assetPreviews', 'invoiceAssetPreviews', 'invoiceAssetAvailable'))->layout('layouts.app', ['title' => 'الإعدادات']);
     }
 }

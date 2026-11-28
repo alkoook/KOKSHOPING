@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\FulfillmentMode;
 use App\Enums\InventoryMovementType;
 use App\Enums\OrderStatus;
 use App\Models\Order;
@@ -12,7 +13,7 @@ use Ramsey\Uuid\Uuid;
 
 class OrderService
 {
-    public function __construct(private InventoryService $inventory) {}
+    public function __construct(private InventoryService $inventory, private SupplierFulfillmentService $supplierFulfillment) {}
 
     public function transition(Order $order, OrderStatus $status, User $actor, ?string $notes = null): Order
     {
@@ -48,12 +49,20 @@ class OrderService
 
     private function applyInventoryTransition(Order $order, OrderStatus $from, OrderStatus $to, User $actor): void
     {
+        if ($to === OrderStatus::Cancelled) {
+            $this->supplierFulfillment->releaseOrderReservations($order, $actor);
+        }
+
         if ($order->warehouse === null) {
             return;
         }
 
         foreach ($order->items as $item) {
             $variant = $item->variant;
+
+            if ($variant?->product?->fulfillment_mode === FulfillmentMode::SupplierSourced) {
+                continue;
+            }
 
             if ($variant === null || ! $variant->track_inventory || ! $variant->product->track_inventory) {
                 continue;

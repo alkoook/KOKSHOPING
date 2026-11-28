@@ -341,6 +341,19 @@ class DemoMarketplaceSeeder extends Seeder
      */
     private function catalogue(): array
     {
+        $selectedSlugs = [
+            'samsung-galaxy-s24-256',
+            'sony-wh-1000xm5-headphones',
+            'xbox-series-s-512',
+            'levis-501-straight-jeans',
+            'adidas-ultraboost-running-shoes',
+            'hm-linen-shirt',
+            'philips-air-fryer-62l',
+            'lavazza-medium-roast-beans',
+            'cerave-gentle-face-cleanser',
+            'foldable-electric-scooter',
+        ];
+
         $products = [
             ['phones', 'samsung', 'هاتف Samsung Galaxy S24 سعة 256GB', 'samsung-galaxy-s24-256', 'DM-PHN-S24', 799, 879, 18, ['smartphone.jpg', 'smartphone-alt.jpg'], 'هاتف رائد بشاشة واضحة وأداء سريع للاستخدام اليومي.', ['material' => 'ألمنيوم وزجاج'], true, 'premium-picks'],
             ['phones', 'xiaomi', 'هاتف Xiaomi Redmi Note 13', 'xiaomi-redmi-note-13', 'DM-PHN-RN13', 249, 279, 28, ['smartphone.jpg'], 'هاتف متوسط متوازن للاتصال والتصوير والتطبيقات اليومية.', ['material' => 'زجاج وبولي كربونيت'], true, 'offers'],
@@ -422,19 +435,21 @@ class DemoMarketplaceSeeder extends Seeder
             ],
         ];
 
-        return collect($products)->map(function (array $row) use ($variantDefinitions): array {
-            [$category, $brand, $name, $slug, $sku, $price, $compareAt, $stock, $images, $summary, $specs, $featured, $tag] = $row;
-            $definition = compact('category', 'brand', 'name', 'slug', 'sku', 'price', 'stock', 'images', 'summary', 'specs', 'featured', 'tag');
-            $definition['description'] = $summary.' هذا المنتج جزء من كتالوج تطوير محلي لاختبار التصفح، المتغيرات، المخزون، السلة والدفع، ولا يتضمن تقييمات أو ادعاءات غير متحقق منها.';
-            if ($compareAt !== null) {
-                $definition['compare_at'] = $compareAt;
-            }
-            if (isset($variantDefinitions[$slug])) {
-                $definition['variants'] = $variantDefinitions[$slug];
-            }
+        return collect($products)
+            ->filter(fn (array $row): bool => in_array($row[3], $selectedSlugs, true))
+            ->map(function (array $row) use ($variantDefinitions): array {
+                [$category, $brand, $name, $slug, $sku, $price, $compareAt, $stock, $images, $summary, $specs, $featured, $tag] = $row;
+                $definition = compact('category', 'brand', 'name', 'slug', 'sku', 'price', 'stock', 'images', 'summary', 'specs', 'featured', 'tag');
+                $definition['description'] = $summary.' هذا المنتج جزء من كتالوج تطوير محلي لاختبار التصفح، المتغيرات، المخزون، السلة والدفع، ولا يتضمن تقييمات أو ادعاءات غير متحقق منها.';
+                if ($compareAt !== null) {
+                    $definition['compare_at'] = $compareAt;
+                }
+                if (isset($variantDefinitions[$slug])) {
+                    $definition['variants'] = $variantDefinitions[$slug];
+                }
 
-            return $definition;
-        })->all();
+                return $definition;
+            })->values()->all();
     }
 
     /**

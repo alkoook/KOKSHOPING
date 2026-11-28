@@ -3,21 +3,26 @@
 namespace App\Livewire\Admin\Products;
 
 use App\Enums\AttributeType;
+use App\Enums\FulfillmentMode;
 use App\Enums\ProductStatus;
 use App\Enums\ProductType;
 use App\Models\Attribute;
 use App\Models\AttributeOption;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\Currency;
 use App\Models\InventoryLevel;
 use App\Models\Product;
 use App\Models\ProductAttributeValue;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Models\Supplier;
 use App\Models\Tag;
 use App\Models\Unit;
 use App\Models\Warehouse;
 use App\Services\AuditService;
+use App\Services\SupplierFulfillmentService;
+use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -64,6 +69,11 @@ class Form extends Component
 
     public bool $trackInventory = true;
 
+    public string $fulfillmentMode = 'stock_owned';
+
+    /** @var array<int, array<string, mixed>> */
+    public array $availabilityInputs = [];
+
     public bool $isFeatured = false;
 
     public string $publishAt = '';
@@ -81,6 +91,11 @@ class Form extends Component
 
     public string $variantSku = '';
 
+    public string $defaultVariantBarcode = '';
+
+    /** @var array<int, string> */
+    public array $variantBarcodes = [];
+
     public string $variantBarcode = '';
 
     public string $variantCost = '';
@@ -96,12 +111,13 @@ class Form extends Component
             return;
         }
 
-        $product->load(['variants', 'attributeValues.attribute', 'tags:id']);
+        $product->load(['variants.supplierAvailability.supplier', 'variants.supplierAvailability.verifier', 'attributeValues.attribute', 'tags:id']);
         $defaultVariant = $product->variants->firstWhere('option_signature', 'default') ?? $product->variants->first();
         $this->productId = $product->id;
         $this->name = $product->name;
         $this->slug = $product->slug;
         $this->sku = $defaultVariant?->sku ?? $product->sku_base ?? '';
+        $this->defaultVariantBarcode = $defaultVariant?->barcode ?? '';
         $this->categoryId = $product->category_id;
         $this->brandId = $product->brand_id;
         $this->unitId = $product->unit_id;
@@ -115,9 +131,27 @@ class Form extends Component
         $this->seoTitle = $product->seo_title ?? '';
         $this->seoDescription = $product->seo_description ?? '';
         $this->trackInventory = $product->track_inventory;
+        $this->fulfillmentMode = $product->fulfillment_mode?->value ?? FulfillmentMode::StockOwned->value;
         $this->isFeatured = $product->is_featured;
         $this->publishAt = $product->published_at?->format('Y-m-d\TH:i') ?? '';
         $this->selectedTagIds = $product->tags->pluck('id')->all();
+
+        foreach ($product->variants as $variant) {
+            $this->variantBarcodes[$variant->id] = $variant->barcode ?? '';
+            $availability = $variant->supplierAvailability;
+            $validityHours = $availability?->verified_at !== null && $availability->expires_at !== null
+                ? max(1, (int) $availability->verified_at->diffInHours($availability->expires_at))
+                : 24;
+            $this->availabilityInputs[$variant->id] = [
+                'quantity' => $availability?->confirmed_quantity ?? '',
+                'validity_hours' => $validityHours,
+                'supplier_id' => $availability?->supplier_id ?? '',
+                'estimated_unit_cost' => $availability?->estimated_unit_cost ?? '',
+                'estimated_currency' => $availability?->estimated_currency ?? '',
+                'reference' => $availability?->supplier_reference ?? '',
+                'note' => $availability?->verification_note ?? '',
+            ];
+        }
 
         foreach ($product->attributeValues as $value) {
             $this->attributeValues[$value->attribute_id] = match ($value->attribute->type) {
@@ -142,7 +176,7 @@ class Form extends Component
         $this->slug = $this->slug !== '' ? Str::slug($this->slug) : Str::slug($this->name);
         $product = $this->productId ? Product::query()->with('variants')->findOrFail($this->productId) : null;
         $defaultVariant = $product?->variants->firstWhere('option_signature', 'default') ?? $product?->variants->first();
-        $oldValues = $product?->only(['category_id', 'brand_id', 'name', 'slug', 'type', 'status', 'cost', 'price', 'track_inventory', 'is_featured']);
+        $oldValues = $product?->only(['category_id', 'brand_id', 'name', 'slug', 'type', 'status', 'cost', 'price', 'track_inventory', 'fulfillment_mode', 'is_featured']);
         $rules = $this->productRules($defaultVariant?->id);
         $categoryAttributes = $this->categoryAttributes();
 
@@ -158,6 +192,16 @@ class Form extends Component
 
         $validated = $this->validate($rules);
 
+        if ($product !== null) {
+            try {
+                $product->assertCanChangeFulfillmentMode(FulfillmentMode::from($validated['fulfillmentMode']));
+            } catch (DomainException $exception) {
+                $this->addError('fulfillmentMode', $exception->getMessage());
+
+                return;
+            }
+        }
+
         $savedProduct = DB::transaction(function () use ($validated, $product, $defaultVariant, $categoryAttributes, $audit, $oldValues): Product {
             $savedProduct = Product::query()->updateOrCreate(
                 ['id' => $product?->id],
@@ -165,7 +209,7 @@ class Form extends Component
                     'category_id' => $validated['categoryId'], 'brand_id' => $validated['brandId'], 'unit_id' => $validated['unitId'],
                     'name' => $validated['name'], 'slug' => $validated['slug'], 'sku_base' => $validated['sku'],
                     'type' => $validated['type'], 'status' => $validated['status'], 'cost' => $validated['cost'], 'price' => $validated['price'],
-                    'compare_at_price' => $validated['compareAtPrice'], 'short_description' => $validated['shortDescription'] ?: null,
+                    'compare_at_price' => $validated['compareAtPrice'], 'fulfillment_mode' => $validated['fulfillmentMode'], 'short_description' => $validated['shortDescription'] ?: null,
                     'description' => $validated['description'] ?: null, 'track_inventory' => $validated['trackInventory'],
                     'is_featured' => $validated['isFeatured'], 'seo_title' => $validated['seoTitle'] ?: null,
                     'seo_description' => $validated['seoDescription'] ?: null,
@@ -177,7 +221,7 @@ class Form extends Component
                 ],
             );
 
-            $variantValues = ['name' => 'Default', 'sku' => $validated['sku'], 'option_signature' => 'default', 'cost' => null, 'price' => null, 'track_inventory' => $validated['trackInventory'], 'is_active' => true, 'deleted_at' => null];
+        $variantValues = ['name' => 'Default', 'sku' => $validated['sku'], 'barcode' => $validated['defaultVariantBarcode'] ?: null, 'option_signature' => 'default', 'cost' => null, 'price' => null, 'track_inventory' => $validated['trackInventory'], 'is_active' => true, 'deleted_at' => null];
             $variant = $defaultVariant;
 
             if ($variant !== null) {
@@ -187,13 +231,15 @@ class Form extends Component
                 $variant = $savedProduct->variants()->create($variantValues);
             }
 
-            foreach (Warehouse::query()->where('is_active', true)->pluck('id') as $warehouseId) {
-                InventoryLevel::query()->firstOrCreate(['warehouse_id' => $warehouseId, 'product_variant_id' => $variant->id]);
+            if ($validated['fulfillmentMode'] !== FulfillmentMode::SupplierSourced->value) {
+                foreach (Warehouse::query()->where('is_active', true)->pluck('id') as $warehouseId) {
+                    InventoryLevel::query()->firstOrCreate(['warehouse_id' => $warehouseId, 'product_variant_id' => $variant->id]);
+                }
             }
 
             $this->syncAttributeValues($savedProduct, $categoryAttributes);
             $savedProduct->tags()->sync($validated['selectedTagIds']);
-            $audit->record($product ? 'product.updated' : 'product.created', $savedProduct, auth()->user(), $oldValues, $savedProduct->only(['category_id', 'brand_id', 'name', 'slug', 'type', 'status', 'cost', 'price', 'track_inventory', 'is_featured']), request: request());
+            $audit->record($product ? 'product.updated' : 'product.created', $savedProduct, auth()->user(), $oldValues, $savedProduct->only(['category_id', 'brand_id', 'name', 'slug', 'type', 'status', 'cost', 'price', 'track_inventory', 'fulfillment_mode', 'is_featured']), request: request());
 
             return $savedProduct;
         }, attempts: 3);
@@ -284,8 +330,10 @@ class Form extends Component
             ]);
             $variant->options()->sync($options->pluck('id'));
 
-            foreach (Warehouse::query()->where('is_active', true)->pluck('id') as $warehouseId) {
-                InventoryLevel::query()->firstOrCreate(['warehouse_id' => $warehouseId, 'product_variant_id' => $variant->id]);
+            if ($product->fulfillment_mode !== FulfillmentMode::SupplierSourced) {
+                foreach (Warehouse::query()->where('is_active', true)->pluck('id') as $warehouseId) {
+                    InventoryLevel::query()->firstOrCreate(['warehouse_id' => $warehouseId, 'product_variant_id' => $variant->id]);
+                }
             }
 
             return $variant;
@@ -301,11 +349,76 @@ class Form extends Component
         $variant->update(['is_active' => ! $variant->is_active]);
     }
 
+    public function saveVariantBarcode(int $variantId, AuditService $audit): void
+    {
+        abort_unless($this->productId && auth()->user()->can('products.update'), 403);
+        $variant = ProductVariant::query()->where('product_id', $this->productId)->findOrFail($variantId);
+        $validated = validator(['barcode' => $this->variantBarcodes[$variantId] ?? ''], [
+            'barcode' => ['nullable', 'string', 'max:255', Rule::unique('product_variants', 'barcode')->ignore($variant->id)],
+        ])->validate();
+        $next = trim((string) ($validated['barcode'] ?? '')) ?: null;
+
+        DB::transaction(function () use ($variant, $next, $audit): void {
+            $lockedVariant = ProductVariant::query()->where('product_id', $this->productId)->lockForUpdate()->findOrFail($variant->id);
+            $previous = $lockedVariant->barcode;
+
+            if ($previous === $next) {
+                return;
+            }
+
+            $lockedVariant->update(['barcode' => $next]);
+            $audit->record('product_variant.barcode_updated', $lockedVariant, auth()->user(),
+                oldValues: ['barcode' => $previous],
+                newValues: ['barcode' => $next],
+                request: request(),
+            );
+        }, attempts: 3);
+    }
+
+    public function confirmAvailability(int $variantId, SupplierFulfillmentService $fulfillment): void
+    {
+        abort_unless($this->productId && auth()->user()->can('supplier_availability.manage'), 403);
+        $input = $this->availabilityInputs[$variantId] ?? [];
+        $validated = validator($input, [
+            'quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
+            'validity_hours' => ['required', 'integer', 'between:1,720'],
+            'supplier_id' => ['nullable', 'integer', Rule::exists('suppliers', 'id')->whereNull('deleted_at')],
+            'estimated_unit_cost' => ['nullable', 'numeric', 'min:0', 'decimal:0,4', 'required_with:estimated_currency'],
+            'estimated_currency' => ['nullable', 'string', 'size:3', 'required_with:estimated_unit_cost', Rule::exists('currencies', 'code')->where('is_active', true)],
+            'reference' => ['nullable', 'string', 'max:255'],
+            'note' => ['nullable', 'string', 'max:2000'],
+        ])->validate();
+
+        try {
+            $fulfillment->approveAvailability(
+                ProductVariant::query()->findOrFail($variantId), auth()->user(), (string) $validated['quantity'],
+                (int) $validated['validity_hours'], isset($validated['supplier_id']) ? Supplier::query()->findOrFail($validated['supplier_id']) : null,
+                isset($validated['estimated_unit_cost']) ? (string) $validated['estimated_unit_cost'] : null,
+                $validated['estimated_currency'] ?? null, $validated['reference'] ?? null, $validated['note'] ?? null,
+            );
+            session()->flash('success', 'تم تأكيد توفر الكمية لدى المورد.');
+        } catch (DomainException $exception) {
+            $this->addError('availabilityInputs.'.$variantId, $exception->getMessage());
+        }
+    }
+
+    public function markUnavailable(int $variantId, SupplierFulfillmentService $fulfillment): void
+    {
+        abort_unless($this->productId && auth()->user()->can('supplier_availability.manage'), 403);
+
+        try {
+            $fulfillment->markUnavailable(ProductVariant::query()->findOrFail($variantId), auth()->user());
+            session()->flash('success', 'تم إيقاف إتاحة الطلب لهذا المتغير.');
+        } catch (DomainException $exception) {
+            $this->addError('availabilityInputs.'.$variantId, $exception->getMessage());
+        }
+    }
+
     public function render(): View
     {
         $categoryAttributes = $this->categoryAttributes();
         $product = $this->productId
-            ? Product::query()->with(['images', 'variants.options.attribute'])->findOrFail($this->productId)
+            ? Product::query()->with(['images', 'variants.options.attribute', 'variants.supplierAvailability.supplier', 'variants.supplierAvailability.verifier'])->findOrFail($this->productId)
             : null;
 
         return view('livewire.admin.products.form', [
@@ -316,6 +429,9 @@ class Form extends Component
             'types' => ProductType::cases(), 'statuses' => ProductStatus::cases(), 'categoryAttributes' => $categoryAttributes,
             'tags' => Tag::query()->where('is_active', true)->orderBy('name')->limit(500)->get(['id', 'name']),
             'variantAttributes' => $categoryAttributes->where('pivot.is_variant_axis', true),
+            'fulfillmentModes' => FulfillmentMode::cases(),
+            'suppliers' => Supplier::query()->where('status', 'active')->orderBy('name')->get(['id', 'name']),
+            'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->get(['code', 'name']),
         ])->layout('layouts.app', ['title' => $this->productId ? 'تعديل المنتج' : 'منتج جديد']);
     }
 
@@ -326,6 +442,7 @@ class Form extends Component
             'name' => ['required', 'string', 'max:255'],
             'slug' => ['required', 'string', 'max:255', Rule::unique('products', 'slug')->ignore($this->productId)],
             'sku' => ['required', 'string', 'max:255', Rule::unique('product_variants', 'sku')->ignore($defaultVariantId)],
+            'defaultVariantBarcode' => ['nullable', 'string', 'max:255', Rule::unique('product_variants', 'barcode')->ignore($defaultVariantId)],
             'categoryId' => ['required', Rule::exists('categories', 'id')->whereNull('deleted_at')],
             'brandId' => ['nullable', Rule::exists('brands', 'id')->whereNull('deleted_at')],
             'unitId' => ['nullable', 'exists:units,id'], 'type' => ['required', Rule::enum(ProductType::class)],
@@ -333,7 +450,7 @@ class Form extends Component
             'price' => ['required', 'numeric', 'min:0', 'decimal:0,4'], 'compareAtPrice' => ['nullable', 'numeric', 'gte:price', 'decimal:0,4'],
             'shortDescription' => ['nullable', 'string', 'max:1000'], 'description' => ['nullable', 'string', 'max:20000'],
             'seoTitle' => ['nullable', 'string', 'max:255'], 'seoDescription' => ['nullable', 'string', 'max:1000'],
-            'trackInventory' => ['boolean'], 'isFeatured' => ['boolean'],
+            'trackInventory' => ['boolean'], 'fulfillmentMode' => ['required', Rule::enum(FulfillmentMode::class)], 'isFeatured' => ['boolean'],
             'publishAt' => ['nullable', 'required_if:status,'.ProductStatus::Scheduled->value, 'date', 'after:now'],
             'selectedTagIds' => ['array', 'max:50'],
             'selectedTagIds.*' => ['integer', 'distinct', Rule::exists('tags', 'id')->where('is_active', true)],

@@ -1,5 +1,5 @@
 <div class="store-shell store-listing-page">
-    <header class="store-offers-hero">
+    <header class="store-offers-hero" data-store-reveal>
         <div><p class="store-kicker">قيمة أفضل، بوضوح</p><h1>العروض الحالية</h1></div>
         <p>الأسعار السابقة والحالية ظاهرة بوضوح، والمخزون يتحقق عند الإضافة وعند إتمام الطلب.</p>
     </header>

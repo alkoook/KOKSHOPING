@@ -2,11 +2,68 @@
     <x-page-header title="الإعدادات" description="إدارة إعدادات المنصة والمتجر العام من مكان واحد." />
 
     <form wire:submit="save" class="space-y-6">
-        <section class="kok-card grid gap-4 p-5 md:grid-cols-3">
-            <div class="md:col-span-3"><h2 class="font-black">الشركة والمالية</h2></div>
-            <label class="kok-field"><span class="kok-label">اسم المتجر</span><input wire:model="storeName" class="kok-input">@error('storeName')<small class="text-red-600">{{ $message }}</small>@enderror</label>
+        <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
+            <div class="md:col-span-2"><h2 class="font-black">الإعدادات العامة والمالية</h2></div>
             <label class="kok-field"><span class="kok-label">العملة الافتراضية</span><input wire:model="currency" maxlength="3" dir="ltr" class="kok-input">@error('currency')<small class="text-red-600">{{ $message }}</small>@enderror</label>
             <label class="kok-field"><span class="kok-label">اللغة الافتراضية</span><select wire:model="defaultLocale" class="kok-input"><option value="ar">العربية</option><option value="en">English</option></select></label>
+        </section>
+
+        <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
+            <div class="md:col-span-2">
+                <h2 class="font-black">هوية العلامة التجارية</h2>
+                <p class="mt-1 text-xs text-[var(--kok-muted)]">معاينة الملفات والصور المختارة غير محفوظة حتى الضغط على زر الحفظ.</p>
+            </div>
+            <label class="kok-field"><span class="kok-label">اسم العلامة بالعربية</span><input wire:model="brand.name_ar" class="kok-input">@error('brand.name_ar')<small class="text-red-600">{{ $message }}</small>@enderror</label>
+            <label class="kok-field"><span class="kok-label">اسم العلامة بالإنجليزية</span><input wire:model="storeName" dir="ltr" class="kok-input">@error('storeName')<small class="text-red-600">{{ $message }}</small>@enderror</label>
+            <label class="kok-field"><span class="kok-label">الشعار بالعربية</span><input wire:model="brand.slogan_ar" class="kok-input"></label>
+            <label class="kok-field md:col-span-2"><span class="kok-label">وصف المتجر</span><textarea wire:model="brand.description" rows="3" class="kok-input"></textarea></label>
+
+            @php
+                $brandAssets = [
+                    ['key' => 'primaryLogo', 'property' => 'primaryLogoUpload', 'title' => 'الشعار الأساسي (PNG شفاف)', 'accept' => 'image/png'],
+                    ['key' => 'darkLogo', 'property' => 'darkLogoUpload', 'title' => 'شعار الوضع الداكن', 'accept' => 'image/png,image/jpeg,image/webp'],
+                    ['key' => 'icon', 'property' => 'brandIconUpload', 'title' => 'أيقونة مربعة للعلامة', 'accept' => 'image/png,image/jpeg,image/webp'],
+                    ['key' => 'favicon', 'property' => 'faviconUpload', 'title' => 'أيقونة المتصفح (PNG)', 'accept' => 'image/png'],
+                    ['key' => 'ogImage', 'property' => 'openGraphImageUpload', 'title' => 'صورة المشاركة الاجتماعية', 'accept' => 'image/png,image/jpeg,image/webp'],
+                ];
+            @endphp
+            @foreach($brandAssets as $asset)
+                <div class="kok-field rounded-xl border border-[var(--kok-border)] p-3">
+                    <span class="kok-label">{{ $asset['title'] }}</span>
+                    <div class="flex min-h-24 items-center justify-center rounded-lg bg-[var(--kok-surface-2)] p-3">
+                        @if($this->{$asset['property']})
+                            <img src="{{ $this->{$asset['property']}->temporaryUrl() }}" alt="معاينة {{ $asset['title'] }}" class="max-h-20 max-w-full object-contain">
+                        @elseif($assetPreviews[$asset['key']])
+                            <img src="{{ $assetPreviews[$asset['key']] }}" alt="{{ $asset['title'] }} الحالية" class="max-h-20 max-w-full object-contain">
+                        @else
+                            <span class="text-xs text-[var(--kok-muted)]">لا توجد صورة محفوظة</span>
+                        @endif
+                    </div>
+                    <input type="file" wire:model="{{ $asset['property'] }}" accept="{{ $asset['accept'] }}" class="kok-input text-xs" aria-label="{{ $asset['title'] }}">
+                    @error($asset['property'])<small class="text-red-600">{{ $message }}</small>@enderror
+                    @if($assetPreviews[$asset['key']] && ! $this->{$asset['property']})
+                        <button type="button" wire:click="removeAsset('{{ $asset['key'] }}')" class="text-xs font-bold text-red-600">إزالة الصورة المحفوظة</button>
+                    @endif
+                </div>
+            @endforeach
+
+            <div class="md:col-span-2"><h3 class="font-bold">ألوان العلامة التجارية</h3><p class="mt-1 text-xs text-[var(--kok-muted)]">تُقبل قيم HEX سداسية فقط، وتُستخدم في عناصر المتجر العامة.</p></div>
+            @foreach(['color_primary' => 'النيلي الأساسي', 'color_blue' => 'الأزرق الحديث', 'color_navy' => 'الكحلي العميق', 'color_light_indigo' => 'نيلي فاتح', 'color_white' => 'الأبيض'] as $colorField => $colorLabel)
+                <label class="kok-field"><span class="kok-label">{{ $colorLabel }}</span><div class="flex gap-2"><input type="color" wire:model="brand.{{ $colorField }}" class="h-11 w-14 rounded-lg border border-[var(--kok-border)] bg-transparent p-1"><input wire:model="brand.{{ $colorField }}" dir="ltr" class="kok-input font-mono uppercase">@error('brand.'.$colorField)<small class="text-red-600">{{ $message }}</small>@enderror</div></label>
+            @endforeach
+        </section>
+
+        <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
+            <div class="md:col-span-2"><h2 class="font-black">معلومات المتجر</h2><p class="mt-1 text-xs text-[var(--kok-muted)]">تظهر بيانات التواصل والموقع في تذييل المتجر؛ رقم التسجيل يبقى محفوظاً ضمن إعدادات الإدارة.</p></div>
+            <label class="kok-field"><span class="kok-label">الاسم القانوني / التجاري</span><input wire:model="storeInfo.legal_name" class="kok-input"></label>
+            <label class="kok-field"><span class="kok-label">هاتف التواصل</span><input wire:model="storeInfo.phone" dir="ltr" class="kok-input"></label>
+            <label class="kok-field"><span class="kok-label">رقم واتساب</span><input wire:model="storeInfo.whatsapp" dir="ltr" class="kok-input"></label>
+            <label class="kok-field"><span class="kok-label">البريد الإلكتروني</span><input wire:model="storeInfo.email" type="email" dir="ltr" class="kok-input">@error('storeInfo.email')<small class="text-red-600">{{ $message }}</small>@enderror</label>
+            <label class="kok-field"><span class="kok-label">الدولة</span><input wire:model="storeInfo.country" class="kok-input"></label>
+            <label class="kok-field"><span class="kok-label">المدينة</span><input wire:model="storeInfo.city" class="kok-input"></label>
+            <label class="kok-field md:col-span-2"><span class="kok-label">العنوان الكامل</span><input wire:model="storeInfo.address" class="kok-input"></label>
+            <label class="kok-field"><span class="kok-label">ساعات العمل</span><textarea wire:model="storeInfo.working_hours" rows="2" class="kok-input"></textarea></label>
+            <label class="kok-field"><span class="kok-label">رقم التسجيل الضريبي أو التجاري (اختياري)</span><input wire:model="storeInfo.registration_number" dir="ltr" class="kok-input"></label>
         </section>
 
         <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
@@ -20,9 +77,7 @@
         </section>
 
         <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
-            <div class="md:col-span-2"><h2 class="font-black">التواصل والدفع</h2></div>
-            <label class="kok-field"><span class="kok-label">هاتف التواصل</span><input wire:model="storefront.contact_phone" dir="ltr" class="kok-input"></label>
-            <label class="kok-field"><span class="kok-label">عنوان التواصل</span><input wire:model="storefront.contact_address" class="kok-input"></label>
+            <div class="md:col-span-2"><h2 class="font-black">تعليمات الدفع</h2></div>
             <label class="kok-field"><span class="kok-label">وجهة التحويل في Sham Cash</span><input wire:model="storefront.sham_cash_destination" dir="ltr" class="kok-input"><small>إذا بقيت فارغة، يتوقف إنشاء الطلبات بوضوح.</small></label>
             <label class="kok-field"><span class="kok-label">تعليمات الدفع</span><textarea wire:model="storefront.sham_cash_instructions" rows="3" class="kok-input"></textarea></label>
         </section>
@@ -52,6 +107,59 @@
             <label class="kok-field"><span class="kok-label">المظهر</span><select wire:model="preferredTheme" x-on:change="window.KokTheme.setMode($event.target.value)" class="kok-input"><option value="system">حسب النظام</option><option value="light">فاتح</option><option value="dark">داكن</option></select></label>
         </section>
 
-        <div class="flex justify-end"><button class="kok-btn kok-btn-primary" wire:loading.attr="disabled">حفظ الإعدادات</button></div>
+        <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
+            <div class="md:col-span-2">
+                <h2 class="font-black">إعدادات الفواتير والطباعة A4</h2>
+                <p class="mt-1 text-xs text-[var(--kok-muted)]">تُحفظ هوية البائع وتنسيق المستند كلقطة ثابتة عند اعتماد الفاتورة. التغييرات لا تعدّل الفواتير المعتمدة سابقاً.</p>
+            </div>
+            <label class="kok-field"><span class="kok-label">اسم البائع على الفاتورة</span><input wire:model="invoiceSettings.seller_name" class="kok-input" placeholder="يستخدم الاسم التجاري عند تركه فارغاً"></label>
+            <label class="kok-field"><span class="kok-label">رقم الهاتف</span><input wire:model="invoiceSettings.seller_phone" dir="ltr" class="kok-input"></label>
+            <label class="kok-field"><span class="kok-label">البريد الإلكتروني</span><input wire:model="invoiceSettings.seller_email" type="email" dir="ltr" class="kok-input">@error('invoiceSettings.seller_email')<small class="text-red-600">{{ $message }}</small>@enderror</label>
+            <label class="kok-field"><span class="kok-label">رقم التسجيل الضريبي / التجاري</span><input wire:model="invoiceSettings.seller_registration" dir="ltr" class="kok-input"></label>
+            <label class="kok-field md:col-span-2"><span class="kok-label">عنوان البائع</span><textarea wire:model="invoiceSettings.seller_address" rows="2" class="kok-input" placeholder="يستخدم عنوان المتجر عند تركه فارغاً"></textarea></label>
+
+            @php
+                $invoiceAssets = [
+                    ['key' => 'logo', 'property' => 'invoiceLogoUpload', 'title' => 'شعار الفاتورة (افتراضياً شعار المتجر)', 'accept' => 'image/png,image/jpeg,image/webp'],
+                    ['key' => 'alternate-logo', 'property' => 'invoiceAlternateLogoUpload', 'title' => 'شعار بديل', 'accept' => 'image/png,image/jpeg,image/webp'],
+                    ['key' => 'signature', 'property' => 'invoiceSignatureUpload', 'title' => 'التوقيع', 'accept' => 'image/png,image/jpeg,image/webp'],
+                    ['key' => 'stamp', 'property' => 'invoiceStampUpload', 'title' => 'الختم', 'accept' => 'image/png,image/jpeg,image/webp'],
+                ];
+            @endphp
+            @foreach($invoiceAssets as $asset)
+                <div class="kok-field rounded-xl border border-[var(--kok-border)] p-3">
+                    <span class="kok-label">{{ $asset['title'] }}</span>
+                    <div class="flex min-h-20 items-center justify-center rounded-lg bg-[var(--kok-surface-2)] p-3">
+                        @if($this->{$asset['property']})
+                            <img src="{{ $this->{$asset['property']}->temporaryUrl() }}" alt="معاينة {{ $asset['title'] }}" class="max-h-16 max-w-full object-contain">
+                        @elseif($asset['key'] === 'logo' && $assetPreviews['primaryLogo'])
+                            <img src="{{ $assetPreviews['primaryLogo'] }}" alt="{{ $asset['title'] }}" class="max-h-16 max-w-full object-contain">
+                        @elseif($invoiceAssetAvailable[$asset['key']])
+                            <img src="{{ $invoiceAssetPreviews[$asset['key']] }}" alt="{{ $asset['title'] }}" class="max-h-16 max-w-full object-contain">
+                        @else
+                            <span class="text-xs text-[var(--kok-muted)]">لا يوجد ملف محفوظ</span>
+                        @endif
+                    </div>
+                    <input type="file" wire:model="{{ $asset['property'] }}" accept="{{ $asset['accept'] }}" class="kok-input text-xs" aria-label="{{ $asset['title'] }}">
+                    @error($asset['property'])<small class="text-red-600">{{ $message }}</small>@enderror
+                    @if($invoiceAssetAvailable[$asset['key']] && ! $this->{$asset['property']})
+                        <button type="button" wire:click="removeInvoiceAsset('{{ $asset['key'] }}')" class="text-xs font-bold text-red-600">إزالة الملف الحالي</button>
+                    @endif
+                </div>
+            @endforeach
+
+            <label class="kok-field md:col-span-2"><span class="kok-label">تذييل الفاتورة</span><textarea wire:model="invoiceSettings.footer" rows="2" class="kok-input"></textarea></label>
+            <label class="kok-field md:col-span-2"><span class="kok-label">الشروط والملاحظات</span><textarea wire:model="invoiceSettings.terms" rows="3" class="kok-input"></textarea></label>
+            <label class="kok-field"><span class="kok-label">تنسيق التاريخ</span><select wire:model="invoiceSettings.date_format" class="kok-input"><option value="Y-m-d">YYYY-MM-DD</option><option value="d/m/Y">DD/MM/YYYY</option><option value="d-m-Y">DD-MM-YYYY</option></select></label>
+            <label class="kok-field"><span class="kok-label">تنسيق الأرقام</span><select wire:model="invoiceSettings.number_format" class="kok-input"><option value="western">123,456.78</option><option value="arabic">١٢٣٬٤٥٦٫٧٨</option></select></label>
+            @foreach(['show_logo' => 'إظهار الشعار', 'show_seller' => 'إظهار بيانات البائع', 'show_customer' => 'إظهار بيانات العميل / المورد', 'show_tax_registration' => 'إظهار رقم التسجيل', 'show_signature_stamp' => 'إظهار التوقيع والختم'] as $key => $label)
+                <label class="flex items-center gap-3 rounded-xl border border-[var(--kok-border)] p-3 text-sm"><input type="checkbox" value="1" wire:model="invoiceSettings.{{ $key }}" class="rounded border-[var(--kok-border)] text-indigo-600 focus:ring-indigo-500"><span>{{ $label }}</span></label>
+            @endforeach
+        </section>
+
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <span wire:dirty class="text-sm font-semibold text-amber-600">توجد تغييرات غير محفوظة</span>
+            <button class="kok-btn kok-btn-primary" wire:loading.attr="disabled">حفظ الإعدادات</button>
+        </div>
     </form>
 </div>

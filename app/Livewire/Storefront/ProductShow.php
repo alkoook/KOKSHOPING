@@ -143,7 +143,7 @@ class ProductShow extends Component
             'images',
             'attributeValues.attribute',
             'attributeValues.option',
-            'variants' => fn ($query) => $query->where('is_active', true)->with(['options.attribute', 'inventoryLevels', 'images']),
+            'variants' => fn ($query) => $query->where('is_active', true)->with(['options.attribute', 'inventoryLevels', 'supplierAvailability', 'images']),
         ]);
     }
 

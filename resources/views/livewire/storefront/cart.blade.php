@@ -1,5 +1,5 @@
 <div class="store-shell store-cart-page">
-    <header class="store-page-heading store-page-heading-row"><div><p class="store-kicker">اختياراتك</p><h1>سلة التسوق</h1></div><span>{{ $items->sum('quantity') }} عنصر</span></header>
+    <header class="store-page-heading store-page-heading-row" data-store-reveal><div><p class="store-kicker">اختياراتك</p><h1>سلة التسوق</h1></div><span>{{ $items->sum('quantity') }} عنصر</span></header>
     @error('cart')<div class="store-alert store-alert-danger" role="alert">{{ $message }}</div>@enderror
 
     @if($items->isEmpty())
@@ -10,7 +10,7 @@
                 <div class="store-cart-columns" aria-hidden="true"><span>المنتج</span><span>الكمية</span><span>الإجمالي</span></div>
                 @foreach($items as $item)
                     @php $variant = $item['variant']; @endphp
-                    <article class="store-cart-item">
+                    <article class="store-cart-item" data-store-reveal>
                         <a href="{{ route('storefront.products.show', $variant->product) }}" wire:navigate class="store-cart-media">
                             @if($variant->product->images->first())<img src="{{ \Illuminate\Support\Facades\Storage::disk($variant->product->images->first()->disk)->url($variant->product->images->first()->path) }}" alt="{{ $variant->product->name }}" loading="lazy" decoding="async">@else<span class="store-image-fallback"><x-storefront.icon name="image" /><span class="sr-only">لا توجد صورة</span></span>@endif
                         </a>

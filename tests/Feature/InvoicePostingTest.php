@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\PurchaseInvoiceService;
 use App\Services\SalesInvoiceService;
+use Tests\Support\PurchaseInvoiceAccountingTestContext;
+use Tests\Support\SalesInvoiceAccountingTestContext;
 
 test('posting purchases and sales updates stock and freezes sales cost', function () {
     $user = User::factory()->create();
@@ -28,7 +30,13 @@ test('posting purchases and sales updates stock and freezes sales cost', functio
         ->for(Supplier::factory())
         ->for($warehouse)
         ->for($user, 'creator')
-        ->create(['grand_total' => '40.0000']);
+        ->create([
+            'subtotal' => '40.0000',
+            'discount_total' => '0.0000',
+            'tax_total' => '0.0000',
+            'shipping_total' => '0.0000',
+            'grand_total' => '40.0000',
+        ]);
     $purchase->items()->create([
         'product_variant_id' => $variant->id,
         'product_name' => $variant->product->name,
@@ -38,9 +46,11 @@ test('posting purchases and sales updates stock and freezes sales cost', functio
         'line_total' => '40.0000',
     ]);
 
-    app(PurchaseInvoiceService::class)->post($purchase, $user);
+    PurchaseInvoiceAccountingTestContext::configure($user);
+    app(PurchaseInvoiceService::class)->post($purchase, $user, true);
 
     expect($purchase->fresh()->status)->toBe(DocumentStatus::Posted)
+        ->and($purchase->fresh()->presentation_snapshot)->toBeArray()
         ->and($variant->fresh()->cost)->toBe('8.0000')
         ->and(InventoryLevel::query()->firstOrFail()->quantity)->toBe('5.0000');
 
@@ -58,10 +68,12 @@ test('posting purchases and sales updates stock and freezes sales cost', functio
         'line_total' => '40.0000',
     ]);
 
-    app(SalesInvoiceService::class)->post($sale, $user);
+    SalesInvoiceAccountingTestContext::configure($user);
+    app(SalesInvoiceService::class)->post($sale, $user, true);
     $sale->refresh();
 
     expect($sale->status)->toBe(DocumentStatus::Posted)
+        ->and($sale->presentation_snapshot)->toBeArray()
         ->and($sale->cost_total)->toBe('16.0000')
         ->and($sale->profit_total)->toBe('24.0000')
         ->and($saleItem->fresh()->unit_cost_snapshot)->toBe('8.0000')

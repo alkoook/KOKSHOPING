@@ -9,18 +9,24 @@
             <label class="kok-field"><span class="kok-label">المستودع *</span><select wire:model="warehouseId" class="kok-input"><option value="">اختر</option>@foreach($warehouses as $warehouse)<option value="{{ $warehouse->id }}">{{ $warehouse->name }}</option>@endforeach</select></label>
             <label class="kok-field"><span class="kok-label">رقم فاتورة المورد</span><input wire:model="supplierInvoiceNumber" dir="ltr" class="kok-input"></label>
             <label class="kok-field"><span class="kok-label">التاريخ *</span><input type="date" wire:model="invoiceDate" class="kok-input"></label>
-            <label class="kok-field"><span class="kok-label">العملة *</span><input wire:model="currency" maxlength="3" dir="ltr" class="kok-input"></label>
+            <label class="kok-field"><span class="kok-label">العملة *</span><select wire:model.live="currency" dir="ltr" class="kok-input">@foreach($currencies as $currencyOption)<option value="{{ $currencyOption->code }}">{{ $currencyOption->code }} — {{ $currencyOption->name }}</option>@endforeach</select></label>
+            @if(strtoupper($currency) === 'SYP')<label class="kok-field"><span class="kok-label">تسمية الليرة *</span><select wire:model="sypDenomination" class="kok-input"><option value="">اختر التسمية</option><option value="old">ليرة قديمة</option><option value="new">ليرة جديدة</option></select>@error('sypDenomination')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>@endif
         </section>
 
         <section class="kok-card p-5">
             <div class="mb-4"><h2 class="font-black">بنود الفاتورة</h2><p class="text-xs text-[var(--kok-muted)]">ابحث بالاسم أو SKU أو الباركود. تظهر أول 20 نتيجة فقط.</p></div>
             <div class="relative max-w-2xl">
+                <div class="mb-3 flex gap-2">
+                    <input wire:model="barcodeInput" wire:keydown.enter.prevent="scanBarcode" autofocus inputmode="none" dir="ltr" class="kok-input min-w-0 flex-1" placeholder="Scan barcode / enter SKU" autocomplete="off">
+                    <button type="button" wire:click="scanBarcode" class="kok-btn kok-btn-primary">Scan / Add</button>
+                </div>
+                @error('barcodeInput')<span class="mb-2 block text-xs text-red-600">{{ $message }}</span>@enderror
                 <input wire:model.live.debounce.300ms="variantSearch" class="kok-input" placeholder="ابحث عن منتج أو SKU…" autocomplete="off">
                 @error('variantSearch')<span class="text-xs text-red-600">{{ $message }}</span>@enderror
                 @if($variantSearch !== '')
                     <div class="absolute inset-x-0 top-full z-20 mt-2 max-h-72 overflow-y-auto rounded-xl border bg-[var(--kok-surface)] p-2 shadow-xl">
                         @forelse($variants as $variant)
-                            <button type="button" wire:click="addVariant({{ $variant->id }})" class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-start hover:bg-[var(--kok-surface-2)]"><span><strong>{{ $variant->product->name }}</strong><small class="block text-[var(--kok-muted)]" dir="ltr">{{ $variant->sku }}</small></span><span dir="ltr">{{ number_format((float) $variant->effectiveCost(), 2) }} {{ $currency }}</span></button>
+                            <button type="button" wire:click="addVariant({{ $variant->id }})" class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-start hover:bg-[var(--kok-surface-2)]"><span><strong>{{ $variant->product->name }}</strong><small class="block text-[var(--kok-muted)]">{{ $variant->options->map(fn ($option) => $option->attribute->name.': '.$option->label)->join(', ') }}</small><small class="block text-[var(--kok-muted)]" dir="ltr">{{ $variant->sku }}{{ $variant->barcode ? ' · '.$variant->barcode : '' }}</small></span><span dir="ltr">{{ number_format((float) $variant->effectiveCost(), 2) }} {{ $currency }}</span></button>
                         @empty<p class="p-3 text-sm text-[var(--kok-muted)]">لا توجد نتائج.</p>@endforelse
                     </div>
                 @endif
@@ -28,7 +34,7 @@
 
             <div class="mt-5 overflow-x-auto"><table class="kok-table min-w-[760px]"><thead><tr><th>الصنف</th><th>الكمية</th><th>تكلفة الوحدة</th><th>الإجمالي</th><th></th></tr></thead><tbody>
                 @forelse($lines as $index => $line)
-                    <tr wire:key="purchase-line-{{ $line['variant_id'] }}"><td><strong>{{ $line['product_name'] }}</strong><small class="block text-[var(--kok-muted)]" dir="ltr">{{ $line['sku'] }}</small></td><td><input wire:model.live.debounce.250ms="lines.{{ $index }}.quantity" inputmode="decimal" dir="ltr" class="kok-input w-36">@error("lines.$index.quantity")<span class="text-xs text-red-600">{{ $message }}</span>@enderror</td><td><input wire:model.live.debounce.250ms="lines.{{ $index }}.unit_cost" inputmode="decimal" dir="ltr" class="kok-input w-40">@error("lines.$index.unit_cost")<span class="text-xs text-red-600">{{ $message }}</span>@enderror</td><td dir="ltr">{{ number_format((float) $this->lineTotal($index), 2) }} {{ $currency }}</td><td><button type="button" wire:click="removeLine({{ $index }})" class="kok-btn kok-btn-danger">إزالة</button></td></tr>
+                    <tr wire:key="purchase-line-{{ $index }}-{{ $line['variant_id'] }}"><td><strong>{{ $line['product_name'] }}</strong><small class="block text-[var(--kok-muted)]" dir="ltr">{{ $line['sku'] }}</small></td><td><input wire:model.live.debounce.250ms="lines.{{ $index }}.quantity" inputmode="decimal" dir="ltr" class="kok-input w-36">@error("lines.$index.quantity")<span class="text-xs text-red-600">{{ $message }}</span>@enderror</td><td><input wire:model.live.debounce.250ms="lines.{{ $index }}.unit_cost" inputmode="decimal" dir="ltr" class="kok-input w-40">@error("lines.$index.unit_cost")<span class="text-xs text-red-600">{{ $message }}</span>@enderror</td><td dir="ltr">{{ number_format((float) $this->lineTotal($index), 2) }} {{ $currency }}</td><td><button type="button" wire:click="removeLine({{ $index }})" class="kok-btn kok-btn-danger">إزالة</button></td></tr>
                 @empty<tr><td colspan="5"><x-empty-state title="لا توجد بنود" description="ابحث عن صنف وأضفه إلى الفاتورة."/></td></tr>@endforelse
             </tbody></table></div>
             @error('lines')<p class="mt-3 text-sm text-red-600">{{ $message }}</p>@enderror

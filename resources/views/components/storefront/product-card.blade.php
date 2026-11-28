@@ -6,7 +6,7 @@
     $price = $product->storefrontPrice();
 @endphp
 
-<article {{ $attributes->class(['store-product-card group']) }}>
+<article data-store-reveal {{ $attributes->class(['store-product-card group']) }}>
     <a href="{{ route('storefront.products.show', $product) }}" wire:navigate class="store-product-media">
         @if($image)
             <img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" loading="lazy" decoding="async" class="store-product-image">
@@ -19,7 +19,7 @@
         @if($product->compare_at_price && bccomp($product->compare_at_price, $price, 4) > 0)
             <span class="store-product-badge">عرض</span>
         @endif
-        @unless($product->hasAvailableStock())<span class="store-product-soldout">نفد المخزون</span>@endunless
+        @unless($product->hasAvailableStock())<span class="store-product-soldout">{{ $product->variants->first()?->storefrontAvailabilityLabel() ?? 'غير متوفر حالياً' }}</span>@endunless
     </a>
     <div class="store-product-body">
         <div class="min-w-0">

@@ -3,19 +3,440 @@
 namespace App\Services;
 
 use App\Enums\DocumentStatus;
+use App\Enums\ExchangeRateType;
+use App\Enums\JournalEntryStatus;
+use App\Enums\OpenItemType;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Enums\SettlementDirection;
+use App\Enums\SypDenomination;
+use App\Models\ExchangeRate;
+use App\Models\OpenItem;
+use App\Models\PaymentAllocation;
 use App\Models\Payment;
 use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
+use App\Models\SettlementPayment;
+use App\Models\Supplier;
+use App\Models\Customer;
+use App\Models\TreasuryAccount;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use DomainException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class PaymentService
 {
-    public function __construct(private DocumentNumberService $numbers, private AuditService $audit) {}
+    public function __construct(
+        private DocumentNumberService $numbers,
+        private AuditService $audit,
+        private PaymentAllocationService $allocations,
+        private AccountingConfigurationService $configuration,
+        private ExchangeRateService $exchangeRates,
+        private CurrencyConversionService $conversion,
+    ) {}
 
+    /** @return array{functional_rate:?ExchangeRate,settlement_rate:?ExchangeRate,functional_error:?string,settlement_error:?string} */
+    public function previewRates(TreasuryAccount $treasuryAccount, string $invoiceCurrency, User $actor, string $paidAt): array
+    {
+        $paidOn = $this->parsePaidAt($paidAt);
+        $functionalRate = null;
+        $settlementRate = null;
+        $functionalError = null;
+        $settlementError = null;
+
+        try {
+            $functionalCurrency = $this->configuration->activateForPosting($actor)->functional_currency_code;
+            if ($treasuryAccount->currency_code !== $functionalCurrency) {
+                $functionalRate = $this->exchangeRates->effectiveRate($treasuryAccount->currency_code, $functionalCurrency, ExchangeRateType::Accounting, $paidOn);
+            }
+        } catch (DomainException $exception) {
+            $functionalError = $exception->getMessage();
+        }
+
+        try {
+            if ($treasuryAccount->currency_code !== strtoupper($invoiceCurrency)) {
+                $settlementRate = $this->exchangeRates->effectiveRate($treasuryAccount->currency_code, strtoupper($invoiceCurrency), ExchangeRateType::Accounting, $paidOn);
+            }
+        } catch (DomainException $exception) {
+            $settlementError = $exception->getMessage();
+        }
+
+        return [
+            'functional_rate' => $functionalRate,
+            'settlement_rate' => $settlementRate,
+            'functional_error' => $functionalError,
+            'settlement_error' => $settlementError,
+        ];
+    }
+
+    public function registerInvoicePayment(
+        SalesInvoice|PurchaseInvoice $invoice,
+        TreasuryAccount $treasuryAccount,
+        string $amount,
+        PaymentMethod $method,
+        User $actor,
+        string $paidAt,
+        string $idempotencyKey,
+        ?SypDenomination $denomination = null,
+        ?string $reference = null,
+        ?string $notes = null,
+    ): Payment {
+        $this->authorizeInvoicePayment($invoice, $actor);
+
+        if ($method === PaymentMethod::Credit) {
+            throw new DomainException('Credit is not a cash receipt or supplier disbursement method.');
+        }
+
+        if (! Str::isUuid($idempotencyKey)) {
+            throw new DomainException('A valid payment idempotency key is required.');
+        }
+
+        $paidOn = $this->parsePaidAt($paidAt);
+        $reference = $reference === null ? null : (trim($reference) ?: null);
+        $notes = $notes === null ? null : (trim($notes) ?: null);
+
+        try {
+            return DB::transaction(function () use ($invoice, $treasuryAccount, $amount, $method, $actor, $paidAt, $paidOn, $idempotencyKey, $denomination, $reference, $notes): Payment {
+                $lockedInvoice = $invoice->newQuery()->lockForUpdate()->findOrFail($invoice->getKey());
+                $existing = Payment::query()->with(['settlementPayment.treasuryAccount', 'settlementPayment.allocations'])
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($existing !== null) {
+                    return $this->assertSameInvoicePayment($existing, $lockedInvoice, $treasuryAccount, $amount, $method, $paidAt, $denomination, $reference, $notes);
+                }
+
+                if (SettlementPayment::query()->where('idempotency_key', $idempotencyKey)->exists()) {
+                    throw new DomainException('A settlement with this key exists without its operational payment link; reconcile it before retrying.');
+                }
+
+                if ($lockedInvoice->status !== DocumentStatus::Posted) {
+                    throw new DomainException('Payments are allowed only for posted, non-cancelled invoices.');
+                }
+
+                $direction = $lockedInvoice instanceof SalesInvoice ? SettlementDirection::Receipt : SettlementDirection::Disbursement;
+                $party = $lockedInvoice instanceof SalesInvoice ? $lockedInvoice->customer : $lockedInvoice->supplier;
+                $expectedOpenItemType = $direction === SettlementDirection::Receipt ? OpenItemType::Receivable : OpenItemType::Payable;
+
+                if ($party === null) {
+                    throw new DomainException('The invoice has no linked customer or supplier.');
+                }
+
+                if (($lockedInvoice instanceof SalesInvoice && ($lockedInvoice->refunded_total > 0 || $lockedInvoice->returns()->exists()))
+                    || ($lockedInvoice instanceof PurchaseInvoice && $lockedInvoice->returns()->exists())) {
+                    throw new DomainException('Invoices with existing returns or refund history require the approved credit-note workflow before settlement.');
+                }
+
+                $openItem = OpenItem::query()
+                    ->where('source_type', $lockedInvoice->getMorphClass())
+                    ->where('source_id', $lockedInvoice->getKey())
+                    ->where('type', $expectedOpenItemType)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($openItem === null) {
+                    throw new DomainException('This legacy or unintegrated invoice has no verified accounting receivable/payable. Reconcile it before recording a payment.');
+                }
+
+                $recognition = $openItem->recognitionJournalEntry()->lockForUpdate()->first();
+
+                if ($openItem->status === 'cancelled'
+                    || $recognition === null
+                    || $recognition->status !== JournalEntryStatus::Posted
+                    || $recognition->source_type !== $lockedInvoice->getMorphClass()
+                    || (string) $recognition->source_id !== (string) $lockedInvoice->getKey()
+                    || $recognition->reversal()->exists()
+                    || ($lockedInvoice instanceof SalesInvoice && $recognition->posting_type !== SalesInvoiceAccountingService::POSTING_TYPE)
+                    || ($lockedInvoice instanceof PurchaseInvoice && $recognition->posting_type !== PurchaseInvoiceAccountingService::POSTING_TYPE)) {
+                    throw new DomainException('The invoice accounting recognition is missing, reversed, or inconsistent; payment is blocked.');
+                }
+
+                if ($openItem->party_type !== $party->getMorphClass()
+                    || (string) $openItem->party_id !== (string) $party->getKey()
+                    || $openItem->currency_code !== strtoupper($lockedInvoice->currency)) {
+                    throw new DomainException('The accounting open item does not match the invoice party and currency.');
+                }
+
+                $this->assertInvoiceProjection($lockedInvoice, $openItem);
+
+                $account = TreasuryAccount::query()->with(['currency', 'ledgerAccount'])->lockForUpdate()->findOrFail($treasuryAccount->id);
+
+                if (! $account->is_active
+                    || $account->fund_ownership->value !== 'platform'
+                    || ! $account->currency?->is_active
+                    || ! $account->ledgerAccount?->is_active
+                    || ! $account->ledgerAccount?->is_control_account
+                    || $account->ledgerAccount?->children()->exists()) {
+                    throw new DomainException('Select an active platform treasury account with a valid active ledger account.');
+                }
+
+                $paymentCurrency = $account->currency_code;
+                $invoiceCurrency = strtoupper($lockedInvoice->currency);
+                $paymentAmount = $this->conversion->amount($amount);
+                $paymentDenomination = $paymentCurrency === 'SYP'
+                    ? ($denomination ?? throw new DomainException('Select whether the SYP payment uses the old or new denomination.'))
+                    : null;
+
+                if ($paymentCurrency !== 'SYP' && $denomination !== null) {
+                    throw new DomainException('A SYP denomination can only be selected for an SYP treasury account.');
+                }
+
+                $normalizedPaymentAmount = $paymentCurrency === 'SYP'
+                    ? $this->conversion->normalizeSyp($paymentAmount, $paymentDenomination)
+                    : $paymentAmount;
+                $configuration = $this->configuration->activateForPosting($actor);
+                $functionalRate = $paymentCurrency === $configuration->functional_currency_code
+                    ? null
+                    : $this->exchangeRates->effectiveRate($paymentCurrency, $configuration->functional_currency_code, ExchangeRateType::Accounting, $paidOn);
+                $settlementRate = $paymentCurrency === $invoiceCurrency
+                    ? null
+                    : $this->exchangeRates->effectiveRate($paymentCurrency, $invoiceCurrency, ExchangeRateType::Accounting, $paidOn);
+                $documentAmount = $settlementRate === null
+                    ? $normalizedPaymentAmount
+                    : $this->conversion->convert($normalizedPaymentAmount, $settlementRate->rate);
+
+                if (bccomp($documentAmount, $openItem->outstanding_amount, 4) > 0) {
+                    throw new DomainException('The payment exceeds this invoice’s verified outstanding balance; record a separate advance instead.');
+                }
+
+                $settlement = $this->allocations->recordPayment(
+                    $direction,
+                    $party,
+                    $account,
+                    $paymentAmount,
+                    $paidOn,
+                    $actor,
+                    $idempotencyKey,
+                    $functionalRate,
+                    $paymentDenomination,
+                    $reference,
+                );
+                $allocationKey = (string) Str::uuid();
+                $allocation = $this->allocations->allocate(
+                    $settlement,
+                    $openItem,
+                    $normalizedPaymentAmount,
+                    $documentAmount,
+                    $paidOn,
+                    $actor,
+                    $allocationKey,
+                    $settlementRate,
+                );
+                $invoiceAmount = $this->originalInvoiceAmount($invoiceCurrency, $documentAmount, $openItem->syp_denomination);
+                $newPaidTotal = bcadd((string) $lockedInvoice->paid_total, $invoiceAmount, 4);
+
+                if (bccomp($newPaidTotal, (string) $lockedInvoice->grand_total, 4) > 0) {
+                    throw new DomainException('The resulting invoice balance would be negative.');
+                }
+
+                $payment = $lockedInvoice->payments()->create([
+                    'payment_number' => $this->numbers->next('payment', 'PAY'),
+                    'direction' => $direction === SettlementDirection::Receipt ? 'incoming' : 'outgoing',
+                    'method' => $method,
+                    'status' => PaymentStatus::Completed,
+                    'currency' => $paymentCurrency,
+                    'amount' => $paymentAmount,
+                    'reference' => $reference,
+                    'idempotency_key' => $idempotencyKey,
+                    'settlement_payment_id' => $settlement->id,
+                    'paid_at' => CarbonImmutable::parse($paidAt),
+                    'created_by' => $actor->id,
+                    'notes' => $notes,
+                ]);
+                $paymentStatus = bccomp($newPaidTotal, (string) $lockedInvoice->grand_total, 4) === 0
+                    ? PaymentStatus::Paid
+                    : PaymentStatus::PartiallyPaid;
+                $lockedInvoice->update(['paid_total' => $newPaidTotal, 'payment_status' => $paymentStatus]);
+                $this->audit->record('payment.integrated_with_settlement', $payment, $actor, newValues: [
+                    'settlement_payment_id' => $settlement->id,
+                    'allocation_id' => $allocation->id,
+                    'treasury_account_id' => $account->id,
+                    'currency' => $paymentCurrency,
+                    'amount' => $paymentAmount,
+                    'invoice_amount' => $invoiceAmount,
+                    'reference' => $reference,
+                ], request: request());
+
+                return $payment->load(['settlementPayment.treasuryAccount', 'settlementPayment.allocations']);
+            }, attempts: 3);
+        } catch (QueryException $exception) {
+            $existing = Payment::query()->with(['settlementPayment.treasuryAccount', 'settlementPayment.allocations'])
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+
+            if ($existing !== null) {
+                return $this->assertSameInvoicePayment($existing, $invoice, $treasuryAccount, $amount, $method, $paidAt, $denomination, $reference, $notes);
+            }
+
+            throw $exception;
+        }
+    }
+
+    public function recordAdvance(
+        Customer|Supplier $party,
+        TreasuryAccount $treasuryAccount,
+        string $amount,
+        PaymentMethod $method,
+        User $actor,
+        string $paidAt,
+        string $idempotencyKey,
+        ?SypDenomination $denomination = null,
+        ?string $reference = null,
+        ?string $notes = null,
+    ): Payment {
+        $direction = $party instanceof Customer ? SettlementDirection::Receipt : SettlementDirection::Disbursement;
+
+        if ($method === PaymentMethod::Credit) {
+            throw new DomainException('Credit is not an actual customer receipt or supplier disbursement.');
+        }
+
+        $this->authorizePartyPayment($direction, $actor);
+        if (! Str::isUuid($idempotencyKey)) {
+            throw new DomainException('A valid payment idempotency key is required.');
+        }
+
+        $paidOn = $this->parsePaidAt($paidAt);
+        $reference = $reference === null ? null : (trim($reference) ?: null);
+        $notes = $notes === null ? null : (trim($notes) ?: null);
+        $account = TreasuryAccount::query()->with(['currency', 'ledgerAccount'])->findOrFail($treasuryAccount->id);
+        $currency = $account->currency_code;
+        $functionalCurrency = $this->configuration->activateForPosting($actor)->functional_currency_code;
+        $rate = $currency === $functionalCurrency
+            ? null
+            : $this->exchangeRates->effectiveRate($currency, $functionalCurrency, ExchangeRateType::Accounting, $paidOn);
+        $existing = Payment::query()->with(['settlementPayment.treasuryAccount'])
+            ->where('idempotency_key', $idempotencyKey)
+            ->first();
+
+        if ($existing !== null) {
+            return $this->assertSameAdvance($existing, $party, $account, $amount, $method, $paidAt, $denomination, $reference, $notes);
+        }
+
+        try {
+            return DB::transaction(function () use ($party, $account, $amount, $method, $actor, $paidAt, $paidOn, $idempotencyKey, $denomination, $reference, $notes, $direction, $rate, $currency): Payment {
+            if (SettlementPayment::query()->where('idempotency_key', $idempotencyKey)->exists()) {
+                throw new DomainException('A settlement with this key exists without its operational payment link; reconcile it before retrying.');
+            }
+
+            $settlement = $this->allocations->recordPayment($direction, $party, $account, $amount, $paidOn, $actor, $idempotencyKey, $rate, $denomination, $reference);
+            $payment = Payment::query()->create([
+                'payable_type' => $party->getMorphClass(),
+                'payable_id' => $party->getKey(),
+                'payment_number' => $this->numbers->next('payment', 'PAY'),
+                'direction' => $direction === SettlementDirection::Receipt ? 'incoming' : 'outgoing',
+                'method' => $method,
+                'status' => PaymentStatus::Completed,
+                'currency' => $currency,
+                'amount' => $settlement->original_amount,
+                'reference' => $reference,
+                'idempotency_key' => $idempotencyKey,
+                'settlement_payment_id' => $settlement->id,
+                'paid_at' => CarbonImmutable::parse($paidAt),
+                'created_by' => $actor->id,
+                'notes' => $notes,
+            ]);
+            $this->audit->record('payment.advance_recorded', $payment, $actor, newValues: [
+                'settlement_payment_id' => $settlement->id,
+                'party_type' => $party->getMorphClass(),
+                'party_id' => $party->getKey(),
+                'amount' => $settlement->original_amount,
+                'currency' => $currency,
+                'unapplied_amount' => $settlement->unapplied_amount,
+            ], request: request());
+
+            return $payment->load('settlementPayment.treasuryAccount');
+            }, attempts: 3);
+        } catch (QueryException $exception) {
+            $existing = Payment::query()->with('settlementPayment.treasuryAccount')
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+
+            if ($existing !== null) {
+                return $this->assertSameAdvance($existing, $party, $account, $amount, $method, $paidAt, $denomination, $reference, $notes);
+            }
+
+            if (SettlementPayment::query()->where('idempotency_key', $idempotencyKey)->exists()) {
+                throw new DomainException('A settlement with this key exists without its operational payment link; reconcile it before retrying.', previous: $exception);
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param list<array{open_item:OpenItem,payment_amount:string,document_amount:string,idempotency_key:string,settlement_rate?:ExchangeRate|null}> $allocations
+     * @return list<PaymentAllocation>
+     */
+    public function allocateAdvance(SettlementPayment $payment, array $allocations, string $allocatedOn, User $actor): array
+    {
+        if ($allocations === []) {
+            throw new DomainException('Select at least one eligible receivable or payable to allocate.');
+        }
+
+        return DB::transaction(function () use ($payment, $allocations, $allocatedOn, $actor): array {
+            $lockedPayment = SettlementPayment::query()->lockForUpdate()->findOrFail($payment->id);
+            $direction = $lockedPayment->direction;
+            $this->authorizePartyPayment($direction, $actor);
+
+            if ($lockedPayment->fund_ownership->value !== 'platform' || ! in_array($lockedPayment->status, ['posted', 'partially_applied'], true)) {
+                throw new DomainException('Only active platform-owned unapplied advances can be allocated.');
+            }
+
+            $party = $lockedPayment->party;
+            $expectedPartyClass = $direction === SettlementDirection::Receipt ? Customer::class : Supplier::class;
+            $operationalPayment = $lockedPayment->operationalPayment;
+
+            if (! $party instanceof $expectedPartyClass || $operationalPayment === null
+                || $operationalPayment->payable_type !== $party->getMorphClass()
+                || (string) $operationalPayment->payable_id !== (string) $party->getKey()) {
+                throw new DomainException('The advance has no consistent operational payment and customer/supplier link.');
+            }
+
+            $openItemIds = collect($allocations)->map(fn (array $allocation): int => $allocation['open_item']->id)->unique()->sort()->values();
+            $openItems = OpenItem::query()->whereKey($openItemIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $invoices = [];
+
+            foreach ($allocations as $allocation) {
+                $openItem = $openItems->get($allocation['open_item']->id);
+                $invoice = $openItem?->source;
+                $isEligibleInvoice = ($direction === SettlementDirection::Receipt && $invoice instanceof SalesInvoice)
+                    || ($direction === SettlementDirection::Disbursement && $invoice instanceof PurchaseInvoice);
+
+                if (! $isEligibleInvoice || $openItem->party_type !== $party->getMorphClass()
+                    || (string) $openItem->party_id !== (string) $party->getKey()
+                    || $invoice->status !== DocumentStatus::Posted) {
+                    throw new DomainException('An advance can only be allocated to a posted invoice for the same customer or supplier.');
+                }
+
+                $invoice = $invoice->newQuery()->lockForUpdate()->findOrFail($invoice->id);
+                $this->assertInvoiceProjection($invoice, $openItem);
+                $invoices[$openItem->id] = $invoice;
+            }
+
+            $results = $this->allocations->allocateMany($lockedPayment, $allocations, $allocatedOn, $actor);
+
+            foreach ($invoices as $openItemId => $invoice) {
+                $remaining = (string) OpenItem::query()->findOrFail($openItemId)->outstanding_amount;
+                $invoiceCurrency = strtoupper($invoice->currency);
+                $remainingInInvoiceCurrency = $this->originalInvoiceAmount($invoiceCurrency, $remaining, $invoice->syp_denomination);
+                $paidTotal = bcsub((string) $invoice->grand_total, $remainingInInvoiceCurrency, 4);
+                $status = bccomp($paidTotal, '0', 4) === 0
+                    ? PaymentStatus::Unpaid
+                    : (bccomp($paidTotal, (string) $invoice->grand_total, 4) === 0 ? PaymentStatus::Paid : PaymentStatus::PartiallyPaid);
+                $invoice->update(['paid_total' => $paidTotal, 'payment_status' => $status]);
+            }
+
+            return $results;
+        }, attempts: 3);
+    }
+
+    /**
+     * Kept to fail safely for old callers; invoice payments must use the integrated settlement workflow.
+     */
     public function register(
         SalesInvoice|PurchaseInvoice $invoice,
         string $amount,
@@ -26,55 +447,7 @@ class PaymentService
         ?string $notes = null,
         ?string $idempotencyKey = null,
     ): Payment {
-        return DB::transaction(function () use ($invoice, $amount, $method, $actor, $paidAt, $reference, $notes, $idempotencyKey): Payment {
-            if ($idempotencyKey !== null) {
-                $existing = Payment::query()->where('idempotency_key', $idempotencyKey)->first();
-
-                if ($existing !== null) {
-                    return $existing;
-                }
-            }
-
-            $lockedInvoice = $invoice->newQuery()->lockForUpdate()->findOrFail($invoice->getKey());
-
-            if ($lockedInvoice->status !== DocumentStatus::Posted) {
-                throw new DomainException('Payments can only be recorded against posted invoices.');
-            }
-
-            if (bccomp($amount, '0', 4) <= 0) {
-                throw new DomainException('Payment amount must be greater than zero.');
-            }
-
-            $outstanding = bcsub($lockedInvoice->grand_total, $lockedInvoice->paid_total, 4);
-
-            if (bccomp($amount, $outstanding, 4) > 0) {
-                throw new DomainException('Payment amount exceeds the invoice outstanding balance.');
-            }
-
-            $newPaidTotal = bcadd($lockedInvoice->paid_total, $amount, 4);
-            $paymentStatus = bccomp($newPaidTotal, $lockedInvoice->grand_total, 4) === 0
-                ? PaymentStatus::Paid
-                : PaymentStatus::PartiallyPaid;
-
-            $payment = $lockedInvoice->payments()->create([
-                'payment_number' => $this->numbers->next('payment', 'PAY'),
-                'direction' => $lockedInvoice instanceof SalesInvoice ? 'incoming' : 'outgoing',
-                'method' => $method,
-                'status' => PaymentStatus::Completed,
-                'currency' => $lockedInvoice->currency,
-                'amount' => $amount,
-                'reference' => $reference,
-                'idempotency_key' => $idempotencyKey,
-                'paid_at' => $paidAt,
-                'created_by' => $actor->id,
-                'notes' => $notes,
-            ]);
-
-            $lockedInvoice->update(['paid_total' => $newPaidTotal, 'payment_status' => $paymentStatus]);
-            $this->audit->record('payment.recorded', $payment, $actor, newValues: $payment->only(['payment_number', 'direction', 'method', 'currency', 'amount', 'payable_type', 'payable_id']), request: request());
-
-            return $payment;
-        }, attempts: 3);
+        throw new DomainException('This legacy payment path is disabled. Select a treasury account and use the integrated settlement workflow.');
     }
 
     public function refundSale(
@@ -87,50 +460,147 @@ class PaymentService
         ?string $notes = null,
         ?string $idempotencyKey = null,
     ): Payment {
-        return DB::transaction(function () use ($invoice, $amount, $method, $actor, $paidAt, $reference, $notes, $idempotencyKey): Payment {
-            if ($idempotencyKey !== null) {
-                $existing = Payment::query()->where('idempotency_key', $idempotencyKey)->first();
+        throw new DomainException('Actual customer refunds are disabled until the approved credit-note and cash-refund workflow is implemented.');
+    }
 
-                if ($existing !== null) {
-                    return $existing;
-                }
-            }
+    private function assertSameInvoicePayment(
+        Payment $payment,
+        SalesInvoice|PurchaseInvoice $invoice,
+        TreasuryAccount $treasuryAccount,
+        string $amount,
+        PaymentMethod $method,
+        string $paidAt,
+        ?SypDenomination $denomination,
+        ?string $reference,
+        ?string $notes,
+    ): Payment {
+        $settlement = $payment->settlementPayment;
+        $allocation = $settlement?->allocations->first();
+        $expectedDirection = $invoice instanceof SalesInvoice ? 'incoming' : 'outgoing';
+        $expectedCurrency = strtoupper($treasuryAccount->currency_code);
+        $normalizedAmount = $this->conversion->amount($amount);
 
-            $lockedInvoice = SalesInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
+        if ($settlement === null
+            || $payment->payable_type !== $invoice->getMorphClass()
+            || (string) $payment->payable_id !== (string) $invoice->getKey()
+            || $payment->direction !== $expectedDirection
+            || $payment->method !== $method
+            || $payment->currency !== $expectedCurrency
+            || bccomp($payment->amount, $normalizedAmount, 4) !== 0
+            || $payment->reference !== $reference
+            || $payment->notes !== $notes
+            || $payment->paid_at?->toDateTimeString() !== CarbonImmutable::parse($paidAt)->toDateTimeString()
+            || (string) $settlement->treasury_account_id !== (string) $treasuryAccount->id
+            || $settlement->syp_denomination !== ($expectedCurrency === 'SYP' ? $denomination : null)
+            || $settlement->status === 'reversed'
+            || $allocation === null
+            || $settlement->allocations->count() !== 1
+            || $allocation->open_item_id === null
+            || $allocation->openItem?->source_type !== $invoice->getMorphClass()
+            || (string) $allocation->openItem?->source_id !== (string) $invoice->getKey()
+            || $settlement->direction->value !== ($invoice instanceof SalesInvoice ? 'receipt' : 'disbursement')
+            || $settlement->party_type !== ($invoice instanceof SalesInvoice ? $invoice->customer?->getMorphClass() : $invoice->supplier?->getMorphClass())
+            || (string) $settlement->party_id !== (string) ($invoice instanceof SalesInvoice ? $invoice->customer_id : $invoice->supplier_id)) {
+            throw new DomainException('The payment idempotency key was reused with different data or points to an incomplete/reversed payment.');
+        }
 
-            if ($lockedInvoice->status !== DocumentStatus::Posted || bccomp($amount, '0', 4) <= 0) {
-                throw new DomainException('A positive refund can only be recorded against a posted sales invoice.');
-            }
+        return $payment;
+    }
 
-            $refundable = bcsub($lockedInvoice->paid_total, $lockedInvoice->refunded_total, 4);
+    private function assertSameAdvance(
+        Payment $payment,
+        Customer|Supplier $party,
+        TreasuryAccount $treasuryAccount,
+        string $amount,
+        PaymentMethod $method,
+        string $paidAt,
+        ?SypDenomination $denomination,
+        ?string $reference,
+        ?string $notes,
+    ): Payment {
+        $settlement = $payment->settlementPayment;
 
-            if (bccomp($amount, $refundable, 4) > 0) {
-                throw new DomainException('Refund amount exceeds net payments received.');
-            }
+        if ($settlement === null
+            || $payment->payable_type !== $party->getMorphClass()
+            || (string) $payment->payable_id !== (string) $party->getKey()
+            || $payment->direction !== ($party instanceof Customer ? 'incoming' : 'outgoing')
+            || $payment->method !== $method
+            || $payment->currency !== $treasuryAccount->currency_code
+            || bccomp($payment->amount, $this->conversion->amount($amount), 4) !== 0
+            || $payment->reference !== $reference
+            || $payment->notes !== $notes
+            || $payment->paid_at?->toDateTimeString() !== CarbonImmutable::parse($paidAt)->toDateTimeString()
+            || (string) $settlement->treasury_account_id !== (string) $treasuryAccount->id
+            || $settlement->syp_denomination !== ($treasuryAccount->currency_code === 'SYP' ? $denomination : null)
+            || $settlement->direction !== ($party instanceof Customer ? SettlementDirection::Receipt : SettlementDirection::Disbursement)
+            || $settlement->party_type !== $party->getMorphClass()
+            || (string) $settlement->party_id !== (string) $party->getKey()
+            || bccomp($settlement->original_amount, $this->conversion->amount($amount), 4) !== 0
+            || $settlement->status === 'reversed'
+            || $settlement->allocations()->exists()) {
+            throw new DomainException('The payment idempotency key was reused with different advance data.');
+        }
 
-            $newRefundedTotal = bcadd($lockedInvoice->refunded_total, $amount, 4);
-            $payment = $lockedInvoice->payments()->create([
-                'payment_number' => $this->numbers->next('refund', 'REF'),
-                'direction' => 'outgoing',
-                'method' => $method,
-                'status' => PaymentStatus::Completed,
-                'currency' => $lockedInvoice->currency,
-                'amount' => $amount,
-                'reference' => $reference,
-                'idempotency_key' => $idempotencyKey,
-                'paid_at' => $paidAt,
-                'created_by' => $actor->id,
-                'notes' => $notes,
-            ]);
-            $lockedInvoice->update([
-                'refunded_total' => $newRefundedTotal,
-                'payment_status' => bccomp($newRefundedTotal, $lockedInvoice->paid_total, 4) === 0
-                    ? PaymentStatus::Refunded
-                    : PaymentStatus::PartiallyRefunded,
-            ]);
-            $this->audit->record('sales_invoice.refunded', $payment, $actor, newValues: $payment->only(['payment_number', 'currency', 'amount', 'payable_id']), request: request());
+        return $payment;
+    }
 
-            return $payment;
-        }, attempts: 3);
+    private function assertInvoiceProjection(SalesInvoice|PurchaseInvoice $invoice, OpenItem $openItem): void
+    {
+        $currencyCode = strtoupper($invoice->currency);
+        $outstandingInInvoiceCurrency = $this->originalInvoiceAmount($currencyCode, (string) $openItem->outstanding_amount, $openItem->syp_denomination);
+        $expectedPaid = bcsub((string) $invoice->grand_total, $outstandingInInvoiceCurrency, 4);
+
+        if (bccomp($expectedPaid, (string) $invoice->paid_total, 4) !== 0
+            || ($invoice instanceof SalesInvoice && bccomp((string) $invoice->refunded_total, '0', 4) !== 0)) {
+            throw new DomainException('Operational paid/refunded totals do not reconcile to the accounting open item; reconcile legacy history before payment.');
+        }
+
+        $expectedStatus = bccomp($expectedPaid, '0', 4) === 0
+            ? PaymentStatus::Unpaid
+            : (bccomp($expectedPaid, (string) $invoice->grand_total, 4) === 0 ? PaymentStatus::Paid : PaymentStatus::PartiallyPaid);
+
+        if ($invoice->payment_status !== $expectedStatus) {
+            throw new DomainException('The invoice payment status does not reconcile to its accounting open item.');
+        }
+
+        if ($invoice->payments()->whereNull('settlement_payment_id')->exists()) {
+            throw new DomainException('Legacy payments are not integrated with treasury/accounting. Reconcile them before any new settlement.');
+        }
+    }
+
+    private function originalInvoiceAmount(string $currencyCode, string $normalizedAmount, ?SypDenomination $denomination): string
+    {
+        if ($currencyCode === 'SYP' && $denomination === SypDenomination::Old) {
+            return bcmul($normalizedAmount, CurrencyConversionService::SYP_OLD_TO_NEW_RATIO, 4);
+        }
+
+        return $normalizedAmount;
+    }
+
+    private function authorizeInvoicePayment(SalesInvoice|PurchaseInvoice $invoice, User $actor): void
+    {
+        $permission = $invoice instanceof SalesInvoice ? 'sales.create' : 'purchases.create';
+
+        if (! $actor->can($permission) && ! $actor->can('accounting.payments.manage')) {
+            throw new DomainException('The user is not authorized to record this invoice payment.');
+        }
+    }
+
+    private function authorizePartyPayment(SettlementDirection $direction, User $actor): void
+    {
+        $permission = $direction === SettlementDirection::Receipt ? 'sales.create' : 'purchases.create';
+
+        if (! $actor->can($permission) && ! $actor->can('accounting.payments.manage')) {
+            throw new DomainException('The user is not authorized to record this customer/supplier advance.');
+        }
+    }
+
+    private function parsePaidAt(string $paidAt): string
+    {
+        try {
+            return CarbonImmutable::parse($paidAt)->toDateString();
+        } catch (\Throwable $exception) {
+            throw new DomainException('Enter a valid payment date.', previous: $exception);
+        }
     }
 }

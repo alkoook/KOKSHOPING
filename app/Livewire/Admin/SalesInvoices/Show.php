@@ -3,9 +3,15 @@
 namespace App\Livewire\Admin\SalesInvoices;
 
 use App\Enums\PaymentMethod;
+use App\Enums\FundOwnership;
+use App\Enums\SypDenomination;
+use App\Models\PaymentAllocation;
 use App\Models\SalesInvoice;
+use App\Models\TreasuryAccount;
+use App\Services\InvoicePresentationService;
 use App\Services\PaymentService;
 use App\Services\ReturnService;
+use App\Services\SalesInvoiceAccountingService;
 use App\Services\SalesInvoiceService;
 use DomainException;
 use Illuminate\Contracts\View\View;
@@ -18,6 +24,10 @@ class Show extends Component
     public int $invoiceId;
 
     public string $paymentAmount = '';
+
+    public string $treasuryAccountId = '';
+
+    public string $paymentDenomination = 'new';
 
     public string $paymentMethod = 'cash';
 
@@ -42,10 +52,16 @@ class Show extends Component
 
     public string $cancellationReason = '';
 
+    public bool $controlTransferredConfirmed = false;
+
     public function mount(SalesInvoice $invoice): void
     {
         $this->invoiceId = $invoice->id;
         $this->paymentDate = now()->format('Y-m-d\TH:i');
+        $this->treasuryAccountId = (string) (TreasuryAccount::query()->where('is_active', true)
+            ->where('fund_ownership', FundOwnership::Platform)
+            ->orderBy('id')
+            ->value('id') ?? '');
         $this->refreshKeys();
     }
 
@@ -54,7 +70,8 @@ class Show extends Component
         abort_unless(auth()->user()->can('sales.create'), 403);
 
         try {
-            $service->post($this->invoice(), auth()->user());
+            $service->post($this->invoice(), auth()->user(), $this->controlTransferredConfirmed);
+            $this->controlTransferredConfirmed = false;
             session()->flash('success', 'تم اعتماد الفاتورة وخصم المخزون.');
         } catch (DomainException $exception) {
             $this->addError('invoice', $exception->getMessage());
@@ -63,9 +80,11 @@ class Show extends Component
 
     public function recordPayment(PaymentService $service): void
     {
-        abort_unless(auth()->user()->can('sales.create'), 403);
+        abort_unless(auth()->user()->can('sales.create') || auth()->user()->can('accounting.payments.manage'), 403);
         $validated = $this->validate([
             'paymentAmount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
+            'treasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
+            'paymentDenomination' => ['required', Rule::enum(SypDenomination::class)],
             'paymentMethod' => ['required', Rule::enum(PaymentMethod::class)],
             'paymentReference' => ['nullable', 'string', 'max:255'],
             'paymentNotes' => ['nullable', 'string', 'max:1000'],
@@ -74,7 +93,19 @@ class Show extends Component
         ]);
 
         try {
-            $service->register($this->invoice(), $validated['paymentAmount'], PaymentMethod::from($validated['paymentMethod']), auth()->user(), $validated['paymentDate'], $validated['paymentReference'] ?: null, $validated['paymentNotes'] ?: null, $validated['paymentKey']);
+            $account = TreasuryAccount::query()->findOrFail($validated['treasuryAccountId']);
+            $service->registerInvoicePayment(
+                $this->invoice(),
+                $account,
+                $validated['paymentAmount'],
+                PaymentMethod::from($validated['paymentMethod']),
+                auth()->user(),
+                $validated['paymentDate'],
+                $validated['paymentKey'],
+                $account->currency_code === 'SYP' ? SypDenomination::from($validated['paymentDenomination']) : null,
+                $validated['paymentReference'] ?: null,
+                $validated['paymentNotes'] ?: null,
+            );
             $this->reset(['paymentAmount', 'paymentReference', 'paymentNotes']);
             $this->paymentKey = (string) Str::uuid();
             session()->flash('success', 'تم تسجيل الدفعة وتحديث رصيد الفاتورة.');
@@ -139,14 +170,43 @@ class Show extends Component
         }
     }
 
-    public function render(): View
+    public function render(InvoicePresentationService $presentation, SalesInvoiceAccountingService $accounting, PaymentService $payments): View
     {
         $invoice = $this->invoice()->load([
             'customer:id,name,phone,email', 'warehouse:id,name', 'creator:id,name', 'postedBy:id,name',
-            'items.variant:id,product_id,sku', 'payments.creator:id,name', 'returns.items',
+            'items.variant:id,product_id,sku', 'payments.creator:id,name', 'payments.settlementPayment.treasuryAccount', 'returns.items',
         ]);
 
-        return view('livewire.admin.sales-invoices.show', ['invoice' => $invoice, 'methods' => PaymentMethod::cases()])
+        $treasuryAccounts = TreasuryAccount::query()
+            ->with(['currency', 'ledgerAccount'])
+            ->where('is_active', true)
+            ->where('fund_ownership', FundOwnership::Platform)
+            ->whereHas('currency', fn ($query) => $query->where('is_active', true))
+            ->whereHas('ledgerAccount', fn ($query) => $query->where('is_active', true)->where('is_control_account', true)->whereDoesntHave('children'))
+            ->orderBy('name')
+            ->get();
+        $selectedTreasuryAccount = $treasuryAccounts->firstWhere('id', (int) $this->treasuryAccountId);
+        $paymentRatePreview = $selectedTreasuryAccount === null
+            ? null
+            : $payments->previewRates($selectedTreasuryAccount, $invoice->currency, auth()->user(), $this->paymentDate ?: now()->toDateTimeString());
+        $accountingSummary = $accounting->overview($invoice, auth()->user());
+        $paymentAllocations = $accountingSummary['receivable'] === null
+            ? collect()
+            : PaymentAllocation::query()->with(['payment.operationalPayment.creator', 'journalEntry'])
+                ->where('open_item_id', $accountingSummary['receivable']->id)
+                ->orderBy('allocated_on')
+                ->orderBy('id')
+                ->get();
+
+        return view('livewire.admin.sales-invoices.show', [
+            'invoice' => $invoice,
+            'methods' => array_values(array_filter(PaymentMethod::cases(), fn (PaymentMethod $method): bool => $method !== PaymentMethod::Credit)),
+            'treasuryAccounts' => $treasuryAccounts,
+            'paymentRatePreview' => $paymentRatePreview,
+            'paymentAllocations' => $paymentAllocations,
+            'accountingSummary' => $accountingSummary,
+            'documentPresentation' => $presentation->dataForSales($invoice),
+        ])
             ->layout('layouts.app', ['title' => $invoice->invoice_number]);
     }
 

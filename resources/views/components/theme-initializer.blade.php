@@ -1,4 +1,4 @@
-@props(['defaultMode' => 'system'])
+@props(['defaultMode' => 'system', 'lightColor' => '#f3f2ef', 'darkColor' => '#15171b'])
 
 <script>
     (() => {
@@ -8,7 +8,21 @@
         let systemListener = null;
 
         const normalize = mode => validModes.has(mode) ? mode : 'system';
-        const storedMode = () => normalize(localStorage.getItem(storageKey) || @js($defaultMode));
+        const readStoredMode = () => {
+            try {
+                return localStorage.getItem(storageKey);
+            } catch {
+                return null;
+            }
+        };
+        const persistMode = mode => {
+            try {
+                localStorage.setItem(storageKey, mode);
+            } catch {
+                // The active mode still applies when storage is unavailable.
+            }
+        };
+        const storedMode = () => normalize(readStoredMode() || @js($defaultMode));
         const resolvedTheme = mode => mode === 'system' ? (systemPreference.matches ? 'dark' : 'light') : mode;
 
         const apply = (mode, transition = false) => {
@@ -26,7 +40,7 @@
             root.dataset.themeMode = normalizedMode;
             root.style.colorScheme = theme;
 
-            document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#15171b' : '#f3f2ef');
+            document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? @js($darkColor) : @js($lightColor));
             window.dispatchEvent(new CustomEvent('kokshopping:theme-changed', { detail: { mode: normalizedMode, theme } }));
 
             return normalizedMode;
@@ -48,7 +62,7 @@
             const normalizedMode = normalize(mode);
 
             if (options.persist !== false) {
-                localStorage.setItem(storageKey, normalizedMode);
+                persistMode(normalizedMode);
             }
 
             apply(normalizedMode, options.transition !== false);
@@ -79,5 +93,8 @@
             apply(mode, true);
             watchSystem(mode);
         });
+
+        window.addEventListener('pageshow', () => apply(storedMode()));
+        document.addEventListener('livewire:navigated', () => apply(storedMode()));
     })();
 </script>

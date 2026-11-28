@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\FulfillmentMode;
 use App\Enums\OrderStatus;
 use App\Enums\PartyStatus;
 use App\Enums\PaymentMethod;
@@ -9,7 +10,6 @@ use App\Enums\PaymentStatus;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\ProductVariant;
-use App\Models\Setting;
 use App\Models\Warehouse;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
@@ -26,6 +26,8 @@ class StorefrontOrderService
         private PhoneNormalizer $phones,
         private StorefrontPaymentService $payments,
         private AuditService $audit,
+        private StorefrontSettings $settings,
+        private SupplierFulfillmentService $supplierFulfillment,
     ) {}
 
     /**
@@ -47,12 +49,11 @@ class StorefrontOrderService
                 }
 
                 ksort($cart);
-                $warehouse = $this->storefrontWarehouse();
                 $variants = ProductVariant::query()
                     ->whereIn('id', array_keys($cart))
                     ->where('is_active', true)
                     ->whereHas('product', fn (Builder $query): Builder => $query->published())
-                    ->with(['product', 'options.attribute:id,name'])
+                    ->with(['product', 'options.attribute:id,name', 'supplierAvailability'])
                     ->orderBy('id')
                     ->lockForUpdate()
                     ->get()
@@ -61,6 +62,12 @@ class StorefrontOrderService
                 if ($variants->count() !== count($cart)) {
                     throw new DomainException('One or more cart items are no longer available.');
                 }
+
+                $requiresOwnedInventory = $variants->contains(fn (ProductVariant $variant): bool => $variant->product->fulfillment_mode !== FulfillmentMode::SupplierSourced
+                    && $variant->track_inventory
+                    && $variant->product->track_inventory,
+                );
+                $warehouse = $this->storefrontWarehouse($requiresOwnedInventory);
 
                 $normalizedPhone = $this->phones->normalize($customerData['phone']);
                 $customer = $this->findOrCreateCustomer($normalizedPhone, $customerData);
@@ -74,6 +81,7 @@ class StorefrontOrderService
 
                     /** @var ProductVariant $variant */
                     $variant = $variants->get($variantId);
+                    $this->supplierFulfillment->assertCanOrder($variant, (string) $quantity);
                     $unitPrice = $variant->effectivePrice();
                     $lineTotal = bcmul($unitPrice, (string) $quantity, 4);
                     $subtotal = bcadd($subtotal, $lineTotal, 4);
@@ -89,12 +97,12 @@ class StorefrontOrderService
                     ];
                 }
 
-                $currency = Setting::query()->where('key', 'currency.default')->value('value') ?: 'USD';
+                $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
                 $order = Order::query()->create([
                     'order_number' => $this->numbers->next('order', 'ORD'),
                     'tracking_token' => (string) Str::uuid(),
                     'customer_id' => $customer->id,
-                    'source_warehouse_id' => $warehouse->id,
+                    'source_warehouse_id' => $warehouse?->id,
                     'customer_name' => $customerData['name'],
                     'customer_phone' => $normalizedPhone,
                     'customer_alternative_phone' => $customerData['alternative_phone'] ?? null,
@@ -117,7 +125,7 @@ class StorefrontOrderService
                 foreach ($preparedLines as $line) {
                     /** @var ProductVariant $variant */
                     $variant = $line['variant'];
-                    $order->items()->create([
+                    $orderItem = $order->items()->create([
                         'product_variant_id' => $variant->id,
                         'product_name' => $variant->product->name,
                         'sku' => $variant->sku,
@@ -127,7 +135,13 @@ class StorefrontOrderService
                         'attributes_snapshot' => $line['attributes_snapshot'],
                     ]);
 
-                    if ($variant->track_inventory && $variant->product->track_inventory) {
+                    if ($variant->product->fulfillment_mode === FulfillmentMode::SupplierSourced) {
+                        $this->supplierFulfillment->reserveForOrderItem($orderItem);
+                    } elseif ($variant->track_inventory && $variant->product->track_inventory) {
+                        if ($warehouse === null) {
+                            throw new DomainException('No active storefront warehouse is configured.');
+                        }
+
                         $this->inventory->reserve($variant, $warehouse, (string) $line['quantity']);
                     }
                 }
@@ -160,9 +174,9 @@ class StorefrontOrderService
         }
     }
 
-    private function storefrontWarehouse(): Warehouse
+    private function storefrontWarehouse(bool $required): ?Warehouse
     {
-        $configuredWarehouseId = Setting::query()->where('key', 'storefront.warehouse_id')->value('value');
+        $configuredWarehouseId = $this->settings->getManaged('storefront.warehouse_id');
 
         $warehouse = Warehouse::query()
             ->where('is_active', true)
@@ -172,7 +186,7 @@ class StorefrontOrderService
             ->lockForUpdate()
             ->first();
 
-        if ($warehouse === null) {
+        if ($warehouse === null && $required) {
             throw new DomainException('No active storefront warehouse is configured.');
         }
 

@@ -5,7 +5,7 @@
         <strong>{{ $category->name }}</strong>
     </nav>
 
-    <header class="store-catalog-hero">
+    <header class="store-catalog-hero" data-store-reveal>
         <div><p class="store-kicker">قسم المتجر</p><h1>{{ $category->name }}</h1>@if($category->description)<p>{{ $category->description }}</p>@else<p>تصفح المنتجات المتاحة وقارن الخيارات بهدوء.</p>@endif</div>
         <div class="store-catalog-count"><strong>{{ $products->total() }}</strong><span>منتج متاح</span></div>
     </header>

@@ -6,6 +6,8 @@ use App\Models\InventoryLevel;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Warehouse;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 
 function browsingProduct(array $overrides = []): Product
 {
@@ -54,4 +56,29 @@ test('scheduled products become public after their publication time', function (
     ]);
 
     $this->get(route('storefront.products.show', $product))->assertOk()->assertSee('Released Scheduled Product');
+});
+
+test('home product cards do not reload each variant parent product', function () {
+    $product = browsingProduct([
+        'is_featured' => true,
+        'name' => 'Lazy Loading Regression Product',
+        'price' => '19.5000',
+    ]);
+    $product->variants()->update(['price' => null]);
+
+    $queries = [];
+    DB::listen(function (QueryExecuted $query) use (&$queries): void {
+        $queries[] = $query->sql;
+    });
+
+    $this->get(route('storefront.home'))
+        ->assertOk()
+        ->assertSee('Lazy Loading Regression Product')
+        ->assertSee('19.50');
+
+    $variantParentQueries = collect($queries)->filter(
+        fn (string $sql): bool => preg_match('/where\s+["`]?products["`]?\s*\.\s*["`]?id["`]?\s*=\s*\?/i', $sql) === 1,
+    );
+
+    expect($variantParentQueries)->toBeEmpty();
 });

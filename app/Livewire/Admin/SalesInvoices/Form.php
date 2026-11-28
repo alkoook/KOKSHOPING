@@ -2,16 +2,22 @@
 
 namespace App\Livewire\Admin\SalesInvoices;
 
+use App\Enums\SypDenomination;
+use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\ProductVariant;
 use App\Models\Warehouse;
+use App\Services\AdministrativeProductLookupService;
 use App\Services\InvoiceCreationService;
+use DomainException;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
 class Form extends Component
 {
     public string $variantSearch = '';
+
+    public string $barcodeInput = '';
 
     public ?int $customerId = null;
 
@@ -20,6 +26,8 @@ class Form extends Component
     public string $invoiceDate = '';
 
     public string $currency = 'USD';
+
+    public string $sypDenomination = '';
 
     public string $notes = '';
 
@@ -42,22 +50,24 @@ class Form extends Component
     {
         abort_unless(auth()->user()->can('sales.create'), 403);
 
-        if (collect($this->lines)->contains('variant_id', $variantId)) {
-            $this->addError('variantSearch', 'هذا الصنف مضاف بالفعل.');
-
-            return;
-        }
-
         $variant = ProductVariant::query()->with('product:id,name,price')->where('is_active', true)->findOrFail($variantId);
-        $this->lines[] = [
-            'variant_id' => $variant->id,
-            'product_name' => $variant->product->name,
-            'sku' => $variant->sku,
-            'quantity' => '1.0000',
-            'unit_price' => $variant->effectivePrice(),
-        ];
+        $this->appendVariant($variant, $variant->effectivePrice());
         $this->variantSearch = '';
         $this->resetErrorBag('variantSearch');
+    }
+
+    public function scanBarcode(AdministrativeProductLookupService $lookup): void
+    {
+        abort_unless(auth()->user()->can('sales.create'), 403);
+
+        try {
+            $variant = $lookup->findByScannedCode($this->barcodeInput);
+            $this->appendVariant($variant, $variant->effectivePrice());
+            $this->barcodeInput = '';
+            $this->resetErrorBag('barcodeInput');
+        } catch (DomainException $exception) {
+            $this->addError('barcodeInput', $exception->getMessage());
+        }
     }
 
     public function removeLine(int $index): void
@@ -75,15 +85,23 @@ class Form extends Component
             'warehouseId' => ['required', 'exists:warehouses,id'],
             'invoiceDate' => ['required', 'date'],
             'currency' => ['required', 'string', 'size:3'],
+            'sypDenomination' => ['nullable', 'in:old,new'],
             'notes' => ['nullable', 'string', 'max:5000'],
             'discountTotal' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
             'taxTotal' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
             'shippingTotal' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
             'lines' => ['required', 'array', 'min:1', 'max:200'],
-            'lines.*.variant_id' => ['required', 'integer', 'distinct', 'exists:product_variants,id'],
+            'lines.*.variant_id' => ['required', 'integer', 'exists:product_variants,id'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             'lines.*.unit_price' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
         ]);
+
+        if (($validated['currency'] === 'SYP' && $validated['sypDenomination'] === '')
+            || ($validated['currency'] !== 'SYP' && $validated['sypDenomination'] !== '')) {
+            $this->addError('sypDenomination', 'حدد تسمية الليرة صراحةً لفواتير SYP فقط.');
+
+            return;
+        }
 
         if (bccomp($validated['discountTotal'], $this->subtotal, 4) > 0) {
             $this->addError('discountTotal', 'لا يمكن أن يتجاوز الخصم الإجمالي الفرعي.');
@@ -108,6 +126,7 @@ class Form extends Component
             $validated['discountTotal'],
             $validated['taxTotal'],
             $validated['shippingTotal'],
+            $validated['sypDenomination'] === '' ? null : SypDenomination::from($validated['sypDenomination']),
         );
 
         session()->flash('success', "تم إنشاء فاتورة البيع {$invoice->invoice_number} كمسودة.");
@@ -136,21 +155,13 @@ class Form extends Component
 
     public function render(): View
     {
-        $variants = ProductVariant::query()
-            ->with('product:id,name,price')
-            ->where('is_active', true)
-            ->when($this->variantSearch !== '', fn ($query) => $query->where(fn ($query) => $query
-                ->where('sku', 'like', '%'.$this->variantSearch.'%')
-                ->orWhere('barcode', 'like', '%'.$this->variantSearch.'%')
-                ->orWhereHas('product', fn ($query) => $query->where('name', 'like', '%'.$this->variantSearch.'%'))))
-            ->orderBy('id')
-            ->limit(20)
-            ->get();
+        $variants = app(AdministrativeProductLookupService::class)->search($this->variantSearch);
 
         return view('livewire.admin.sales-invoices.form', [
             'variants' => $variants,
             'customers' => Customer::query()->where('status', 'active')->orderBy('name')->limit(500)->get(['id', 'name', 'phone']),
             'warehouses' => Warehouse::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->get(['code', 'name']),
         ])->layout('layouts.app', ['title' => 'فاتورة بيع جديدة']);
     }
 
@@ -159,5 +170,25 @@ class Form extends Component
         $value = (string) $value;
 
         return preg_match('/^-?\d+(?:\.\d+)?$/', $value) === 1 ? $value : '0';
+    }
+
+    private function appendVariant(ProductVariant $variant, string $unitPrice): void
+    {
+        foreach ($this->lines as $index => $line) {
+            if ((int) $line['variant_id'] === $variant->id && bccomp((string) $line['unit_price'], $unitPrice, 4) === 0) {
+                $this->lines[$index]['quantity'] = bcadd((string) $line['quantity'], '1.0000', 4);
+
+                return;
+            }
+        }
+
+        $options = $variant->options->map(fn ($option): string => $option->attribute->name.': '.$option->label)->join(', ');
+        $this->lines[] = [
+            'variant_id' => $variant->id,
+            'product_name' => $variant->product->name.($options === '' ? '' : ' — '.$options),
+            'sku' => $variant->sku,
+            'quantity' => '1.0000',
+            'unit_price' => $unitPrice,
+        ];
     }
 }

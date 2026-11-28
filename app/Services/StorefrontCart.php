@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\ProductVariant;
-use App\Models\Setting;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -12,6 +11,8 @@ use Illuminate\Validation\ValidationException;
 class StorefrontCart
 {
     private const SESSION_KEY = 'storefront.cart';
+
+    public function __construct(private StorefrontSettings $settings) {}
 
     /** @return array<int, int> */
     public function raw(): array
@@ -32,7 +33,7 @@ class StorefrontCart
             ->whereKey($variantId)
             ->where('is_active', true)
             ->whereHas('product', fn (Builder $query): Builder => $query->published())
-            ->with(['product', 'inventoryLevels'])
+            ->with(['product', 'inventoryLevels', 'supplierAvailability'])
             ->first();
 
         if ($variant === null) {
@@ -54,7 +55,7 @@ class StorefrontCart
             ->whereKey($variantId)
             ->where('is_active', true)
             ->whereHas('product', fn (Builder $query): Builder => $query->published())
-            ->with(['product', 'inventoryLevels'])
+            ->with(['product', 'inventoryLevels', 'supplierAvailability'])
             ->first();
 
         if ($variant === null || bccomp($variant->availableQuantity(), (string) $quantity, 4) < 0) {
@@ -103,6 +104,7 @@ class StorefrontCart
                 'product.category:id,name,slug',
                 'options.attribute:id,name',
                 'inventoryLevels',
+                'supplierAvailability',
             ])
             ->get()
             ->keyBy('id');
@@ -144,7 +146,7 @@ class StorefrontCart
         return [
             'subtotal' => $subtotal,
             'grand_total' => $subtotal,
-            'currency' => Setting::query()->where('key', 'currency.default')->value('value') ?: 'USD',
+            'currency' => $this->settings->get('currency.default', 'USD') ?: 'USD',
         ];
     }
 

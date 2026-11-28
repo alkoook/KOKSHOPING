@@ -1,8 +1,14 @@
 <div class="store-shell store-product-page">
     <nav class="store-breadcrumbs" aria-label="مسار الصفحة"><a href="{{ route('storefront.home') }}" wire:navigate>الرئيسية</a><x-storefront.icon name="chevron" /><a href="{{ route('storefront.categories.show', $product->category) }}" wire:navigate>{{ $product->category->name }}</a><x-storefront.icon name="chevron" /><strong>{{ $product->name }}</strong></nav>
 
+    <header class="store-product-identity-mobile" data-store-reveal>
+        <div class="store-product-overline"><a href="{{ route('storefront.categories.show', $product->category) }}" wire:navigate>{{ $product->category->name }}</a>@if($product->brand)<span>·</span><span>{{ $product->brand->name }}</span>@endif</div>
+        <h1>{{ $product->name }}</h1>
+        @if($product->short_description)<p>{{ $product->short_description }}</p>@endif
+    </header>
+
     <div class="store-product-layout">
-        <section class="store-gallery">
+        <section class="store-gallery" data-store-reveal>
             <div class="store-gallery-thumbs" aria-label="صور المنتج">
                 @forelse($product->images as $image)
                     <button type="button" wire:click="chooseImage({{ $image->id }})" @class(['store-gallery-thumb', 'is-active' => $currentImage?->id === $image->id]) aria-pressed="{{ $currentImage?->id === $image->id ? 'true' : 'false' }}" aria-label="عرض صورة {{ $loop->iteration }}"><img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" loading="lazy" decoding="async"></button>
@@ -19,8 +25,8 @@
             </div>
         </section>
 
-        <section class="store-product-info">
-            <div class="store-product-heading">
+        <section class="store-product-info" data-store-reveal>
+            <div class="store-product-heading store-product-heading-desktop">
                 <div class="store-product-overline"><a href="{{ route('storefront.categories.show', $product->category) }}" wire:navigate>{{ $product->category->name }}</a>@if($product->brand)<span>·</span><span>{{ $product->brand->name }}</span>@endif</div>
                 <h1>{{ $product->name }}</h1>
                 @if($product->short_description)<p>{{ $product->short_description }}</p>@endif
@@ -28,7 +34,7 @@
 
             <div class="store-product-price-row">
                 <x-storefront.price :amount="$this->currentVariant?->effectivePrice() ?? $product->price" :compare-at="$product->compare_at_price" :currency="$currency" size="large" />
-                <span @class(['store-stock-badge', 'is-available' => $this->currentVariant && bccomp($this->currentVariant->availableQuantity(), '0', 4) > 0])><i></i>{{ $this->currentVariant && bccomp($this->currentVariant->availableQuantity(), '0', 4) > 0 ? 'متوفر للطلب' : 'غير متوفر حاليًا' }}</span>
+                <span @class(['store-stock-badge', 'is-available' => $this->currentVariant && bccomp($this->currentVariant->availableQuantity(), '0', 4) > 0])><i></i>{{ $this->currentVariant?->storefrontAvailabilityLabel() ?? 'اختر متغيراً للمتابعة' }}</span>
             </div>
 
             <div class="store-variant-groups">
@@ -40,7 +46,7 @@
 
             <div class="store-purchase-area">
                 <label class="store-field store-quantity-field"><span>الكمية</span><input type="number" min="1" max="99" wire:model="quantity" class="store-input" inputmode="numeric"></label>
-                <button type="button" wire:click="addToCart" wire:loading.attr="disabled" @disabled(! $this->currentVariant || bccomp($this->currentVariant->availableQuantity(), '0', 4) <= 0) x-data="{ added: false, timer: null }" x-on:cart-updated.window="added = true; clearTimeout(timer); timer = setTimeout(() => added = false, 1800)" class="store-btn store-btn-primary"><span wire:loading.remove wire:target="addToCart" x-show="! added">أضف إلى السلة</span><span wire:loading.remove wire:target="addToCart" x-cloak x-show="added">تمت الإضافة</span><span wire:loading wire:target="addToCart">جارٍ الإضافة…</span><x-storefront.icon name="cart" /></button>
+                <button type="button" wire:click="addToCart" wire:loading.attr="disabled" @disabled(! $this->currentVariant || bccomp($this->currentVariant->availableQuantity(), '0', 4) <= 0) x-data="{ added: false, timer: null }" x-on:cart-updated.window="added = false; clearTimeout(timer); $nextTick(() => { added = true; timer = setTimeout(() => added = false, 1800) })" x-bind:class="{ 'is-cart-confirmed': added }" class="store-btn store-btn-primary"><span wire:loading.remove wire:target="addToCart" x-show="! added">أضف إلى السلة</span><span wire:loading.remove wire:target="addToCart" x-cloak x-show="added">تمت الإضافة</span><span wire:loading wire:target="addToCart">جارٍ الإضافة…</span><x-storefront.icon name="cart" /></button>
             </div>
             @error('quantity')<p class="store-field-error">{{ $message }}</p>@enderror
 
@@ -54,7 +60,7 @@
     </div>
 
     @if($product->description || $product->attributeValues->isNotEmpty())
-        <div class="store-product-details">
+        <div class="store-product-details" data-store-reveal>
             @if($product->description)<section><p class="store-kicker">عن المنتج</p><h2>التفاصيل</h2><div class="store-prose whitespace-pre-line">{{ $product->description }}</div></section>@endif
             @if($product->attributeValues->isNotEmpty())<section><p class="store-kicker">بيانات واضحة</p><h2>المواصفات</h2><dl class="store-spec-list">@foreach($product->attributeValues as $value)<div><dt>{{ $value->attribute->name }}</dt><dd>{{ $value->displayValue() }}</dd></div>@endforeach</dl></section>@endif
         </div>

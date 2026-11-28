@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Enums\FulfillmentMode;
 use App\Enums\ProductStatus;
 use App\Enums\ProductType;
 use Database\Factories\ProductFactory;
+use DomainException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,11 +16,55 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['category_id', 'brand_id', 'unit_id', 'name', 'slug', 'sku_base', 'type', 'status', 'short_description', 'description', 'cost', 'price', 'compare_at_price', 'track_inventory', 'is_featured', 'published_at', 'seo_title', 'seo_description'])]
+#[Fillable(['category_id', 'brand_id', 'unit_id', 'name', 'slug', 'sku_base', 'type', 'status', 'short_description', 'description', 'cost', 'price', 'compare_at_price', 'track_inventory', 'fulfillment_mode', 'is_featured', 'published_at', 'seo_title', 'seo_description'])]
 class Product extends Model
 {
     /** @use HasFactory<ProductFactory> */
     use HasFactory, SoftDeletes;
+
+    protected static function booted(): void
+    {
+        static::updating(function (self $product): void {
+            if ($product->isDirty('fulfillment_mode')) {
+                $product->assertCanChangeFulfillmentMode($product->fulfillment_mode ?? FulfillmentMode::StockOwned);
+            }
+        });
+    }
+
+    public function assertCanChangeFulfillmentMode(FulfillmentMode $newMode): void
+    {
+        $currentMode = $this->getOriginal('fulfillment_mode');
+        $currentMode = match (true) {
+            $currentMode instanceof FulfillmentMode => $currentMode,
+            $currentMode === null => FulfillmentMode::StockOwned,
+            default => FulfillmentMode::from((string) $currentMode),
+        };
+
+        if ($currentMode === $newMode) {
+            return;
+        }
+
+        $variantIds = $this->variants()->pluck('id');
+
+        if ($currentMode === FulfillmentMode::StockOwned && $newMode === FulfillmentMode::SupplierSourced) {
+            $hasOwnedStock = InventoryLevel::query()->whereIn('product_variant_id', $variantIds)
+                ->where(fn (Builder $query): Builder => $query->where('quantity', '>', 0)->orWhere('reserved_quantity', '>', 0))
+                ->exists();
+
+            if ($hasOwnedStock) {
+                throw new DomainException('لا يمكن تحويل المنتج إلى توريد من المورد مع وجود مخزون مملوك أو محجوز.');
+            }
+        }
+
+        if ($currentMode === FulfillmentMode::SupplierSourced && $newMode === FulfillmentMode::StockOwned) {
+            $hasOpenSupplierReservation = SupplierQuantityReservation::query()->whereIn('product_variant_id', $variantIds)->where('status', 'reserved')->exists();
+            $hasSupplierProcurement = SupplierProcurement::query()->whereIn('product_variant_id', $variantIds)->exists();
+
+            if ($hasOpenSupplierReservation || $hasSupplierProcurement) {
+                throw new DomainException('لا يمكن تغيير نمط التلبية مع وجود حجوزات أو مشتريات مورد مرتبطة بطلبات.');
+            }
+        }
+    }
 
     protected function casts(): array
     {
@@ -29,6 +75,7 @@ class Product extends Model
             'price' => 'decimal:4',
             'compare_at_price' => 'decimal:4',
             'track_inventory' => 'boolean',
+            'fulfillment_mode' => FulfillmentMode::class,
             'is_featured' => 'boolean',
             'published_at' => 'datetime',
         ];
@@ -58,7 +105,7 @@ class Product extends Model
             'images',
             'variants' => fn (HasMany $variants): HasMany => $variants
                 ->where('is_active', true)
-                ->with('inventoryLevels'),
+                ->with(['inventoryLevels', 'supplierAvailability']),
         ]);
     }
 
@@ -66,16 +113,33 @@ class Product extends Model
     {
         return $this->variants
             ->filter(fn (ProductVariant $variant): bool => $variant->is_active)
-            ->map(fn (ProductVariant $variant): string => $variant->effectivePrice())
+            ->map(fn (ProductVariant $variant): string => $variant->price ?? $this->price)
             ->sort(fn (string $left, string $right): int => bccomp($left, $right, 4))
             ->first() ?? $this->price;
     }
 
     public function hasAvailableStock(): bool
     {
-        return $this->variants->contains(
-            fn (ProductVariant $variant): bool => $variant->is_active && bccomp($variant->availableQuantity(), '0', 4) > 0,
-        );
+        return $this->variants->contains(function (ProductVariant $variant): bool {
+            if (! $variant->is_active) {
+                return false;
+            }
+
+            if ($this->fulfillment_mode === FulfillmentMode::SupplierSourced) {
+                return bccomp($variant->availableQuantity(), '0', 4) > 0;
+            }
+
+            if (! $this->track_inventory || ! $variant->track_inventory) {
+                return true;
+            }
+
+            $availableQuantity = $variant->inventoryLevels->reduce(
+                fn (string $available, InventoryLevel $level): string => bcadd($available, $level->availableQuantity(), 4),
+                '0.0000',
+            );
+
+            return bccomp($availableQuantity, '0.0000', 4) > 0;
+        });
     }
 
     public function category(): BelongsTo

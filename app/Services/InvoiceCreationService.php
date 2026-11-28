@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Enums\DocumentStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\SypDenomination;
+use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
@@ -22,9 +24,18 @@ class InvoiceCreationService
     /**
      * @param  list<array{variant_id:int, quantity:string, unit_price:string}>  $lines
      */
-    public function createSale(?Customer $customer, Warehouse $warehouse, string $invoiceDate, string $currency, array $lines, User $actor, ?string $notes = null, string $discountTotal = '0.0000', string $taxTotal = '0.0000', string $shippingTotal = '0.0000'): SalesInvoice
+    public function createSale(?Customer $customer, Warehouse $warehouse, string $invoiceDate, string $currency, array $lines, User $actor, ?string $notes = null, string $discountTotal = '0.0000', string $taxTotal = '0.0000', string $shippingTotal = '0.0000', ?SypDenomination $sypDenomination = null): SalesInvoice
     {
-        return DB::transaction(function () use ($customer, $warehouse, $invoiceDate, $currency, $lines, $actor, $notes, $discountTotal, $taxTotal, $shippingTotal): SalesInvoice {
+        return DB::transaction(function () use ($customer, $warehouse, $invoiceDate, $currency, $lines, $actor, $notes, $discountTotal, $taxTotal, $shippingTotal, $sypDenomination): SalesInvoice {
+            $currency = strtoupper($currency);
+
+            if (($currency === 'SYP') !== ($sypDenomination !== null)) {
+                throw new DomainException('Select an explicit old or new SYP denomination only for SYP invoices.');
+            }
+
+            if (! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
+                throw new DomainException('Sales invoices require an active configured currency.');
+            }
             $variants = $this->loadVariants($lines);
             $subtotal = '0.0000';
 
@@ -45,6 +56,7 @@ class InvoiceCreationService
                 'status' => DocumentStatus::Draft,
                 'payment_status' => PaymentStatus::Unpaid,
                 'currency' => strtoupper($currency),
+                'syp_denomination' => $sypDenomination,
                 'subtotal' => $subtotal,
                 'discount_total' => $discountTotal,
                 'tax_total' => $taxTotal,
@@ -75,7 +87,7 @@ class InvoiceCreationService
                 ]);
             }
 
-            $this->audit->record('sales_invoice.created', $invoice, $actor, newValues: $invoice->only(['invoice_number', 'customer_id', 'warehouse_id', 'grand_total', 'currency']), request: request());
+            $this->audit->record('sales_invoice.created', $invoice, $actor, newValues: $invoice->only(['invoice_number', 'customer_id', 'warehouse_id', 'grand_total', 'currency', 'syp_denomination']), request: request());
 
             return $invoice->load('items');
         }, attempts: 3);
@@ -84,9 +96,19 @@ class InvoiceCreationService
     /**
      * @param  list<array{variant_id:int, quantity:string, unit_cost:string}>  $lines
      */
-    public function createPurchase(Supplier $supplier, Warehouse $warehouse, string $invoiceDate, string $currency, array $lines, User $actor, ?string $supplierNumber = null, ?string $notes = null, string $discountTotal = '0.0000', string $taxTotal = '0.0000', string $shippingTotal = '0.0000'): PurchaseInvoice
+    public function createPurchase(Supplier $supplier, Warehouse $warehouse, string $invoiceDate, string $currency, array $lines, User $actor, ?string $supplierNumber = null, ?string $notes = null, string $discountTotal = '0.0000', string $taxTotal = '0.0000', string $shippingTotal = '0.0000', ?SypDenomination $sypDenomination = null): PurchaseInvoice
     {
-        return DB::transaction(function () use ($supplier, $warehouse, $invoiceDate, $currency, $lines, $actor, $supplierNumber, $notes, $discountTotal, $taxTotal, $shippingTotal): PurchaseInvoice {
+        return DB::transaction(function () use ($supplier, $warehouse, $invoiceDate, $currency, $lines, $actor, $supplierNumber, $notes, $discountTotal, $taxTotal, $shippingTotal, $sypDenomination): PurchaseInvoice {
+            $currency = strtoupper($currency);
+
+            if (($currency === 'SYP') !== ($sypDenomination !== null)) {
+                throw new DomainException('Select an explicit old or new SYP denomination only for SYP invoices.');
+            }
+
+            if (! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
+                throw new DomainException('Purchase invoices require an active configured currency.');
+            }
+
             $variants = $this->loadVariants($lines);
             $subtotal = '0.0000';
 
@@ -107,7 +129,8 @@ class InvoiceCreationService
                 'invoice_date' => $invoiceDate,
                 'status' => DocumentStatus::Draft,
                 'payment_status' => PaymentStatus::Unpaid,
-                'currency' => strtoupper($currency),
+                'currency' => $currency,
+                'syp_denomination' => $sypDenomination,
                 'subtotal' => $subtotal,
                 'discount_total' => $discountTotal,
                 'tax_total' => $taxTotal,

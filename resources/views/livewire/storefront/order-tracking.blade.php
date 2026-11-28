@@ -1,6 +1,6 @@
 <div class="store-shell store-tracking-page">
     @if($order === null)
-        <div class="store-tracking-entry">
+        <div class="store-tracking-entry" data-store-reveal>
             <header><p class="store-kicker">من التأكيد حتى الوصول</p><h1>أين وصل طلبك؟</h1><p>أدخل رقم الطلب ورقم الهاتف نفسه المستخدم عند الشراء، وستظهر لك آخر حالة مسجلة.</p></header>
             <form wire:submit="track" class="store-tracking-form">
                 <div class="store-tracking-form-head"><x-storefront.icon name="package" /><span>بيانات الطلب</span></div>
@@ -14,7 +14,7 @@
     @else
         <div class="store-order-page">
             @if($success)
-                <section class="store-success-hero">
+                <section class="store-success-hero" data-store-reveal>
                     <span class="store-success-mark"><x-storefront.icon name="check" /></span>
                     <div><p class="store-kicker">تم استلام طلبك</p><h1>شكرًا {{ $order->customer_name }}</h1><p>حجزنا الكميات المطلوبة، والدفعة بانتظار مراجعة فريق المتجر.</p><a href="{{ route('storefront.orders.track', ['token' => $order->tracking_token]) }}" wire:navigate class="store-text-link">متابعة حالة الطلب <x-storefront.icon name="arrow" /></a></div>
                     <span class="store-success-number" dir="ltr">{{ $order->order_number }}</span>

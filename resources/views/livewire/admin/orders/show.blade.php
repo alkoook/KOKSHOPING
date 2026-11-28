@@ -4,6 +4,7 @@
     </x-page-header>
 
     @error('payment')<div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-bold text-red-700 dark:bg-red-950/20">{{ $message }}</div>@enderror
+    @error('procurement')<div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-bold text-red-700 dark:bg-red-950/20">{{ $message }}</div>@enderror
 
     <div class="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,.65fr)]">
         <div class="space-y-6">
@@ -31,6 +32,34 @@
                                 <td dir="ltr">{{ number_format((float) $item->unit_price, 2) }} {{ $order->currency }}</td>
                                 <td dir="ltr">{{ number_format((float) $item->line_total, 2) }} {{ $order->currency }}</td>
                             </tr>
+                            @if($item->variant?->product?->fulfillment_mode === \App\Enums\FulfillmentMode::SupplierSourced)
+                                <tr><td colspan="4" class="bg-[var(--kok-surface-muted)]">
+                                    @php($reservation = $item->supplierReservation)
+                                    <div class="space-y-2 text-sm"><strong>توريد من المورد</strong>
+                                        @if($reservation)<p class="text-xs text-[var(--kok-muted)]">الحجز: {{ $reservation->status }} · الكمية: {{ $reservation->quantity }} · المنفذ شراءً: {{ $reservation->consumed_quantity }} · المورد المعتمد: {{ $reservation->availability?->supplier?->name ?? '—' }} · حالة التوفر الحالية: {{ $reservation->availability?->effectiveStatus() ?? '—' }}</p>@else<p class="text-xs text-red-600">لا يوجد سجل حجز لهذا البند.</p>@endif
+                                        @forelse($item->supplierProcurements as $procurement)
+                                            <div class="rounded-lg border p-3"><p>شراء فعلي: {{ $procurement->quantity }} × {{ $procurement->original_unit_cost }} {{ $procurement->original_currency }} · {{ $procurement->purchased_at->format('Y-m-d H:i') }}</p><p class="text-xs text-[var(--kok-muted)]">المورد: {{ $procurement->supplier?->name ?? '—' }} · سجله: {{ $procurement->recorder?->name }}</p>@if($procurement->supplier_receipt_reference)<p class="text-xs">مرجع المستند: {{ $procurement->supplier_receipt_reference }}</p>@endif @if($procurement->private_receipt_path)<a class="kok-btn kok-btn-secondary mt-2" href="{{ route('admin.supplier-procurements.receipt', $procurement) }}">تنزيل مستند المورد الخاص</a>@endif</div>
+                                        @empty<p class="text-xs text-[var(--kok-muted)]">لم يسجل شراء فعلي بعد. التكلفة المقدرة لا تعد شراءً أو مصروفاً.</p>@endforelse
+                                        @if($reservation?->status === 'reserved')
+                                            @can('supplier_procurements.manage')
+                                                <div class="mt-3 grid gap-3 rounded-lg border p-3 sm:grid-cols-2 xl:grid-cols-4">
+                                                    <label class="kok-field"><span class="kok-label">الكمية المشتراة فعلياً *</span><input wire:model="procurementInputs.{{ $item->id }}.quantity" value="{{ $item->quantity }}" inputmode="decimal" class="kok-input"></label>
+                                                    <label class="kok-field"><span class="kok-label">تكلفة الوحدة الفعلية *</span><input wire:model="procurementInputs.{{ $item->id }}.unit_cost" inputmode="decimal" class="kok-input"></label>
+                                                    <label class="kok-field"><span class="kok-label">العملة الأصلية *</span><select wire:model="procurementInputs.{{ $item->id }}.currency" class="kok-input"><option value="">اختر</option>@foreach($currencies as $currency)<option value="{{ $currency->code }}">{{ $currency->code }}</option>@endforeach</select></label>
+                                                    <label class="kok-field"><span class="kok-label">فئة الليرة السورية</span><select wire:model="procurementInputs.{{ $item->id }}.denomination" class="kok-input"><option value="new">الليرة الجديدة</option><option value="old">الليرة القديمة</option></select></label>
+                                                    <label class="kok-field"><span class="kok-label">المورد الفعلي</span><select wire:model="procurementInputs.{{ $item->id }}.supplier_id" class="kok-input"><option value="">المورد المؤكد إن وجد</option>@foreach($suppliers as $supplier)<option value="{{ $supplier->id }}">{{ $supplier->name }}</option>@endforeach</select></label>
+                                                    <label class="kok-field"><span class="kok-label">وقت الشراء الفعلي *</span><input type="datetime-local" wire:model="procurementInputs.{{ $item->id }}.purchased_at" value="{{ now()->format('Y-m-d\\TH:i') }}" class="kok-input"></label>
+                                                    <label class="kok-field"><span class="kok-label">مرجع فاتورة/إيصال المورد</span><input wire:model="procurementInputs.{{ $item->id }}.reference" class="kok-input"></label>
+                                                    <label class="kok-field"><span class="kok-label">إرفاق مستند خاص (PDF/صورة)</span><input type="file" wire:model="procurementInputs.{{ $item->id }}.receipt" accept="application/pdf,image/jpeg,image/png,image/webp" class="kok-input"></label>
+                                                    <label class="kok-field sm:col-span-2 xl:col-span-4"><span class="kok-label">ملاحظات داخلية</span><textarea wire:model="procurementInputs.{{ $item->id }}.notes" rows="2" class="kok-input"></textarea></label>
+                                                    <button type="button" wire:click="recordSupplierProcurement({{ $item->id }})" wire:loading.attr="disabled" class="kok-btn kok-btn-primary sm:col-span-2 xl:col-span-4">تسجيل الشراء الفعلي</button>
+                                                </div>
+                                                @foreach(['quantity', 'unit_cost', 'currency', 'purchased_at', 'receipt'] as $field)@error('procurementInputs.'.$item->id.'.'.$field)<p class="text-xs text-red-600">{{ $message }}</p>@enderror @endforeach
+                                            @endcan
+                                        @endif
+                                    </div>
+                                </td></tr>
+                            @endif
                         @endforeach
                     </tbody>
                 </table>

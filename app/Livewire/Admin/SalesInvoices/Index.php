@@ -4,7 +4,6 @@ namespace App\Livewire\Admin\SalesInvoices;
 
 use App\Enums\DocumentStatus;
 use App\Models\SalesInvoice;
-use App\Services\SalesInvoiceService;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -16,13 +15,6 @@ class Index extends Component
     public string $search = '';
 
     public string $status = '';
-
-    public function post(int $invoiceId, SalesInvoiceService $service): void
-    {
-        abort_unless(auth()->user()->can('sales.create'), 403);
-        $service->post(SalesInvoice::query()->findOrFail($invoiceId), auth()->user());
-        session()->flash('success', 'تم اعتماد فاتورة البيع وتحديث المخزون.');
-    }
 
     public function render(): View
     {

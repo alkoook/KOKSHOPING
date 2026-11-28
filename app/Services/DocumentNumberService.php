@@ -3,11 +3,12 @@
 namespace App\Services;
 
 use App\Models\NumberSequence;
-use App\Models\Setting;
 use Illuminate\Support\Facades\DB;
 
 class DocumentNumberService
 {
+    public function __construct(private StorefrontSettings $settings) {}
+
     public function next(string $documentType, string $defaultPrefix): string
     {
         return DB::transaction(function () use ($documentType, $defaultPrefix): string {
@@ -28,9 +29,7 @@ class DocumentNumberService
                 ->firstOrFail();
 
             $sequence->increment('last_number');
-            $prefix = Setting::query()
-                ->where('key', "invoice.{$documentType}_prefix")
-                ->value('value') ?: $defaultPrefix;
+            $prefix = $this->settings->getManaged("invoice.{$documentType}_prefix") ?: $defaultPrefix;
 
             return sprintf('%s-%d-%06d', strtoupper($prefix), $year, $sequence->last_number);
         }, attempts: 3);

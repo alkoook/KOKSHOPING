@@ -59,9 +59,28 @@ class RolePermissionSeeder extends Seeder
             // Parties
             'customers.manage',
             'suppliers.manage',
+            'supplier_availability.manage',
+            'supplier_procurements.manage',
+
+            // External merchants and advertising subscriptions
+            'merchants.view',
+            'merchants.manage',
+            'merchant_plans.manage',
+            'merchant_subscriptions.manage',
 
             // Finance
             'expenses.manage',
+            'accounting.accounts.manage',
+            'accounting.periods.manage',
+            'accounting.periods.override',
+            'accounting.configuration.manage',
+            'accounting.exchange-rates.manage',
+            'accounting.exchange-rates.override',
+            'accounting.control-accounts.post',
+            'accounting.treasury.configure',
+            'accounting.treasury.manage',
+            'accounting.payments.manage',
+            'accounting.open-items.create',
 
             // Reports
             'reports.view',
@@ -175,6 +194,17 @@ class RolePermissionSeeder extends Seeder
                 'sales.view',
                 'purchases.view',
                 'expenses.manage',
+                'accounting.accounts.manage',
+                'accounting.periods.manage',
+                'accounting.periods.override',
+                'accounting.configuration.manage',
+                'accounting.exchange-rates.manage',
+                'accounting.exchange-rates.override',
+                'accounting.control-accounts.post',
+                'accounting.treasury.configure',
+                'accounting.treasury.manage',
+                'accounting.payments.manage',
+                'accounting.open-items.create',
                 'reports.view',
                 'customers.manage',
                 'suppliers.manage',

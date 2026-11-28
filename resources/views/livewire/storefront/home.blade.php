@@ -1,5 +1,8 @@
 @php
-    $heroProduct = $featuredProducts->first() ?? $offerProducts->first() ?? $newProducts->first();
+    $heroProduct = $featuredProducts->first(fn ($product) => $product->images->count() > 1)
+        ?? $featuredProducts->first()
+        ?? $offerProducts->first()
+        ?? $newProducts->first();
     $heroImage = $heroProduct?->images->first();
     $marketProducts = $featuredProducts->concat($newProducts)->concat($offerProducts)->unique('id')->values();
     $spotlightOffer = $offerProducts->first();
@@ -8,7 +11,7 @@
 <div class="store-home">
     <section class="store-home-hero">
         <div class="store-shell store-hero-grid">
-            <div class="store-hero-copy">
+            <div class="store-hero-copy" data-store-reveal>
                 <p class="store-kicker">سوق واحد لاختيارات كل يوم</p>
                 <h1>{{ $settings['storefront.hero_headline'] ?? 'كل ما تحتاجه، في تجربة أقرب إليك.' }}</h1>
                 @if(filled($settings['storefront.hero_subtitle'] ?? null))
@@ -25,7 +28,10 @@
                 <div class="store-hero-trust"><span><x-storefront.icon name="truck" /> توصيل منظم</span><span><x-storefront.icon name="shield" /> شراء موثوق</span></div>
             </div>
 
-            <a href="{{ $heroProduct ? route('storefront.products.show', $heroProduct) : route('storefront.offers') }}" wire:navigate class="store-hero-product">
+            <a href="{{ $heroProduct ? route('storefront.products.show', $heroProduct) : route('storefront.offers') }}" wire:navigate class="store-hero-product" data-store-hero-card data-store-reveal>
+                @if($heroProduct)
+                    <span class="store-hero-product-label">اختيار مميز</span>
+                @endif
                 <div class="store-hero-media">
                     @if($heroImage)
                         <img src="{{ \Illuminate\Support\Facades\Storage::disk($heroImage->disk)->url($heroImage->path) }}" alt="{{ $heroImage->alt_text ?: $heroProduct->name }}" loading="eager" decoding="async" fetchpriority="high">
@@ -35,7 +41,7 @@
                 </div>
                 @if($heroProduct)
                     <div class="store-hero-product-meta">
-                        <div><span>{{ $heroProduct->category->name }}</span><strong>{{ $heroProduct->name }}</strong></div>
+                        <div><span>{{ $heroProduct->category->name }}</span><strong>{{ $heroProduct->name }}</strong><small>{{ $heroProduct->hasAvailableStock() ? 'متوفر الآن' : 'تحقق من التوفر' }}</small></div>
                         <x-storefront.price :amount="$heroProduct->storefrontPrice()" :currency="$currency" :compare-at="$heroProduct->compare_at_price" />
                     </div>
                 @endif
@@ -44,7 +50,7 @@
     </section>
 
     @if($categories->isNotEmpty())
-        <section class="store-shell store-category-discovery" aria-labelledby="store-categories-title">
+        <section class="store-shell store-category-discovery" aria-labelledby="store-categories-title" data-store-reveal>
             <div class="store-compact-heading"><div><p class="store-kicker">اكتشف السوق</p><h2 id="store-categories-title">تسوق حسب القسم</h2></div><span>اختر المساحة الأقرب إلى يومك</span></div>
             <div class="store-category-rail">
                 @foreach($categories as $category)
@@ -60,7 +66,7 @@
     @endif
 
     @if($marketProducts->isNotEmpty())
-        <section class="store-shell store-home-section">
+        <section class="store-shell store-home-section" data-store-reveal>
             <div class="store-section-heading">
                 <div><p class="store-kicker">مختارة لك</p><h2>اختيارات تستحق مكانًا في يومك</h2></div>
                 <p class="store-section-intro">منتجات من أقسام مختلفة، مع السعر والتوفر بوضوح من أول نظرة.</p>
@@ -71,7 +77,7 @@
 
     @if($spotlightOffer)
         @php $spotlightImage = $spotlightOffer->images->first(); @endphp
-        <section class="store-shell store-editorial-offer">
+        <section class="store-shell store-editorial-offer" data-store-reveal>
             <div class="store-editorial-offer-copy">
                 <p class="store-kicker">سعر مميز لفترة محدودة</p>
                 <h2>{{ $spotlightOffer->name }}</h2>
@@ -90,7 +96,7 @@
     @endif
 
     @if(filled($settings['storefront.delivery_summary'] ?? null) || filled($settings['storefront.trust_summary'] ?? null))
-        <section class="store-shell store-service-strip">
+        <section class="store-shell store-service-strip" data-store-reveal>
             @if(filled($settings['storefront.delivery_summary'] ?? null))
                 <article><x-storefront.icon name="truck" /><div><h2>توصيل واضح</h2><p>{{ $settings['storefront.delivery_summary'] }}</p></div></article>
             @endif

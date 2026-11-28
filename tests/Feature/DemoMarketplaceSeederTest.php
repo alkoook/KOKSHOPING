@@ -39,14 +39,14 @@ test('the development marketplace seeder is deterministic and idempotent', funct
     $secondRun = $snapshot();
 
     expect($firstRun)->toBe([
-        'products' => 48,
-        'variants' => 60,
-        'images' => 49,
-        'inventory' => 60,
-        'tag_links' => 119,
+        'products' => 10,
+        'variants' => 17,
+        'images' => 12,
+        'inventory' => 17,
+        'tag_links' => 35,
         'stored_media' => 13,
     ])->and($secondRun)->toBe($firstRun)
-        ->and(Product::query()->whereHas('tags', fn ($query) => $query->where('tags.slug', 'demo-marketplace'))->doesntHave('images')->count())->toBe(1)
+        ->and(Product::query()->whereHas('tags', fn ($query) => $query->where('tags.slug', 'demo-marketplace'))->doesntHave('images')->count())->toBe(0)
         ->and(Product::query()->whereHas('tags', fn ($query) => $query->where('tags.slug', 'demo-marketplace'))->has('images', '>=', 2)->count())->toBe(2);
 
     $phone = Product::query()->where('slug', 'samsung-galaxy-s24-256')->firstOrFail();

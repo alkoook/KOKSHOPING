@@ -12,6 +12,7 @@ enum PaymentStatus: string
     case Refunded = 'refunded';
     case Failed = 'failed';
     case Completed = 'completed';
+    case Reversed = 'reversed';
 
     public function label(): string
     {
@@ -20,6 +21,7 @@ enum PaymentStatus: string
             self::PendingVerification => 'بانتظار التحقق',
             self::PartiallyPaid => 'مدفوع جزئيًا',
             self::Paid, self::Completed => 'مدفوع',
+            self::Reversed => 'معكوس',
             self::PartiallyRefunded => 'مسترد جزئيًا',
             self::Refunded => 'مسترد',
             self::Failed => 'فشل الدفع',

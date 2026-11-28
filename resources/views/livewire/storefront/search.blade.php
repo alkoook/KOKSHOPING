@@ -1,5 +1,5 @@
 <div class="store-shell store-search-page">
-    <header class="store-page-heading">
+    <header class="store-page-heading" data-store-reveal>
         <p class="store-kicker">بحث دقيق وسريع</p>
         <h1>ماذا تبحث عنه؟</h1>
         <p>ابحث باسم المنتج أو التصنيف أو العلامة أو رمز الصنف.</p>

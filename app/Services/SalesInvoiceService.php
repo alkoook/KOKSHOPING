@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\DocumentStatus;
 use App\Enums\InventoryMovementType;
+use App\Models\OpenItem;
 use App\Models\ProductVariant;
 use App\Models\SalesInvoice;
 use App\Models\User;
@@ -13,16 +14,34 @@ use Ramsey\Uuid\Uuid;
 
 class SalesInvoiceService
 {
-    public function __construct(private InventoryService $inventory, private AuditService $audit) {}
+    public function __construct(
+        private InventoryService $inventory,
+        private AuditService $audit,
+        private InvoicePresentationService $presentation,
+        private SalesInvoiceAccountingService $accounting,
+    ) {}
 
-    public function post(SalesInvoice $invoice, User $actor): SalesInvoice
+    public function post(SalesInvoice $invoice, User $actor, bool $controlTransferredConfirmed = false): SalesInvoice
     {
-        return DB::transaction(function () use ($invoice, $actor): SalesInvoice {
+        if (! $actor->can('sales.create')) {
+            throw new DomainException('The user is not authorized to post administrative sales invoices.');
+        }
+
+        return DB::transaction(function () use ($invoice, $actor, $controlTransferredConfirmed): SalesInvoice {
             $lockedInvoice = SalesInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
+
+            if ($lockedInvoice->status === DocumentStatus::Posted) {
+                $this->accounting->assertAlreadyRecognized($lockedInvoice);
+
+                return $lockedInvoice->refresh()->load(['items', 'customer', 'warehouse']);
+            }
 
             if ($lockedInvoice->status !== DocumentStatus::Draft) {
                 throw new DomainException('Only draft sales invoices can be posted.');
             }
+
+            $recognitionDate = now()->toDateString();
+            $this->accounting->assertReadyForPosting($lockedInvoice, $actor, $controlTransferredConfirmed, $recognitionDate);
 
             $items = $lockedInvoice->items()->lockForUpdate()->get();
 
@@ -72,14 +91,23 @@ class SalesInvoiceService
                 $profitTotal = bcadd($profitTotal, $lineProfit, 4);
             }
 
+            $journalEntry = $this->accounting->recognize($lockedInvoice, $actor, $recognitionDate);
             $lockedInvoice->update([
                 'status' => DocumentStatus::Posted,
+                'presentation_snapshot' => $this->presentation->captureSales($lockedInvoice),
                 'cost_total' => $costTotal,
                 'profit_total' => $profitTotal,
                 'posted_by' => $actor->id,
                 'posted_at' => now(),
             ]);
-            $this->audit->record('sales_invoice.posted', $lockedInvoice, $actor, newValues: ['cost_total' => $costTotal, 'profit_total' => $profitTotal, 'grand_total' => $lockedInvoice->grand_total], request: request());
+            $this->audit->record('sales_invoice.posted', $lockedInvoice, $actor, newValues: [
+                'cost_total' => $costTotal,
+                'profit_total' => $profitTotal,
+                'grand_total' => $lockedInvoice->grand_total,
+                'control_transferred_confirmed' => true,
+                'revenue_recognition_date' => $recognitionDate,
+                'recognition_journal_entry_id' => $journalEntry->id,
+            ], request: request());
 
             return $lockedInvoice->refresh()->load(['items', 'customer', 'warehouse']);
         }, attempts: 3);
@@ -87,6 +115,16 @@ class SalesInvoiceService
 
     public function cancel(SalesInvoice $invoice, User $actor, string $reason): SalesInvoice
     {
+        if (! $actor->can('sales.create')) {
+            throw new DomainException('The user is not authorized to cancel administrative sales invoices.');
+        }
+
+        $reason = trim($reason);
+
+        if (mb_strlen($reason) < 5 || mb_strlen($reason) > 1000) {
+            throw new DomainException('A cancellation reason between 5 and 1000 characters is required.');
+        }
+
         return DB::transaction(function () use ($invoice, $actor, $reason): SalesInvoice {
             $lockedInvoice = SalesInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
 
@@ -94,11 +132,20 @@ class SalesInvoiceService
                 throw new DomainException('The sales invoice is already cancelled.');
             }
 
-            if ($lockedInvoice->payments()->where('status', 'completed')->exists() || $lockedInvoice->returns()->where('status', DocumentStatus::Posted->value)->exists()) {
-                throw new DomainException('An invoice with payments or posted returns cannot be cancelled. Reverse those records first.');
+            if ($lockedInvoice->payments()->exists()
+                || $lockedInvoice->returns()->exists()
+                || bccomp((string) $lockedInvoice->paid_total, '0', 4) > 0
+                || bccomp((string) $lockedInvoice->refunded_total, '0', 4) > 0
+                || OpenItem::query()
+                    ->where('source_type', $lockedInvoice->getMorphClass())
+                    ->where('source_id', $lockedInvoice->id)
+                    ->whereHas('allocations')
+                    ->exists()) {
+                throw new DomainException('An invoice with any payment, refund, return, or settlement allocation cannot be cancelled.');
             }
 
             if ($lockedInvoice->status === DocumentStatus::Posted) {
+                $this->accounting->reverseRecognitionIfPresent($lockedInvoice, $actor, $reason);
                 $items = $lockedInvoice->items()->with('variant.product')->lockForUpdate()->get();
 
                 foreach ($items as $item) {

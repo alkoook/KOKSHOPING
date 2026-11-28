@@ -14,6 +14,9 @@ class Home extends Component
 {
     public function render(StorefrontSettings $settings): View
     {
+        $brandNameKey = app()->isLocale('ar') ? 'brand.name.ar' : 'brand.name.en';
+        $brandName = $settings->get($brandNameKey, $settings->get('store.name', 'KOKSHOPING'));
+
         $categories = Category::query()
             ->publiclyVisible()
             ->whereNull('parent_id')
@@ -42,8 +45,8 @@ class Home extends Component
             'settings' => $settings->all(),
         ])
             ->layout('layouts.store', [
-                'title' => $settings->get('storefront.seo_title', $settings->get('store.name', 'KOKSHOPING')),
-                'metaDescription' => $settings->get('storefront.seo_description', ''),
+                'title' => $settings->get('storefront.seo_title') ?: $brandName,
+                'metaDescription' => $settings->get('storefront.seo_description') ?: $settings->get('brand.description', ''),
             ]);
     }
 }
