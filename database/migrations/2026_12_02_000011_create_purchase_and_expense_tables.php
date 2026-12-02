@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Create purchase, return, and expense tables.
      */
     public function up(): void
     {
@@ -22,6 +22,9 @@ return new class extends Migration
             $table->string('status', 30)->default('draft');
             $table->string('payment_status', 30)->default('unpaid');
             $table->string('currency', 3)->default('USD');
+            $table->string('syp_denomination', 10)->nullable();
+            $table->json('presentation_snapshot')->nullable();
+            $table->json('posting_cost_snapshot')->nullable();
             $table->decimal('subtotal', 20, 4)->default(0);
             $table->decimal('discount_total', 20, 4)->default(0);
             $table->decimal('tax_total', 20, 4)->default(0);

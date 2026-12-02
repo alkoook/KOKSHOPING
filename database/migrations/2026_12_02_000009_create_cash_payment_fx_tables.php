@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Create treasury, settlement, open-item, and allocation tables.
      */
     public function up(): void
     {
@@ -58,6 +58,7 @@ return new class extends Migration
             $table->string('status', 20)->default('draft');
             $table->foreignId('created_by')->constrained('users')->restrictOnDelete();
             $table->timestamps();
+            $table->date('due_date')->nullable();
 
             $table->foreign('currency_code')->references('code')->on('currencies')->restrictOnDelete();
             $table->index(['type', 'status', 'recognized_on']);

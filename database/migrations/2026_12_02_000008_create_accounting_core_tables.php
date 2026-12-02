@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Create accounts, periods, and journal tables.
      */
     public function up(): void
     {
@@ -60,6 +60,9 @@ return new class extends Migration
             $table->unique(['source_type', 'source_id', 'posting_type'], 'journal_source_posting_unique');
             $table->index(['entry_date', 'status']);
             $table->index(['financial_period_id', 'entry_date']);
+            $table->unique('reversal_of_id', 'journal_entries_single_reversal_unique');
+            $table->string('functional_currency_code', 3)->nullable();
+            $table->foreign('functional_currency_code')->references('code')->on('currencies')->restrictOnDelete();
         });
 
         Schema::create('journal_entry_lines', function (Blueprint $table) {
@@ -72,6 +75,32 @@ return new class extends Migration
             $table->timestamps();
 
             $table->index(['account_id', 'journal_entry_id']);
+            $table->string('transaction_currency_code', 3)->nullable();
+            $table->decimal('transaction_debit', 20, 4)->nullable();
+            $table->decimal('transaction_credit', 20, 4)->nullable();
+            $table->decimal('normalized_transaction_debit', 20, 4)->nullable();
+            $table->decimal('normalized_transaction_credit', 20, 4)->nullable();
+            $table->string('syp_denomination', 10)->nullable();
+            $table->decimal('denomination_ratio', 20, 8)->nullable();
+            $table->foreignId('exchange_rate_id')->nullable()->constrained('exchange_rates')->restrictOnDelete();
+            $table->decimal('exchange_rate_snapshot', 28, 12)->nullable();
+            $table->string('exchange_rate_base_currency_code', 3)->nullable();
+            $table->string('exchange_rate_quote_currency_code', 3)->nullable();
+            $table->string('exchange_rate_type', 20)->nullable();
+            $table->date('exchange_rate_effective_on')->nullable();
+            $table->string('exchange_rate_source')->nullable();
+
+            $table->foreign('transaction_currency_code')->references('code')->on('currencies')->restrictOnDelete();
+            $table->foreign('exchange_rate_base_currency_code')->references('code')->on('currencies')->restrictOnDelete();
+            $table->foreign('exchange_rate_quote_currency_code')->references('code')->on('currencies')->restrictOnDelete();
+        });
+
+        Schema::create('accounting_account_mappings', function (Blueprint $table): void {
+            $table->id();
+            $table->string('purpose', 60)->unique();
+            $table->foreignId('account_id')->unique()->constrained('accounts')->restrictOnDelete();
+            $table->foreignId('configured_by')->constrained('users')->restrictOnDelete();
+            $table->timestamps();
         });
     }
 
@@ -80,6 +109,7 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::dropIfExists('accounting_account_mappings');
         Schema::dropIfExists('journal_entry_lines');
         Schema::dropIfExists('journal_entries');
         Schema::dropIfExists('financial_periods');

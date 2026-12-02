@@ -148,3 +148,81 @@ function enhanceStorefront() {
 document.addEventListener('DOMContentLoaded', enhanceStorefront);
 document.addEventListener('livewire:navigated', enhanceStorefront);
 reducedMotion.addEventListener('change', enhanceStorefront);
+
+function trackMetaPixelPage() {
+    if (typeof window.fbq !== 'function' || ! document.body?.hasAttribute('data-meta-pixel-enabled')) {
+        return;
+    }
+
+    const currentUrl = window.location.href;
+
+    if (window.__kokMetaPixelLastPageView !== currentUrl) {
+        window.fbq('track', 'PageView');
+    }
+
+    window.__kokMetaPixelLastPageView = currentUrl;
+
+    const product = document.querySelector('[data-meta-pixel-view-content]');
+
+    if (product && product.dataset.metaPixelTracked !== 'true') {
+        window.fbq('track', 'ViewContent', {
+            content_ids: [product.dataset.metaContentId],
+            content_name: product.dataset.metaContentName,
+            content_type: 'product',
+            value: Number(product.dataset.metaContentValue),
+            currency: product.dataset.metaContentCurrency,
+        });
+        product.dataset.metaPixelTracked = 'true';
+    }
+
+    const checkout = document.querySelector('[data-meta-pixel-initiate-checkout]');
+
+    if (checkout && checkout.dataset.metaPixelTracked !== 'true') {
+        window.fbq('track', 'InitiateCheckout');
+        checkout.dataset.metaPixelTracked = 'true';
+    }
+
+    const purchase = document.querySelector('[data-meta-pixel-purchase]');
+
+    if (purchase && purchase.dataset.metaPixelTracked !== 'true') {
+        const orderNumber = purchase.dataset.metaOrderNumber;
+        const storageKey = `kok-meta-purchase:${orderNumber}`;
+
+        try {
+            if (window.localStorage.getItem(storageKey) !== '1') {
+                window.localStorage.setItem(storageKey, '1');
+                window.fbq('track', 'Purchase', {
+                    content_ids: JSON.parse(purchase.dataset.metaOrderContentIds || '[]'),
+                    content_type: 'product',
+                    value: Number(purchase.dataset.metaOrderValue),
+                    currency: purchase.dataset.metaOrderCurrency,
+                }, { eventID: orderNumber });
+            }
+        } catch {
+            window.fbq('track', 'Purchase', {
+                content_ids: JSON.parse(purchase.dataset.metaOrderContentIds || '[]'),
+                content_type: 'product',
+                value: Number(purchase.dataset.metaOrderValue),
+                currency: purchase.dataset.metaOrderCurrency,
+            }, { eventID: orderNumber });
+        }
+
+        purchase.dataset.metaPixelTracked = 'true';
+    }
+}
+
+document.addEventListener('DOMContentLoaded', trackMetaPixelPage);
+document.addEventListener('livewire:navigated', trackMetaPixelPage);
+window.addEventListener('meta-pixel-add-to-cart', (event) => {
+    if (typeof window.fbq !== 'function' || ! document.body?.hasAttribute('data-meta-pixel-enabled')) {
+        return;
+    }
+
+    window.fbq('track', 'AddToCart', {
+        content_ids: event.detail.contentIds,
+        content_type: 'product',
+        value: Number(event.detail.value),
+        currency: event.detail.currency,
+        num_items: event.detail.quantity,
+    });
+});

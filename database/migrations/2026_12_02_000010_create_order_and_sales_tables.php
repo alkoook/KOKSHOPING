@@ -7,20 +7,28 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Create storefront orders, invoices, and payment tables.
      */
     public function up(): void
     {
         Schema::create('orders', function (Blueprint $table) {
             $table->id();
             $table->string('order_number')->unique();
+            $table->uuid('tracking_token')->nullable()->unique();
             $table->foreignId('customer_id')->nullable()->constrained()->nullOnDelete();
+            $table->foreignId('source_warehouse_id')->nullable()->constrained('warehouses')->restrictOnDelete();
             $table->string('customer_name');
             $table->string('customer_phone', 40)->nullable();
+            $table->string('customer_alternative_phone', 40)->nullable();
             $table->string('customer_email')->nullable();
             $table->text('shipping_address')->nullable();
+            $table->string('shipping_region')->nullable();
+            $table->string('shipping_city')->nullable();
+            $table->string('shipping_area')->nullable();
+            $table->string('shipping_landmark')->nullable();
             $table->string('status', 30)->default('pending');
             $table->string('payment_status', 30)->default('unpaid');
+            $table->string('payment_method', 30)->nullable();
             $table->string('channel', 30)->default('admin');
             $table->string('currency', 3)->default('USD');
             $table->decimal('subtotal', 20, 4)->default(0);
@@ -39,6 +47,25 @@ return new class extends Migration
             $table->index(['status', 'created_at']);
             $table->index(['payment_status', 'created_at']);
             $table->index(['customer_id', 'created_at']);
+            $table->index(['customer_phone', 'created_at']);
+        });
+
+        Schema::create('payment_attempts', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('order_id')->constrained()->cascadeOnDelete();
+            $table->string('method', 30);
+            $table->string('status', 30)->default('pending_verification');
+            $table->string('currency', 3);
+            $table->decimal('amount', 20, 4);
+            $table->string('reference', 120)->nullable();
+            $table->uuid('idempotency_key')->unique();
+            $table->foreignId('verified_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamp('verified_at')->nullable();
+            $table->text('rejection_reason')->nullable();
+            $table->timestamps();
+
+            $table->index(['status', 'created_at']);
+            $table->index(['order_id', 'status']);
         });
 
         Schema::create('order_items', function (Blueprint $table) {
@@ -81,6 +108,8 @@ return new class extends Migration
             $table->string('status', 30)->default('draft');
             $table->string('payment_status', 30)->default('unpaid');
             $table->string('currency', 3)->default('USD');
+            $table->string('syp_denomination', 10)->nullable();
+            $table->json('presentation_snapshot')->nullable();
             $table->decimal('subtotal', 20, 4)->default(0);
             $table->decimal('discount_total', 20, 4)->default(0);
             $table->decimal('tax_total', 20, 4)->default(0);
@@ -135,6 +164,7 @@ return new class extends Migration
             $table->decimal('amount', 20, 4);
             $table->string('reference')->nullable();
             $table->uuid('idempotency_key')->nullable()->unique();
+            $table->foreignId('settlement_payment_id')->nullable()->unique()->constrained('settlement_payments')->restrictOnDelete();
             $table->timestamp('paid_at');
             $table->foreignId('created_by')->constrained('users')->restrictOnDelete();
             $table->text('notes')->nullable();

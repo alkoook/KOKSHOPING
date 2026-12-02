@@ -1,4 +1,4 @@
-<div class="store-shell store-product-page">
+<div class="store-shell store-product-page" data-meta-pixel-view-content data-meta-content-id="{{ $product->id }}" data-meta-content-name="{{ $product->name }}" data-meta-content-value="{{ $this->currentVariant?->effectivePrice() ?? $product->price }}" data-meta-content-currency="{{ $currency }}">
     <nav class="store-breadcrumbs" aria-label="مسار الصفحة"><a href="{{ route('storefront.home') }}" wire:navigate>الرئيسية</a><x-storefront.icon name="chevron" /><a href="{{ route('storefront.categories.show', $product->category) }}" wire:navigate>{{ $product->category->name }}</a><x-storefront.icon name="chevron" /><strong>{{ $product->name }}</strong></nav>
 
     <header class="store-product-identity-mobile" data-store-reveal>

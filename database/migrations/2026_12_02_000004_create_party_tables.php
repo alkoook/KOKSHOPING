@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Create the customer and supplier tables.
      */
     public function up(): void
     {
@@ -16,6 +16,7 @@ return new class extends Migration
             $table->string('code', 40)->nullable()->unique();
             $table->string('name');
             $table->string('phone', 40)->nullable();
+            $table->string('phone_normalized', 24)->nullable()->unique();
             $table->string('alternative_phone', 40)->nullable();
             $table->string('email')->nullable();
             $table->string('tax_number', 80)->nullable();

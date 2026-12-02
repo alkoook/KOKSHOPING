@@ -79,6 +79,13 @@ class ProductShow extends Component
         }
 
         $this->dispatch('cart-updated');
+        $this->dispatch(
+            'meta-pixel-add-to-cart',
+            contentIds: [(string) $variant->id],
+            value: bcmul((string) $variant->effectivePrice(), (string) $validated['quantity'], 2),
+            currency: app(StorefrontSettings::class)->get('currency.default', 'USD'),
+            quantity: $validated['quantity'],
+        );
         session()->flash('storefront_success', 'تمت إضافة المنتج إلى السلة.');
     }
 

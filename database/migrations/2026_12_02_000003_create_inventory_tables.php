@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Create the inventory tables.
      */
     public function up(): void
     {
@@ -45,7 +45,7 @@ return new class extends Migration
             $table->decimal('quantity_before', 20, 4);
             $table->decimal('quantity_after', 20, 4);
             $table->nullableMorphs('reference');
-            $table->uuid('idempotency_key')->nullable()->unique();
+            $table->string('idempotency_key', 191)->nullable()->unique();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->text('notes')->nullable();
             $table->timestamp('occurred_at')->useCurrent();

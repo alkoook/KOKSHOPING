@@ -9,6 +9,7 @@
         ? $metaDescription
         : ($storefrontSettings['storefront.seo_description'] ?? $storefrontSettings['brand.description'] ?? '');
     $brandLogoMarkup = $brandLogoUrl ?: ($brandIconUrl ?: $brandDarkLogoUrl);
+    $metaPixelId = $storefrontSettings['storefront.meta_pixel_id'] ?? null;
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ app()->isLocale('ar') ? 'rtl' : 'ltr' }}">
@@ -42,9 +43,22 @@
         }
         .dark .storefront-body { --kok-accent: var(--kok-brand-primary); --kok-accent-strong: var(--kok-brand-blue); --kok-info: var(--kok-brand-blue); --kok-cyan: var(--kok-brand-blue); }
     </style>
-    <x-theme-initializer :light-color="$brandColors['light_indigo']" :dark-color="$brandColors['navy']" />
+    <x-theme-initializer :default-mode="auth()->user()?->theme ?? session('theme_mode', 'system')" :server-mode="auth()->check()" :light-color="$brandColors['light_indigo']" :dark-color="$brandColors['navy']" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
+    @if(is_string($metaPixelId) && preg_match('/^\d{10,20}$/D', $metaPixelId) === 1)
+        <script>
+            !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+            n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+            n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+            t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script',
+            'https://connect.facebook.net/en_US/fbevents.js');
+            fbq('init', @js($metaPixelId));
+            fbq('track', 'PageView');
+            window.__kokMetaPixelLastPageView = window.location.href;
+        </script>
+        <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id={{ $metaPixelId }}&ev=PageView&noscript=1" alt=""></noscript>
+    @endif
 </head>
 <body class="storefront-body" x-data="{ menuOpen: false, searchFocused: false, categoriesOpen: false, toastVisible: false, toastTimer: null }" x-on:cart-updated.window="toastVisible = false; clearTimeout(toastTimer); $nextTick(() => { toastVisible = true; toastTimer = setTimeout(() => toastVisible = false, 2800) })" x-on:keydown.escape.window="menuOpen = false; searchFocused = false; categoriesOpen = false">
     <div class="store-ambient" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -92,6 +106,7 @@
             </nav>
 
             <div class="store-header-actions">
+                <livewire:storefront.theme-toggle />
                 <button type="button" class="store-icon-btn" x-data="{ theme: window.KokTheme.getTheme() }" x-on:kokshopping:theme-changed.window="theme = $event.detail.theme" x-on:click="window.KokTheme.setMode(theme === 'dark' ? 'light' : 'dark')" x-bind:aria-label="theme === 'dark' ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'">
                     <span x-show="theme !== 'dark'"><x-storefront.icon name="moon" /></span>
                     <span x-cloak x-show="theme === 'dark'"><x-storefront.icon name="sun" /></span>

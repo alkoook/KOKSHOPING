@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Create the catalog tables.
      */
     public function up(): void
     {
@@ -101,6 +101,7 @@ return new class extends Migration
             $table->decimal('price', 20, 4)->default(0);
             $table->decimal('compare_at_price', 20, 4)->nullable();
             $table->boolean('track_inventory')->default(true);
+            $table->string('fulfillment_mode', 32)->nullable();
             $table->boolean('is_featured')->default(false);
             $table->timestamp('published_at')->nullable();
             $table->string('seo_title')->nullable();

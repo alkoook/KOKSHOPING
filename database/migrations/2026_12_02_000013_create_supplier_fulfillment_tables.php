@@ -8,11 +8,6 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('products', function (Blueprint $table): void {
-            // Null preserves the legacy fulfillment behavior for historical products.
-            $table->string('fulfillment_mode', 32)->nullable()->after('track_inventory');
-        });
-
         Schema::create('supplier_availabilities', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('product_variant_id')->unique()->constrained()->cascadeOnDelete();
@@ -77,8 +72,5 @@ return new class extends Migration
         Schema::dropIfExists('supplier_procurements');
         Schema::dropIfExists('supplier_quantity_reservations');
         Schema::dropIfExists('supplier_availabilities');
-        Schema::table('products', function (Blueprint $table): void {
-            $table->dropColumn('fulfillment_mode');
-        });
     }
 };

@@ -12,7 +12,7 @@
             </form>
         </div>
     @else
-        <div class="store-order-page">
+        <div class="store-order-page" @if($success) data-meta-pixel-purchase data-meta-order-number="{{ $order->order_number }}" data-meta-order-value="{{ $order->grand_total }}" data-meta-order-currency="{{ $order->currency }}" data-meta-order-content-ids="{{ $order->items->map(fn ($item) => $item->product_variant_id ?: $item->sku)->values()->toJson() }}" @endif>
             @if($success)
                 <section class="store-success-hero" data-store-reveal>
                     <span class="store-success-mark"><x-storefront.icon name="check" /></span>

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f3f2ef">
     <title>{{ $title ?? 'لوحة الإدارة' }} · KOKSHOPING</title>
-    <x-theme-initializer :default-mode="auth()->user()->theme ?? 'system'" />
+    <x-theme-initializer :default-mode="auth()->user()->theme ?? 'system'" :server-mode="auth()->check()" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>

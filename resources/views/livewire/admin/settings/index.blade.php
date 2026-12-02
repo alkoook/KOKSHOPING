@@ -89,6 +89,7 @@
             <div class="md:col-span-2"><h2 class="font-black">الظهور في محركات البحث</h2></div>
             <label class="kok-field"><span class="kok-label">عنوان SEO</span><input wire:model="storefront.seo_title" class="kok-input"></label>
             <label class="kok-field"><span class="kok-label">وصف SEO</span><textarea wire:model="storefront.seo_description" rows="2" class="kok-input"></textarea></label>
+            <label class="kok-field md:col-span-2"><span class="kok-label">معرّف Meta Pixel</span><input wire:model="storefront.meta_pixel_id" type="text" inputmode="numeric" pattern="[0-9]{10,20}" maxlength="20" dir="ltr" class="kok-input"><small>اختياري: من 10 إلى 20 رقماً. اتركه فارغاً لإيقاف التتبع. لا تضع Access Token أو أي سر هنا.</small>@error('storefront.meta_pixel_id')<small class="text-red-600">{{ $message }}</small>@enderror</label>
         </section>
 
         <section class="kok-card grid gap-4 p-5 md:grid-cols-2">

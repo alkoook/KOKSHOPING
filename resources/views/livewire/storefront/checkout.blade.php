@@ -1,4 +1,4 @@
-<div class="store-shell store-checkout-page">
+<div class="store-shell store-checkout-page" data-meta-pixel-initiate-checkout>
     <header class="store-checkout-header" data-store-reveal><div><p class="store-kicker">إتمام الطلب</p><h1>خطوات قليلة، ووصول أوضح.</h1><p>لا تحتاج إلى حساب. أدخل معلومات التوصيل ومرجع دفعة Sham Cash، وسنرسل الطلب مباشرة إلى فريق المتجر.</p></div><ol aria-label="مراحل إتمام الطلب"><li class="is-active">المعلومات</li><li>التوصيل</li><li>الدفع</li></ol></header>
     @error('checkout')<div class="store-alert store-alert-danger" role="alert">{{ $message }}</div>@enderror
     <form wire:submit="submit" class="store-checkout-layout">
