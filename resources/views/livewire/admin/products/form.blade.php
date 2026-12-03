@@ -83,11 +83,92 @@
                     @endforeach
                 </section>
             @endif
-        <section class="kok-card p-5">
+        <section class="kok-card p-5" x-data="{
+            remainingImages: {{ max(0, 11 - $product->images->count()) }}, hasPrimaryImage: @js($product->images->contains('is_primary')),
+            uploading: false, uploadTarget: '', progress: 0, completed: 0, queueLength: 0, uploadError: '',
+            async uploadImages(event, property, action) {
+                const files = Array.from(event.target.files || []);
+                event.target.value = '';
+                this.uploadError = '';
+                this.completed = 0;
+                this.queueLength = files.length;
+                this.uploadTarget = action;
+                if (action === 'uploadGalleryImage' && files.length > this.remainingImages) {
+                    this.uploadError = 'الحد الأقصى هو 11 صورة للمنتج: صورة رئيسية و10 صور للمعرض.';
+                    return;
+                }
+                const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+                const allowedName = /\.(jpe?g|png|webp)$/i;
+                this.uploading = true;
+                for (const file of files) {
+                    if (!allowedName.test(file.name) || (file.type && !allowedTypes.includes(file.type))) {
+                        this.uploadError = 'صيغة الصورة يجب أن تكون JPG أو JPEG أو PNG أو WebP.';
+                        break;
+                    }
+                    if (file.size > 10 * 1024 * 1024) {
+                        this.uploadError = 'يجب ألا يتجاوز حجم الصورة 10 ميغابايت.';
+                        break;
+                    }
+                    if (action === 'uploadPrimaryImage' && !this.hasPrimaryImage && this.remainingImages === 0) {
+                        this.uploadError = 'الحد الأقصى هو 11 صورة للمنتج. احذف صورة قبل تعيين صورة رئيسية جديدة.';
+                        break;
+                    }
+                    const wasPrimaryImage = this.hasPrimaryImage;
+                    const uploaded = await new Promise(resolve => {
+                        this.$wire.upload(property, file, () => {
+                            this.$wire.call(action).then(() => {
+                                if (action === 'uploadGalleryImage') {
+                                    this.remainingImages -= 1;
+                                    this.hasPrimaryImage = true;
+                                }
+                                if (action === 'uploadPrimaryImage') {
+                                    this.hasPrimaryImage = true;
+                                    if (!wasPrimaryImage) {
+                                        this.remainingImages -= 1;
+                                    }
+                                }
+                                this.completed += 1;
+                                this.progress = 0;
+                                resolve(true);
+                            }).catch(() => {
+                                this.uploadError = 'تعذر حفظ الصورة. تحقق من صحة الملف ومساحة التخزين ثم أعد المحاولة.';
+                                resolve(false);
+                            });
+                        }, () => {
+                            this.uploadError = 'تعذر رفع الصورة. قد يكون الخادم رفضها بسبب حدود PHP (upload_max_filesize أو post_max_size). تحقق من إعدادات الخادم ثم أعد المحاولة.';
+                            resolve(false);
+                        }, uploadEvent => {
+                            this.progress = Math.round(uploadEvent.detail.progress);
+                        });
+                    });
+                    if (!uploaded) {
+                        break;
+                    }
+                }
+                this.uploading = false;
+            },
+            handleImageDeleted(event) {
+                this.remainingImages = Math.min(11, this.remainingImages + 1);
+                this.hasPrimaryImage = event.detail.remaining > 1;
+            }
+        }" x-on:product-image-deleted="handleImageDeleted($event)">
             <div class="mb-4"><h2 class="font-black">صور المنتج</h2><p class="text-xs text-[var(--kok-muted)]">JPG أو PNG أو WebP، بحد 10MB للصورة. التخزين قابل للنقل إلى S3/CDN.</p></div>
-            <form wire:submit="uploadImages" class="grid gap-4 md:grid-cols-[1fr_auto]"><label class="kok-field"><span class="kok-label">صور جديدة (حتى 10)</span><input type="file" wire:model="newImages" multiple accept="image/jpeg,image/png,image/webp" class="kok-input">@error('newImages.*')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label><button class="kok-btn kok-btn-primary self-end" wire:loading.attr="disabled" wire:target="newImages,uploadImages">رفع الصور</button></form>
-            @if($newImages)<div class="mt-4 flex flex-wrap gap-3">@foreach($newImages as $preview)<img src="{{ $preview->temporaryUrl() }}" alt="معاينة" class="size-24 rounded-xl object-cover">@endforeach</div>@endif
-            <div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">@foreach($product->images as $image)<article class="overflow-hidden rounded-xl border"><img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text }}" class="aspect-square w-full object-cover"><div class="flex flex-wrap gap-2 p-3">@if($image->is_primary)<span class="kok-badge text-amber-600">رئيسية</span>@else<button wire:click="setPrimaryImage({{ $image->id }})" class="kok-btn kok-btn-secondary">اجعلها رئيسية</button>@endif<button wire:click="deleteImage({{ $image->id }})" wire:confirm="حذف الصورة من التخزين؟" class="kok-btn kok-btn-danger">حذف</button></div></article>@endforeach</div>
+            <div class="grid gap-5 lg:grid-cols-2">
+                <form x-on:submit.prevent class="grid content-start gap-3 rounded-xl border border-[var(--kok-border)] p-4">
+                    <label class="kok-field"><span class="kok-label">الصورة الرئيسية</span><input x-ref="primaryImageInput" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" x-on:change="uploadImages($event, 'primaryImage', 'uploadPrimaryImage')" class="kok-input"><small class="text-xs text-[var(--kok-muted)]">JPG أو JPEG أو PNG أو WebP، بحد أقصى 10 ميغابايت. الرفع يبدأ بعد اختيار الملف.</small>@error('primaryImage')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    <div class="flex flex-wrap items-center gap-3">
+                        @if($product->images->firstWhere('is_primary', true))<img src="{{ \Illuminate\Support\Facades\Storage::disk($product->images->firstWhere('is_primary', true)->disk)->url($product->images->firstWhere('is_primary', true)->path) }}" alt="الصورة الرئيسية الحالية" class="size-24 rounded-xl object-cover">@else<p class="text-xs text-[var(--kok-muted)]">لم تحدد صورة رئيسية بعد.</p>@endif
+                        <span x-cloak x-show="uploading && uploadTarget === 'uploadPrimaryImage'" class="text-xs text-[var(--kok-muted)]" role="status">جارٍ رفع الصورة الرئيسية: <span x-text="progress + '%' "></span></span>
+                        <p x-cloak x-show="uploadError" x-text="uploadError" role="alert" class="text-sm text-red-600"></p>
+                    </div>
+                </form>
+                <form x-on:submit.prevent class="grid content-start gap-3 rounded-xl border border-[var(--kok-border)] p-4">
+                    <label class="kok-field"><span class="kok-label">صور المعرض (حتى 10 صور فرعية، 11 صورة إجمالاً)</span><input type="file" multiple accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" x-on:change="uploadImages($event, 'newImage', 'uploadGalleryImage')" class="kok-input"><small class="text-xs text-[var(--kok-muted)]">يُرفع كل ملف في طلب مستقل بالتتابع، بحد أقصى 10 ميغابايت للصورة.</small>@error('newImage')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    <div x-cloak x-show="uploading && uploadTarget === 'uploadGalleryImage'" role="status" class="text-xs text-[var(--kok-muted)]">جارٍ رفع الصورة <span x-text="completed + 1"></span> من <span x-text="queueLength"></span> — <span x-text="progress + '%' "></span><progress class="w-full" max="100" x-bind:value="progress"></progress></div>
+                    <p x-cloak x-show="uploadError" x-text="uploadError" role="alert" class="text-sm text-red-600"></p>
+                </form>
+            </div>
+            <div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">@foreach($product->images as $image)<article wire:key="product-image-{{ $image->id }}" class="overflow-hidden rounded-xl border"><img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text }}" class="aspect-square w-full object-cover"><div class="flex flex-wrap gap-2 p-3">@if($image->is_primary)<span class="kok-badge text-amber-600">رئيسية</span>@else<button type="button" wire:click="setPrimaryImage({{ $image->id }})" class="kok-btn kok-btn-secondary">اجعلها رئيسية</button>@endif<button type="button" wire:click="deleteImage({{ $image->id }})" wire:confirm="حذف الصورة من التخزين؟" class="kok-btn kok-btn-danger">حذف</button></div></article>@endforeach</div>
         </section>
 
         <section class="kok-card p-5">
@@ -102,5 +183,7 @@
                 </form>
             @else<p class="mt-4 text-sm text-[var(--kok-muted)]">اربط خاصية واحدة على الأقل كمحور متغيرات ضمن بيانات الكتالوج لإضافة متغيرات.</p>@endif
         </section>
+    @else
+        <section class="kok-card p-5"><h2 class="font-black">صور المنتج</h2><p class="mt-2 text-sm text-[var(--kok-muted)]">بعد حفظ المنتج ستنتقل تلقائياً إلى صفحة تعديله، حيث يمكنك رفع الصورة الرئيسية وإضافة ما يصل إلى 10 صور للمعرض.</p></section>
     @endif
 </div>

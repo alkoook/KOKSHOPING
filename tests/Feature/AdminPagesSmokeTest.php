@@ -21,4 +21,14 @@ test('a super administrator can render every top-level admin module', function (
     foreach ($routes as $route) {
         $this->actingAs($user)->get(route($route))->assertOk();
     }
+
+    $this->actingAs($user)
+        ->get(route('admin.products.create'))
+        ->assertOk()
+        ->assertSee('<header class="admin-topbar">', false)
+        ->assertSee('admin-topbar-inner', false)
+        ->assertSee('id="admin-sidebar"', false)
+        ->assertSee('x-trap.noscroll="drawer"', false)
+        ->assertSee('aria-controls="admin-sidebar"', false)
+        ->assertSee(' / الإدارة');
 });

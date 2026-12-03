@@ -41,6 +41,7 @@ class Home extends Component
             'featuredProducts' => $featuredProducts,
             'offerProducts' => $offerProducts,
             'newProducts' => $newProducts,
+            'brandDisplayName' => $brandName,
             'currency' => $settings->get('currency.default', 'USD'),
             'settings' => $settings->all(),
         ])

@@ -32,6 +32,30 @@ test('guests can browse the public home category and published product', functio
     $this->get(route('storefront.products.show', $product))->assertOk()->assertSee('Public Linen Shirt');
 });
 
+test('mobile storefront navigation and filter sheets render closed and checkout hides bottom navigation', function () {
+    $product = browsingProduct(['published_at' => now()->subMinute()]);
+
+    $this->get(route('storefront.home'))
+        ->assertOk()
+        ->assertSee('id="store-mobile-menu"', false)
+        ->assertSee('x-cloak x-show="menuOpen"', false)
+        ->assertSee('class="store-bottom-nav"', false)
+        ->assertSee('id="store-search-overlay"', false);
+
+    $this->get(route('storefront.categories.show', $product->category))
+        ->assertOk()
+        ->assertSee('id="store-filter-sheet"', false)
+        ->assertSee('x-cloak x-show="filtersOpen"', false)
+        ->assertSee('aria-modal="true"', false);
+
+    $this->withSession(['storefront.cart' => [$product->variants()->value('id') => 1]])
+        ->get(route('storefront.checkout'))
+        ->assertOk()
+        ->assertSee('id="store-checkout-form"', false)
+        ->assertDontSee('class="store-bottom-nav"', false)
+        ->assertSee('class="store-checkout-mobile-bar"', false);
+});
+
 test('draft future scheduled and inactive-category products are not public', function () {
     $draft = browsingProduct(['status' => ProductStatus::Draft, 'name' => 'Private Draft Product']);
     $future = browsingProduct(['status' => ProductStatus::Scheduled, 'published_at' => now()->addDay(), 'name' => 'Future Scheduled Product']);

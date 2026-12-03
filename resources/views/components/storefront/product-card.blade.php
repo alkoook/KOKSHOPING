@@ -6,7 +6,7 @@
     $price = $product->storefrontPrice();
 @endphp
 
-<article data-store-reveal {{ $attributes->class(['store-product-card group']) }}>
+<article data-product-id="{{ $product->id }}" data-store-reveal {{ $attributes->class(['store-product-card group']) }}>
     <a href="{{ route('storefront.products.show', $product) }}" wire:navigate class="store-product-media">
         @if($image)
             <img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" loading="lazy" decoding="async" class="store-product-image">
@@ -14,7 +14,7 @@
                 <img src="{{ \Illuminate\Support\Facades\Storage::disk($secondaryImage->disk)->url($secondaryImage->path) }}" alt="" loading="lazy" decoding="async" class="store-product-image store-product-image-secondary" aria-hidden="true">
             @endif
         @else
-            <span class="store-image-fallback"><x-storefront.icon name="image" /><span>الصورة قيد الإضافة</span><small>{{ $product->category->name }}</small></span>
+            <span class="store-product-placeholder store-product-placeholder--{{ ((int) $product->id - 1) % 4 }}" aria-label="{{ $product->category->name }}"><span></span><span></span></span>
         @endif
         @if($product->compare_at_price && bccomp($product->compare_at_price, $price, 4) > 0)
             <span class="store-product-badge">عرض</span>

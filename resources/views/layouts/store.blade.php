@@ -16,7 +16,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="{{ $brandColors['light_indigo'] }}">
+    <meta name="theme-color" content="#FFF8F0">
     <title>{{ $pageTitle }}</title>
     <meta name="description" content="{{ $pageDescription }}">
     <meta name="robots" content="{{ $robots ?? 'index,follow' }}">
@@ -36,6 +36,7 @@
             --kok-brand-navy: {{ $brandColors['navy'] }};
             --kok-brand-light: {{ $brandColors['light_indigo'] }};
             --kok-brand-white: {{ $brandColors['white'] }};
+            --kok-brand-primary-dark: {{ strtoupper($brandColors['primary']) === '#4F46E5' ? '#8B8BFF' : 'color-mix(in oklab, '.$brandColors['primary'].' 42%, white)' }};
             --kok-accent: var(--kok-brand-primary);
             --kok-accent-strong: var(--kok-brand-blue);
             --kok-info: var(--kok-brand-blue);
@@ -43,7 +44,7 @@
         }
         .dark .storefront-body { --kok-accent: var(--kok-brand-primary); --kok-accent-strong: var(--kok-brand-blue); --kok-info: var(--kok-brand-blue); --kok-cyan: var(--kok-brand-blue); }
     </style>
-    <x-theme-initializer :default-mode="auth()->user()?->theme ?? session('theme_mode', 'system')" :server-mode="auth()->check()" :light-color="$brandColors['light_indigo']" :dark-color="$brandColors['navy']" />
+    <x-theme-initializer :default-mode="auth()->user()?->theme ?? session('theme_mode', 'system')" :server-mode="auth()->check()" light-color="#FFF8F0" dark-color="#0C0A24" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
     @if(is_string($metaPixelId) && preg_match('/^\d{10,20}$/D', $metaPixelId) === 1)
@@ -60,17 +61,13 @@
         <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id={{ $metaPixelId }}&ev=PageView&noscript=1" alt=""></noscript>
     @endif
 </head>
-<body class="storefront-body" x-data="{ menuOpen: false, searchFocused: false, categoriesOpen: false, toastVisible: false, toastTimer: null }" x-on:cart-updated.window="toastVisible = false; clearTimeout(toastTimer); $nextTick(() => { toastVisible = true; toastTimer = setTimeout(() => toastVisible = false, 2800) })" x-on:keydown.escape.window="menuOpen = false; searchFocused = false; categoriesOpen = false">
-    <div class="store-ambient" aria-hidden="true"><span></span><span></span><span></span></div>
+<body class="storefront-body" x-data="{ menuOpen: false, searchOpen: false, searchFocused: false, categoriesOpen: false, toastVisible: false, toastTimer: null, drawerSwipeStart: null, drawerDragX: 0, drawerDragging: false, init() { try { if (sessionStorage.getItem('kok-store-menu-restore-focus') === '1') { sessionStorage.removeItem('kok-store-menu-restore-focus'); this.$nextTick(() => requestAnimationFrame(() => this.$refs.menuTrigger?.focus())) } } catch {} }, openMenu() { this.menuOpen = true; this.$nextTick(() => this.$refs.drawerClose?.focus()) }, closeMenu() { this.menuOpen = false; this.drawerDragX = 0; this.$nextTick(() => this.$refs.menuTrigger?.focus()) }, navigateFromMenu() { this.menuOpen = false; try { sessionStorage.setItem('kok-store-menu-restore-focus', '1') } catch {}; document.addEventListener('livewire:navigated', () => { try { sessionStorage.removeItem('kok-store-menu-restore-focus') } catch {}; this.$nextTick(() => requestAnimationFrame(() => this.$refs.menuTrigger?.focus())) }, { once: true }) }, startDrawerSwipe(event) { this.drawerSwipeStart = { x: event.clientX, y: event.clientY, time: performance.now() }; this.drawerDragX = 0 }, moveDrawerSwipe(event) { if (! this.drawerSwipeStart) return; const dx = event.clientX - this.drawerSwipeStart.x; const dy = event.clientY - this.drawerSwipeStart.y; if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) { this.drawerSwipeStart = null; return } if (dx > 0) { this.drawerDragging = true; this.drawerDragX = dx } }, endDrawerSwipe(event) { if (! this.drawerSwipeStart) return; const dx = event.clientX - this.drawerSwipeStart.x; const elapsed = Math.max(performance.now() - this.drawerSwipeStart.time, 1); const shouldClose = dx > 80 || (dx > 0 && dx / elapsed > .45); this.drawerSwipeStart = null; this.drawerDragging = false; this.drawerDragX = 0; if (shouldClose) this.closeMenu() }, openSearch() { this.searchOpen = true; this.$nextTick(() => this.$refs.mobileSearchInput?.focus()) }, closeSearch() { this.searchOpen = false; this.$nextTick(() => this.$refs.searchTrigger?.focus()) } }" x-bind:class="{ 'store-menu-open': menuOpen, 'store-search-open': searchOpen }" x-on:resize.window="if (window.innerWidth >= 1024 && menuOpen) closeMenu()" x-on:cart-updated.window="toastVisible = false; clearTimeout(toastTimer); $nextTick(() => { toastVisible = true; toastTimer = setTimeout(() => toastVisible = false, 2800) })" x-on:keydown.escape.window="if (menuOpen) closeMenu(); if (searchOpen) closeSearch(); searchFocused = false; categoriesOpen = false">
+    <div class="store-aurora" aria-hidden="true"></div>
     <a href="#store-content" class="store-skip-link">انتقل إلى المحتوى</a>
 
-    @if(filled($storefrontSettings['storefront.announcement'] ?? null))
-        <div class="store-announcement"><span>{{ $storefrontSettings['storefront.announcement'] }}</span></div>
-    @endif
-
-    <header class="store-header">
+    <header class="store-header" x-data="{ scrolled: window.scrollY > 8 }" x-on:scroll.window="scrolled = window.scrollY > 8" x-bind:class="{ 'is-scrolled': scrolled }">
         <div class="store-shell store-header-main">
-            <button type="button" class="store-icon-btn lg:hidden" x-on:click="menuOpen = true" aria-label="فتح قائمة الأقسام" aria-controls="store-mobile-menu" x-bind:aria-expanded="menuOpen">
+            <button type="button" x-ref="menuTrigger" class="store-icon-btn lg:hidden" x-on:click="openMenu()" aria-label="فتح قائمة الأقسام" aria-controls="store-mobile-menu" x-bind:aria-expanded="menuOpen">
                 <x-storefront.icon name="menu" />
             </button>
 
@@ -88,8 +85,8 @@
             <form action="{{ route('storefront.search') }}" method="GET" class="store-search-wrap hidden lg:flex" role="search" x-on:focusin="searchFocused = true" x-on:click.outside="searchFocused = false">
                 <x-storefront.icon name="search" class="store-search-icon" />
                 <label for="desktop-store-search" class="sr-only">البحث في المتجر</label>
-                <input id="desktop-store-search" name="q" value="{{ request('q') }}" class="store-search" placeholder="ابحث عن منتج، علامة أو قسم" autocomplete="off">
-                <button class="store-search-submit">بحث</button>
+                <input id="desktop-store-search" name="q" value="{{ request('q') }}" class="store-search" placeholder="بحث" autocomplete="off">
+                <button class="store-search-submit" aria-label="بحث">بحث</button>
                 <div x-cloak x-show="searchFocused" x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="-translate-y-2 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" x-transition:leave="transition-[opacity,transform] duration-150 ease-in" x-transition:leave-start="translate-y-0 opacity-100" x-transition:leave-end="-translate-y-1 opacity-0" class="store-search-discovery">
                     <div><strong>أقسام مقترحة</strong><span>اكتب للبحث في كامل المتجر</span></div>
                     <nav aria-label="اقتراحات البحث">
@@ -107,19 +104,11 @@
 
             <div class="store-header-actions">
                 <livewire:storefront.theme-toggle />
-                <button type="button" class="store-icon-btn" x-data="{ theme: window.KokTheme.getTheme() }" x-on:kokshopping:theme-changed.window="theme = $event.detail.theme" x-on:click="window.KokTheme.setMode(theme === 'dark' ? 'light' : 'dark')" x-bind:aria-label="theme === 'dark' ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'">
-                    <span x-show="theme !== 'dark'"><x-storefront.icon name="moon" /></span>
-                    <span x-cloak x-show="theme === 'dark'"><x-storefront.icon name="sun" /></span>
-                </button>
                 <livewire:storefront.cart-badge />
             </div>
         </div>
 
-        <form id="mobile-search-panel" action="{{ route('storefront.search') }}" method="GET" class="store-shell store-mobile-search lg:hidden" role="search">
-            <button type="submit" class="store-mobile-search-submit" aria-label="بحث"><x-storefront.icon name="search" /></button>
-            <label for="mobile-store-search" class="sr-only">البحث في المتجر</label>
-            <input id="mobile-store-search" name="q" value="{{ request('q') }}" class="store-search" placeholder="بحث" autocomplete="off" enterkeyhint="search">
-        </form>
+        <button type="button" class="store-mobile-search-trigger lg:hidden" x-ref="searchTrigger" x-on:click="openSearch()" aria-label="فتح البحث" aria-controls="store-search-overlay" x-bind:aria-expanded="searchOpen"><x-storefront.icon name="search" /><span>بحث</span></button>
 
         <div class="store-category-bar">
             <nav class="store-shell store-category-nav" aria-label="أقسام المتجر">
@@ -140,33 +129,66 @@
         </div>
     </header>
 
-    <div x-cloak x-show="menuOpen" class="store-drawer" role="dialog" aria-modal="true" aria-label="قائمة المتجر" id="store-mobile-menu">
-        <div x-show="menuOpen" x-transition.opacity.duration.180ms class="store-drawer-backdrop" x-on:click="menuOpen = false"></div>
-        <aside x-show="menuOpen" x-trap.noscroll="menuOpen" x-transition:enter="transition-transform duration-300 ease-out" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0" x-transition:leave="transition-transform duration-200 ease-in" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full" class="store-drawer-panel">
-            <div class="store-drawer-head">
-                <span class="store-brand">
-                    @if($brandLogoUrl && $brandDarkLogoUrl)
-                        <span class="store-brand-logo store-brand-logo--themed"><img src="{{ $brandLogoUrl }}" alt="" class="store-brand-image store-brand-image--light"><img src="{{ $brandDarkLogoUrl }}" alt="" class="store-brand-image store-brand-image--dark"></span>
-                    @elseif($brandLogoMarkup)
-                        <img src="{{ $brandLogoMarkup }}" alt="" class="store-brand-image">
-                    @else
-                        <span class="store-brand-mark">K</span>
-                    @endif
-                    <span class="store-brand-word">{{ $brandDisplayName }}</span>
-                </span>
-                <button type="button" class="store-icon-btn" x-on:click="menuOpen = false" aria-label="إغلاق القائمة"><x-storefront.icon name="close" /></button>
-            </div>
-            <nav class="store-drawer-nav">
-                <a href="{{ route('storefront.home') }}" wire:navigate>الرئيسية <x-storefront.icon name="chevron" /></a>
-                <a href="{{ route('storefront.offers') }}" wire:navigate>العروض الحالية <x-storefront.icon name="chevron" /></a>
-                <a href="{{ route('storefront.tracking') }}" wire:navigate>تتبع طلبك <x-storefront.icon name="chevron" /></a>
-                <p>تسوق حسب القسم</p>
-                @foreach($navigationCategories as $navigationCategory)
-                    <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate>{{ $navigationCategory->name }} <x-storefront.icon name="chevron" /></a>
-                @endforeach
-            </nav>
-        </aside>
+    <template x-teleport="body">
+        <div x-cloak x-show="menuOpen" x-bind:aria-hidden="!menuOpen" x-bind:inert="!menuOpen" x-bind:class="{ 'is-open': menuOpen }" x-on:transitionend="if (!menuOpen) document.querySelector('[aria-controls=store-mobile-menu]')?.focus()" class="store-drawer" role="dialog" aria-modal="true" aria-label="قائمة المتجر" id="store-mobile-menu">
+            <div x-show="menuOpen" x-transition.opacity.duration.180ms class="store-drawer-backdrop" x-on:click="closeMenu()"></div>
+            <aside x-show="menuOpen" x-trap.noscroll="menuOpen" x-bind:style="drawerDragX ? `--drawer-drag-x: ${drawerDragX}px` : null" x-bind:class="{ 'is-dragging': drawerDragging }" x-transition:enter="transition-transform duration-[280ms] ease-out" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0" x-transition:leave="transition-transform duration-[220ms] ease-in" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full" class="store-drawer-panel">
+                <div class="store-drawer-head">
+                    <span class="store-brand">
+                        @if($brandLogoUrl && $brandDarkLogoUrl)
+                            <span class="store-brand-logo store-brand-logo--themed"><img src="{{ $brandLogoUrl }}" alt="" class="store-brand-image store-brand-image--light"><img src="{{ $brandDarkLogoUrl }}" alt="" class="store-brand-image store-brand-image--dark"></span>
+                        @elseif($brandLogoMarkup)
+                            <img src="{{ $brandLogoMarkup }}" alt="" class="store-brand-image">
+                        @else
+                            <span class="store-brand-mark">K</span>
+                        @endif
+                        <span class="store-brand-word">{{ $brandDisplayName }}</span>
+                    </span>
+                    <button type="button" x-ref="drawerClose" class="store-icon-btn" x-on:click="closeMenu()" aria-label="إغلاق القائمة"><x-storefront.icon name="close" /></button>
+                </div>
+                <div class="store-drawer-handle" aria-hidden="true" x-on:pointerdown="startDrawerSwipe($event)" x-on:pointermove.window="moveDrawerSwipe($event)" x-on:pointerup.window="endDrawerSwipe($event)" x-on:pointercancel.window="endDrawerSwipe($event)"><span></span></div>
+                <form action="{{ route('storefront.search') }}" method="GET" class="store-drawer-search" role="search">
+                    <label class="sr-only" for="store-drawer-search">البحث في المتجر</label>
+                    <x-storefront.icon name="search" />
+                    <input id="store-drawer-search" name="q" value="{{ request('q') }}" placeholder="ابحث عن منتج أو قسم" enterkeyhint="search">
+                    <button type="submit" aria-label="بحث"><x-storefront.icon name="arrow" /></button>
+                </form>
+                <nav class="store-drawer-nav">
+                    <a @class(['is-active' => request()->routeIs('storefront.home')]) href="{{ route('storefront.home') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="home" /><span>الرئيسية</span><x-storefront.icon name="chevron" /></a>
+                    <a @class(['is-active' => request()->routeIs('storefront.offers')]) href="{{ route('storefront.offers') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="tag" /><span>العروض الحالية</span><x-storefront.icon name="chevron" /></a>
+                    <a @class(['is-active' => request()->routeIs('storefront.cart')]) href="{{ route('storefront.cart') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="cart" /><span>سلة التسوق</span><x-storefront.icon name="chevron" /></a>
+                </nav>
+                <section class="store-drawer-categories" x-data="{ expanded: false }">
+                    <button type="button" class="store-drawer-accordion-trigger" x-on:click="expanded = !expanded" x-bind:aria-expanded="expanded" aria-controls="store-drawer-category-list"><span><x-storefront.icon name="grid" /> الأقسام</span><x-storefront.icon name="chevron-down" /></button>
+                    <div id="store-drawer-category-list" x-show="expanded" x-transition:enter="transition-[opacity,transform] duration-180 ease-out" x-transition:enter-start="-translate-y-1 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" x-transition:leave="transition-[opacity,transform] duration-150 ease-in" x-transition:leave-start="translate-y-0 opacity-100" x-transition:leave-end="-translate-y-1 opacity-0" class="store-drawer-category-list" x-bind:class="{ 'is-expanded': expanded }" x-bind:aria-hidden="!expanded" x-bind:inert="!expanded">
+                        @foreach($navigationCategories as $navigationCategory)
+                            <a @class(['is-active' => request()->routeIs('storefront.categories.show') && request()->route('category') === $navigationCategory->slug]) href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate x-on:click="navigateFromMenu()">{{ $navigationCategory->name }}<x-storefront.icon name="chevron" /></a>
+                        @endforeach
+                    </div>
+                </section>
+                <a class="store-drawer-track" href="{{ route('storefront.tracking') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="package" /><span>تتبع طلبك</span><x-storefront.icon name="chevron" /></a>
+                @if(filled($storefrontSettings['store.whatsapp'] ?? null))
+                    <a class="store-drawer-contact" href="https://wa.me/{{ preg_replace('/\D+/', '', (string) $storefrontSettings['store.whatsapp']) }}" target="_blank" rel="noopener noreferrer"><x-storefront.icon name="phone" /> تواصل عبر واتساب</a>
+                @endif
+                <footer class="store-drawer-footer"><span>المظهر</span><livewire:storefront.theme-toggle /></footer>
+            </aside>
+        </div>
+    </template>
+
+    <template x-teleport="body">
+    <div x-cloak x-show="searchOpen" x-on:click.self="closeSearch()" x-on:keydown.escape.window="closeSearch(); setTimeout(() => document.querySelector('.store-mobile-search-trigger')?.focus(), 100)" class="store-search-overlay" id="store-search-overlay" role="dialog" aria-modal="true" aria-label="بحث المتجر" x-trap.noscroll="searchOpen" x-init="$watch('searchOpen', value => { if (value) $nextTick(() => $refs.mobileSearchInput?.focus()) })">
+        <div class="store-search-overlay-head"><span class="store-brand-word">{{ $brandDisplayName }}</span><button type="button" class="store-icon-btn" x-on:click="closeSearch()" aria-label="إغلاق البحث"><x-storefront.icon name="close" /></button></div>
+        <form action="{{ route('storefront.search') }}" method="GET" class="store-search-overlay-form" role="search">
+            <x-storefront.icon name="search" />
+            <label class="sr-only" for="store-mobile-search-input">عبارة البحث</label>
+            <input id="store-mobile-search-input" x-ref="mobileSearchInput" name="q" value="{{ request('q') }}" placeholder="ابحث عن منتج أو قسم" enterkeyhint="search">
+            <button type="submit" aria-label="بحث"><x-storefront.icon name="arrow" /></button>
+        </form>
+        @if($navigationCategories->isNotEmpty())
+            <section class="store-search-suggestions"><p>تصفح الأقسام</p><div>@foreach($navigationCategories->take(6) as $navigationCategory)<a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate x-on:click="searchOpen = false">{{ $navigationCategory->name }}<x-storefront.icon name="chevron" /></a>@endforeach</div></section>
+        @endif
     </div>
+    </template>
 
     <main id="store-content" class="relative min-h-[60vh]">
         @if(session('storefront_success'))
@@ -207,6 +229,15 @@
         </div>
         <div class="store-shell store-footer-bottom"><span>© {{ now()->year }} {{ $brandDisplayName }}</span><span>تجربة تسوق واضحة من الاختيار حتى الاستلام</span></div>
     </footer>
+    @unless(request()->routeIs('storefront.checkout'))
+        <nav class="store-bottom-nav" aria-label="تنقل المتجر" x-data="{ hidden: false, lastY: window.scrollY }" x-on:scroll.window="if (Math.abs(window.scrollY - lastY) > 8) { hidden = window.scrollY > lastY && window.scrollY > 120; lastY = window.scrollY }" x-bind:class="{ 'is-hidden': hidden }">
+            <a @class(['is-active' => request()->routeIs('storefront.home')]) href="{{ route('storefront.home') }}" wire:navigate @if(request()->routeIs('storefront.home')) aria-current="page" @endif><x-storefront.icon name="home" /><span>الرئيسية</span></a>
+            <a @class(['is-active' => request()->routeIs('storefront.categories.show')]) href="{{ $navigationCategories->isNotEmpty() ? route('storefront.categories.show', $navigationCategories->first()) : route('storefront.home').'#store-categories' }}" wire:navigate @if(request()->routeIs('storefront.categories.show')) aria-current="page" @endif><x-storefront.icon name="grid" /><span>الأقسام</span></a>
+            <button @class(['is-active' => request()->routeIs('storefront.search')]) type="button" x-on:click="openSearch()" aria-controls="store-search-overlay" x-bind:aria-expanded="searchOpen"><x-storefront.icon name="search" /><span>بحث</span></button>
+            <livewire:storefront.cart-badge />
+            <a @class(['is-active' => request()->routeIs('storefront.tracking')]) href="{{ route('storefront.tracking') }}" wire:navigate @if(request()->routeIs('storefront.tracking')) aria-current="page" @endif><x-storefront.icon name="package" /><span>تتبع</span></a>
+        </nav>
+    @endunless
     <div x-cloak x-show="toastVisible" x-transition:enter="transition-[opacity,transform] duration-300 ease-out" x-transition:enter-start="translate-y-3 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" x-transition:leave="transition-[opacity,transform] duration-200 ease-in" x-transition:leave-start="translate-y-0 opacity-100" x-transition:leave-end="translate-y-2 opacity-0" class="store-toast" role="status" aria-live="polite">
         <span><x-storefront.icon name="check" /></span>
         <div><strong>تمت الإضافة إلى السلة</strong><small>يمكنك متابعة التسوق أو مراجعة السلة.</small></div>

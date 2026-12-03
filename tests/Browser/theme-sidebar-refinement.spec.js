@@ -58,25 +58,64 @@ test('sidebar groups, collapsed state, and RTL drawer remain usable and persiste
     expect(consoleErrors).toEqual([]);
 });
 
-test('storefront dark mode uses the mineral palette across commerce pages', async ({ page }) => {
+test('storefront dark mode uses the Kok Aurora v2 palette across commerce pages', async ({ page }) => {
     test.setTimeout(90_000);
     const consoleErrors = [];
     page.on('console', message => {
         if (message.type() === 'error') consoleErrors.push(message.text());
     });
-    await page.addInitScript(() => localStorage.setItem('kokshopping-theme', 'dark'));
+    await page.addInitScript(() => {
+        if (! localStorage.getItem('kokshopping-theme')) localStorage.setItem('kokshopping-theme', 'dark');
+    });
     await page.setViewportSize({ width: 1440, height: 1000 });
 
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(page.locator('.storefront-body')).toHaveCSS('background-color', 'rgb(11, 16, 21)');
-    await expect(page.locator('.store-btn-primary').first()).toHaveCSS('color', 'rgb(255, 255, 255)');
-    await page.screenshot({ path: `${proofDirectory}/storefront-dark-home-1440.png`, fullPage: true });
+    await expect(page.locator('.storefront-body')).toHaveCSS('background-color', 'rgb(12, 10, 36)');
+    await expect(page.locator('.store-btn-primary').first()).toHaveCSS('color', 'rgb(12, 10, 36)');
+    if (await page.locator('.store-product-badge').count() > 0) {
+        await expect(page.locator('.store-hero-product')).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'فاتح' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('.storefront-body')).toHaveCSS('background-color', 'rgb(255, 248, 240)');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.getByRole('button', { name: 'حسب الجهاز' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'system');
+    await page.getByRole('button', { name: 'داكن' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.evaluate(async () => {
+        for (let offset = 0; offset < document.documentElement.scrollHeight; offset += window.innerHeight * 0.8) {
+            window.scrollTo({ top: offset, behavior: 'instant' });
+            await new Promise(resolve => setTimeout(resolve, 80));
+        }
+        window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: `${proofDirectory}/storefront-dark-home-1440.png` });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page.evaluate(async () => {
+        for (let offset = 0; offset < document.documentElement.scrollHeight; offset += window.innerHeight * 0.8) {
+            window.scrollTo({ top: offset, behavior: 'instant' });
+            await new Promise(resolve => setTimeout(resolve, 80));
+        }
+        window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+    await page.waitForTimeout(650);
+    const homeMobileWidth = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+    expect(homeMobileWidth.scroll).toBeLessThanOrEqual(homeMobileWidth.client + 1);
+    await expect(page.locator('.store-hero-copy h1')).toBeVisible();
+    await expect(page.locator('.store-hero-visual')).toBeHidden();
+    await expect(page.locator('.store-theme-option .store-icon').first()).toHaveCSS('opacity', '1');
+    await page.screenshot({ path: `${proofDirectory}/storefront-dark-home-mobile-390.png` });
 
     const productHref = await page.locator('a[href*="/products/"]').first().getAttribute('href');
     expect(productHref).toBeTruthy();
     await page.goto(productHref);
-    await expect(page.locator('.storefront-body')).toHaveCSS('background-color', 'rgb(11, 16, 21)');
+    await expect(page.locator('.storefront-body')).toHaveCSS('background-color', 'rgb(12, 10, 36)');
     await page.screenshot({ path: `${proofDirectory}/storefront-dark-product-1440.png`, fullPage: true });
 
     for (const [route, name] of [['/cart', 'cart'], ['/checkout', 'checkout']]) {
@@ -87,11 +126,16 @@ test('storefront dark mode uses the mineral palette across commerce pages', asyn
         await page.screenshot({ path: `${proofDirectory}/storefront-dark-${name}-1440.png`, fullPage: true });
     }
 
-    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(productHref);
     const mobileWidth = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
     expect(mobileWidth.scroll).toBeLessThanOrEqual(mobileWidth.client + 1);
-    await page.screenshot({ path: `${proofDirectory}/storefront-dark-product-mobile-390.png`, fullPage: true });
+    await page.screenshot({ path: `${proofDirectory}/storefront-dark-product-mobile-390.png` });
+
+    for (const route of ['/cart', '/checkout']) {
+        await page.goto(route);
+        const width = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+        expect(width.scroll).toBeLessThanOrEqual(width.client + 1);
+    }
 
     expect(consoleErrors).toEqual([]);
 });

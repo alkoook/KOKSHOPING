@@ -20,6 +20,9 @@
         @case('moon')
             <path d="M20.4 15.4A8 8 0 0 1 8.6 3.6 8.5 8.5 0 1 0 20.4 15.4Z" />
             @break
+        @case('monitor')
+            <rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" />
+            @break
         @case('arrow')
             <path d="M19 12H5m6-6-6 6 6 6" />
             @break
@@ -31,6 +34,12 @@
             @break
         @case('grid')
             <rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" />
+            @break
+        @case('home')
+            <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
+            @break
+        @case('tag')
+            <path d="M20 13 13 20 4 11V4h7z" /><circle cx="8" cy="8" r="1" />
             @break
         @case('chevron-down')
             <path d="m6 9 6 6 6-6" />

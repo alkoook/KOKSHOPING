@@ -1,5 +1,5 @@
 <div class="store-shell store-cart-page">
-    <header class="store-page-heading store-page-heading-row" data-store-reveal><div><p class="store-kicker">اختياراتك</p><h1>سلة التسوق</h1></div><span>{{ $items->sum('quantity') }} عنصر</span></header>
+    <header class="store-page-heading store-page-heading-row"><div><p class="store-kicker">اختياراتك</p><h1>سلة التسوق</h1></div><span>{{ $items->sum('quantity') }} عنصر</span></header>
     @error('cart')<div class="store-alert store-alert-danger" role="alert">{{ $message }}</div>@enderror
 
     @if($items->isEmpty())
@@ -10,7 +10,7 @@
                 <div class="store-cart-columns" aria-hidden="true"><span>المنتج</span><span>الكمية</span><span>الإجمالي</span></div>
                 @foreach($items as $item)
                     @php $variant = $item['variant']; @endphp
-                    <article class="store-cart-item" data-store-reveal>
+                    <article class="store-cart-item">
                         <a href="{{ route('storefront.products.show', $variant->product) }}" wire:navigate class="store-cart-media">
                             @if($variant->product->images->first())<img src="{{ \Illuminate\Support\Facades\Storage::disk($variant->product->images->first()->disk)->url($variant->product->images->first()->path) }}" alt="{{ $variant->product->name }}" loading="lazy" decoding="async">@else<span class="store-image-fallback"><x-storefront.icon name="image" /><span class="sr-only">لا توجد صورة</span></span>@endif
                         </a>
@@ -21,7 +21,7 @@
                             <x-storefront.price :amount="$item['unit_price']" :currency="$totals['currency']" />
                             <button type="button" wire:click="remove({{ $variant->id }})" class="store-remove-btn">إزالة</button>
                         </div>
-                        <label class="store-field store-cart-quantity"><span>الكمية</span><input type="number" min="1" max="99" value="{{ $item['quantity'] }}" wire:change="updateQuantity({{ $variant->id }}, $event.target.value)" class="store-input" aria-label="كمية {{ $variant->product->name }}"></label>
+                        <div class="store-field store-cart-quantity"><span>الكمية</span><div class="store-cart-stepper"><button type="button" @disabled($item['quantity'] <= 1) wire:click="updateQuantity({{ $variant->id }}, {{ max(1, $item['quantity'] - 1) }})" aria-label="تقليل كمية {{ $variant->product->name }}">−</button><input type="number" min="1" max="99" value="{{ $item['quantity'] }}" wire:change="updateQuantity({{ $variant->id }}, $event.target.value)" class="store-input" aria-label="كمية {{ $variant->product->name }}"><button type="button" @disabled($item['quantity'] >= 99) wire:click="updateQuantity({{ $variant->id }}, {{ min(99, $item['quantity'] + 1) }})" aria-label="زيادة كمية {{ $variant->product->name }}">+</button></div></div>
                         <strong class="store-cart-line-total" dir="ltr">{{ number_format((float) $item['line_total'], 2) }} <small>{{ $totals['currency'] }}</small></strong>
                     </article>
                 @endforeach
@@ -36,5 +36,6 @@
                 <p class="store-summary-assurance"><x-storefront.icon name="shield" />الأسعار والمخزون يتحقق منهما قبل إنشاء الطلب.</p>
             </aside>
         </div>
+        <div class="store-cart-bottom-bar"><div><span>الإجمالي</span><x-storefront.price :amount="$totals['grand_total']" :currency="$totals['currency']" /></div><a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary">إتمام الطلب <x-storefront.icon name="arrow" /></a></div>
     @endif
 </div>

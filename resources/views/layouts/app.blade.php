@@ -1,27 +1,35 @@
+@php
+    $adminBrandSettings = app(\App\Services\StorefrontSettings::class);
+    $adminBrandName = app()->isLocale('ar')
+        ? ($adminBrandSettings->get('brand.name.ar') ?: $adminBrandSettings->get('brand.name.en') ?: $adminBrandSettings->get('store.name', config('app.name')))
+        : ($adminBrandSettings->get('brand.name.en') ?: $adminBrandSettings->get('store.name', config('app.name')));
+@endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ app()->isLocale('ar') ? 'rtl' : 'ltr' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f3f2ef">
-    <title>{{ $title ?? 'لوحة الإدارة' }} · KOKSHOPING</title>
+    <title>{{ $title ?? 'لوحة الإدارة' }} · {{ $adminBrandName }}</title>
     <x-theme-initializer :default-mode="auth()->user()->theme ?? 'system'" :server-mode="auth()->check()" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
-<body class="admin-body" x-data="{ drawer: false, collapsed: localStorage.getItem('kok-sidebar') === 'collapsed', navGroups: {}, themeOpen: false, accountOpen: false, themeMode: window.KokTheme.getMode(), init() { try { this.navGroups = JSON.parse(localStorage.getItem('kok-admin-nav-groups') || '{}') } catch { this.navGroups = {} } const savedTheme = @js(session('theme_mode')); if (savedTheme) { this.setTheme(savedTheme) } }, setTheme(mode) { this.themeMode = window.KokTheme.setMode(mode); this.themeOpen = false }, isNavGroupOpen(name, active = false) { return active || this.navGroups[name] !== false }, toggleNavGroup(name) { this.navGroups[name] = ! this.isNavGroupOpen(name); localStorage.setItem('kok-admin-nav-groups', JSON.stringify(this.navGroups)) }, closeDrawer() { this.drawer = false; this.$nextTick(() => requestAnimationFrame(() => this.$refs.menuTrigger?.focus())) } }" x-bind:class="{ 'admin-drawer-open': drawer }" x-on:kokshopping:theme-changed.window="themeMode = $event.detail.mode" x-on:kokshopping:set-theme.window="setTheme($event.detail.mode)" x-on:keydown.escape.window="drawer ? closeDrawer() : (themeOpen = false, accountOpen = false)">
+<body class="admin-body" x-data="{ drawer: false, collapsed: localStorage.getItem('kok-sidebar') === 'collapsed', navGroups: {}, themeMode: window.KokTheme.getMode(), themeOpen: false, accountOpen: false, init() { try { this.navGroups = JSON.parse(localStorage.getItem('kok-admin-nav-groups') || '{}') } catch { this.navGroups = {} } const savedTheme = @js(session('theme_mode')); if (savedTheme) { this.setTheme(savedTheme) } }, setTheme(mode) { this.themeMode = window.KokTheme.setMode(mode) }, isNavGroupOpen(name, active = false) { return active || this.navGroups[name] !== false }, toggleNavGroup(name) { this.navGroups[name] = ! this.isNavGroupOpen(name); localStorage.setItem('kok-admin-nav-groups', JSON.stringify(this.navGroups)) }, closeDrawer() { this.drawer = false; this.$nextTick(() => requestAnimationFrame(() => this.$refs.menuTrigger?.focus())) } }" x-bind:class="{ 'admin-drawer-open': drawer }" x-on:kokshopping:theme-changed.window="themeMode = $event.detail.mode" x-on:kokshopping:set-theme.window="setTheme($event.detail.mode)" x-on:keydown.escape.window="drawer && closeDrawer()">
     <div class="admin-shell" x-bind:class="{ 'is-collapsed': collapsed }">
         <div x-cloak x-show="drawer" x-transition.opacity.duration.160ms class="admin-sidebar-backdrop" x-on:click="closeDrawer()"></div>
 
-        <aside id="admin-sidebar" class="admin-sidebar" x-bind:class="drawer ? 'is-open' : ''" x-bind:aria-hidden="window.innerWidth < 1024 && !drawer" x-trap.noscroll="drawer" aria-label="التنقل الإداري">
+        <aside id="admin-sidebar" class="admin-sidebar" x-data="{ swipeStart: null, dragX: 0, dragging: false, startSwipe(event) { this.swipeStart = { x: event.clientX, y: event.clientY, time: performance.now() } }, moveSwipe(event) { if (! this.swipeStart) return; const dx = event.clientX - this.swipeStart.x; const dy = event.clientY - this.swipeStart.y; if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) { this.swipeStart = null; return } if (dx > 0) { this.dragging = true; this.dragX = dx } }, endSwipe(event) { if (! this.swipeStart) return; const dx = event.clientX - this.swipeStart.x; const elapsed = Math.max(performance.now() - this.swipeStart.time, 1); const close = dx > 80 || (dx > 0 && dx / elapsed > .45); this.swipeStart = null; this.dragging = false; this.dragX = 0; if (close) closeDrawer() } }" x-bind:class="drawer ? 'is-open' : ''" x-bind:style="dragX ? `--drawer-drag-x: ${dragX}px` : null" x-bind:aria-hidden="window.innerWidth < 1024 && !drawer" x-on:click="if (window.innerWidth < 1024 && $event.target.closest('a')) { drawer = false; sessionStorage.setItem('kok-admin-drawer-restore-focus', '1') }" x-on:livewire:navigated.window="if (sessionStorage.getItem('kok-admin-drawer-restore-focus') === '1') { sessionStorage.removeItem('kok-admin-drawer-restore-focus'); $nextTick(() => $refs.menuTrigger?.focus()) }" x-trap.noscroll="drawer" aria-label="التنقل الإداري">
             <div class="admin-sidebar-head">
-                <a href="{{ route('admin.dashboard') }}" wire:navigate class="admin-brand" aria-label="KOKSHOPING Admin">
+                <a href="{{ route('admin.dashboard') }}" wire:navigate class="admin-brand" aria-label="{{ $adminBrandName }} Admin">
                     <span class="admin-brand-mark">K</span>
-                    <span class="admin-brand-copy"><strong>KOKSHOPING</strong><small>Commerce OS</small></span>
+                    <span class="admin-brand-copy"><strong>{{ $adminBrandName }}</strong><small>Commerce OS</small></span>
                 </a>
                 <button type="button" class="admin-icon-button admin-sidebar-close lg:hidden" x-ref="drawerClose" x-on:click="closeDrawer()" aria-label="إغلاق القائمة"><x-admin.icon name="close" /></button>
                 <button type="button" class="admin-icon-button admin-collapse-control hidden lg:grid" x-on:click="collapsed = !collapsed; localStorage.setItem('kok-sidebar', collapsed ? 'collapsed' : 'expanded')" x-bind:aria-label="collapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'"><x-admin.icon name="panel" /></button>
             </div>
+
+            <div class="admin-sidebar-handle" aria-hidden="true" x-on:pointerdown="startSwipe($event)" x-on:pointermove.window="moveSwipe($event)" x-on:pointerup.window="endSwipe($event)" x-on:pointercancel.window="endSwipe($event)"><span></span></div>
 
             <nav class="admin-navigation overflow-y-auto">
                 <x-admin.nav-group name="overview" title="نظرة عامة" :active="request()->routeIs('admin.dashboard')">
@@ -66,7 +74,7 @@
                 <div class="admin-topbar-inner">
                     <div class="admin-page-context">
                         <button type="button" class="admin-icon-button lg:hidden" x-ref="menuTrigger" x-on:click="drawer = true; $nextTick(() => $refs.drawerClose?.focus())" aria-label="فتح القائمة" aria-controls="admin-sidebar" x-bind:aria-expanded="drawer"><x-admin.icon name="menu" /></button>
-                        <div class="admin-page-context-copy"><span>KOKSHOPING / الإدارة</span><strong>{{ $title ?? 'لوحة الإدارة' }}</strong></div>
+                        <div class="admin-page-context-copy"><span>{{ $adminBrandName }} / الإدارة</span><strong>{{ $title ?? 'لوحة الإدارة' }}</strong></div>
                     </div>
 
                     <livewire:admin.global-search />

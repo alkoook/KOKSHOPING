@@ -28,12 +28,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 
 class Form extends Component
 {
-    use WithFileUploads;
+    use WithFileUploads {
+        _uploadErrored as private throwDefaultUploadError;
+    }
 
     public ?int $productId = null;
 
@@ -84,8 +88,9 @@ class Form extends Component
     /** @var list<int|string> */
     public array $selectedTagIds = [];
 
-    /** @var array<int, mixed> */
-    public array $newImages = [];
+    public ?TemporaryUploadedFile $newImage = null;
+
+    public ?TemporaryUploadedFile $primaryImage = null;
 
     public string $variantName = '';
 
@@ -221,7 +226,7 @@ class Form extends Component
                 ],
             );
 
-        $variantValues = ['name' => 'Default', 'sku' => $validated['sku'], 'barcode' => $validated['defaultVariantBarcode'] ?: null, 'option_signature' => 'default', 'cost' => null, 'price' => null, 'track_inventory' => $validated['trackInventory'], 'is_active' => true, 'deleted_at' => null];
+            $variantValues = ['name' => 'Default', 'sku' => $validated['sku'], 'barcode' => $validated['defaultVariantBarcode'] ?: null, 'option_signature' => 'default', 'cost' => null, 'price' => null, 'track_inventory' => $validated['trackInventory'], 'is_active' => true, 'deleted_at' => null];
             $variant = $defaultVariant;
 
             if ($variant !== null) {
@@ -248,47 +253,181 @@ class Form extends Component
         $this->redirectRoute('admin.products.edit', ['product' => $savedProduct], navigate: true);
     }
 
-    public function uploadImages(): void
+    public function _uploadErrored($name, $errorsInJson, $isMultiple): void
+    {
+        if (! in_array($name, ['newImage', 'primaryImage'], true)) {
+            $this->throwDefaultUploadError($name, $errorsInJson, $isMultiple);
+
+            return;
+        }
+
+        $uploadErrors = json_decode((string) $errorsInJson, true)['errors'] ?? [];
+        $uploadMessage = collect($uploadErrors)->flatten()->implode(' ');
+        $message = match (true) {
+            str_contains($uploadMessage, '10240'), str_contains($uploadMessage, 'kilobyte') => 'يجب ألا يتجاوز حجم الصورة 10 ميغابايت.',
+            str_contains($uploadMessage, 'mimes'), str_contains($uploadMessage, 'image') => 'صيغة الصورة يجب أن تكون JPG أو JPEG أو PNG أو WebP.',
+            default => 'تعذر رفع الصورة. تحقق من حدّ PHP لحجم الملف والطلب (upload_max_filesize وpost_max_size)، ثم أعد المحاولة.',
+        };
+
+        throw ValidationException::withMessages([$name => $message]);
+    }
+
+    public function uploadGalleryImage(): void
+    {
+        abort_unless($this->productId && auth()->user()->can('products.update'), 403);
+        $product = Product::query()->findOrFail($this->productId);
+        $validated = $this->validate([
+            'newImage' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ], [
+            'newImage.required' => 'اختر صورة للمعرض.',
+            'newImage.uploaded' => 'تعذر رفع الصورة. تحقق من حدّ PHP لحجم الملف والطلب (upload_max_filesize وpost_max_size)، ثم أعد المحاولة.',
+            'newImage.image' => 'يجب أن يكون الملف صورة صالحة.',
+            'newImage.mimes' => 'صيغة الصورة يجب أن تكون JPG أو JPEG أو PNG أو WebP.',
+            'newImage.max' => 'يجب ألا يتجاوز حجم الصورة 10 ميغابايت.',
+        ]);
+
+        $path = $validated['newImage']->store("products/{$product->id}", 'public');
+
+        if (! is_string($path)) {
+            throw ValidationException::withMessages(['newImage' => 'تعذر حفظ الصورة. تحقق من مساحة التخزين ثم أعد المحاولة.']);
+        }
+
+        try {
+            DB::transaction(function () use ($path, $product): void {
+                $lockedProduct = Product::query()->lockForUpdate()->findOrFail($product->id);
+                $imageCount = $lockedProduct->images()->count();
+
+                if ($imageCount >= 11) {
+                    throw ValidationException::withMessages(['newImage' => 'الحد الأقصى هو 11 صورة للمنتج: صورة رئيسية و10 صور للمعرض. احذف صورة قبل المتابعة.']);
+                }
+
+                $currentPrimary = $lockedProduct->images()->where('is_primary', true)->orderBy('id')->first();
+                $becomesPrimary = $imageCount === 0;
+
+                if ($currentPrimary === null && $imageCount > 0) {
+                    $currentPrimary = $lockedProduct->images()->orderBy('sort_order')->orderBy('id')->first();
+                }
+
+                if ($currentPrimary !== null) {
+                    $lockedProduct->images()->whereKeyNot($currentPrimary->id)->update(['is_primary' => false]);
+                    $currentPrimary->update(['is_primary' => true]);
+                }
+
+                $lockedProduct->images()->create([
+                    'disk' => 'public', 'path' => $path, 'alt_text' => $lockedProduct->name,
+                    'is_primary' => $becomesPrimary, 'sort_order' => (int) $lockedProduct->images()->max('sort_order') + 1,
+                ]);
+            }, attempts: 3);
+        } catch (\Throwable $exception) {
+            Storage::disk('public')->delete($path);
+
+            throw $exception;
+        }
+
+        $this->reset('newImage');
+        session()->flash('success', 'تم رفع صورة المنتج.');
+    }
+
+    public function uploadPrimaryImage(): void
     {
         abort_unless($this->productId && auth()->user()->can('products.update'), 403);
         $validated = $this->validate([
-            'newImages' => ['required', 'array', 'min:1', 'max:10'],
-            'newImages.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'primaryImage' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ], [
+            'primaryImage.required' => 'اختر صورة رئيسية للمنتج.',
+            'primaryImage.uploaded' => 'تعذر رفع الصورة الرئيسية. تحقق من حدّ PHP لحجم الملف والطلب (upload_max_filesize وpost_max_size)، ثم أعد المحاولة.',
+            'primaryImage.image' => 'يجب أن يكون الملف صورة صالحة.',
+            'primaryImage.mimes' => 'صيغة الصورة يجب أن تكون JPG أو JPEG أو PNG أو WebP.',
+            'primaryImage.max' => 'يجب ألا يتجاوز حجم الصورة 10 ميغابايت.',
         ]);
-        $product = Product::query()->withCount('images')->findOrFail($this->productId);
-        $nextOrder = (int) $product->images()->max('sort_order') + 1;
 
-        foreach ($validated['newImages'] as $image) {
-            $path = $image->store("products/{$product->id}", 'public');
-            $product->images()->create([
-                'disk' => 'public', 'path' => $path, 'alt_text' => $product->name,
-                'is_primary' => $product->images_count === 0 && $nextOrder === 1, 'sort_order' => $nextOrder++,
-            ]);
+        $product = Product::query()->findOrFail($this->productId);
+        $newPath = $validated['primaryImage']->store("products/{$product->id}", 'public');
+
+        if (! is_string($newPath)) {
+            throw ValidationException::withMessages(['primaryImage' => 'تعذر حفظ الصورة الرئيسية. تحقق من مساحة التخزين ثم أعد المحاولة.']);
         }
 
-        $this->reset('newImages');
-        session()->flash('success', 'تم رفع صور المنتج.');
+        try {
+            [$oldDisk, $oldPath] = DB::transaction(function () use ($product, $newPath): array {
+                $lockedProduct = Product::query()->lockForUpdate()->findOrFail($product->id);
+                $lockedPrimary = $lockedProduct->images()->where('is_primary', true)->first();
+
+                if ($lockedPrimary) {
+                    $oldDisk = $lockedPrimary->disk;
+                    $oldPath = $lockedPrimary->path;
+                    $lockedProduct->images()->whereKeyNot($lockedPrimary->id)->update(['is_primary' => false]);
+                    $lockedPrimary->update(['disk' => 'public', 'path' => $newPath, 'alt_text' => $lockedProduct->name, 'is_primary' => true]);
+
+                    return [$oldDisk, $oldPath];
+                }
+
+                if ($lockedProduct->images()->count() >= 11) {
+                    throw ValidationException::withMessages(['primaryImage' => 'الحد الأقصى هو 11 صورة للمنتج. احذف صورة قبل تعيين صورة رئيسية جديدة.']);
+                }
+
+                $lockedProduct->images()->create([
+                    'disk' => 'public', 'path' => $newPath, 'alt_text' => $lockedProduct->name,
+                    'is_primary' => true, 'sort_order' => 0,
+                ]);
+
+                return [null, null];
+            }, attempts: 3);
+        } catch (\Throwable $exception) {
+            Storage::disk('public')->delete($newPath);
+
+            throw $exception;
+        }
+
+        if ($oldPath && $oldDisk && ! ProductImage::query()->where('disk', $oldDisk)->where('path', $oldPath)->exists()) {
+            Storage::disk($oldDisk)->delete($oldPath);
+        }
+
+        $this->reset('primaryImage');
+        session()->flash('success', 'تم تحديث الصورة الرئيسية للمنتج.');
     }
 
     public function setPrimaryImage(int $imageId): void
     {
         abort_unless($this->productId && auth()->user()->can('products.update'), 403);
         DB::transaction(function () use ($imageId): void {
-            ProductImage::query()->where('product_id', $this->productId)->update(['is_primary' => false]);
-            ProductImage::query()->where('product_id', $this->productId)->findOrFail($imageId)->update(['is_primary' => true]);
+            $product = Product::query()->lockForUpdate()->findOrFail($this->productId);
+            $image = $product->images()->whereKey($imageId)->firstOrFail();
+
+            $product->images()->update(['is_primary' => false]);
+            $image->update(['is_primary' => true]);
         });
     }
 
     public function deleteImage(int $imageId): void
     {
         abort_unless($this->productId && auth()->user()->can('products.update'), 403);
-        $image = ProductImage::query()->where('product_id', $this->productId)->findOrFail($imageId);
-        Storage::disk($image->disk)->delete($image->path);
-        $wasPrimary = $image->is_primary;
-        $image->delete();
+        [$disk, $path, $wasPrimary, $remaining] = DB::transaction(function () use ($imageId): array {
+            $product = Product::query()->lockForUpdate()->findOrFail($this->productId);
+            $image = $product->images()->whereKey($imageId)->firstOrFail();
+            $wasPrimary = $image->is_primary;
+            $path = $image->path;
+            $disk = $image->disk;
+            $image->delete();
 
-        if ($wasPrimary) {
-            ProductImage::query()->where('product_id', $this->productId)->orderBy('sort_order')->first()?->update(['is_primary' => true]);
+            $remainingImages = ProductImage::query()->where('product_id', $product->id)->orderBy('sort_order')->orderBy('id')->get();
+
+            if ($remainingImages->isNotEmpty()) {
+                $primaryImage = $wasPrimary
+                    ? $remainingImages->first()
+                    : ($remainingImages->firstWhere('is_primary', true) ?? $remainingImages->first());
+
+                $product->images()->update(['is_primary' => false]);
+                $primaryImage->update(['is_primary' => true]);
+            }
+
+            return [$disk, $path, $wasPrimary, $product->images()->count() + 1];
+        });
+
+        $this->dispatch('product-image-deleted', primary: $wasPrimary, remaining: $remaining);
+
+        if (! ProductImage::query()->where('disk', $disk)->where('path', $path)->exists()) {
+            Storage::disk($disk)->delete($path);
         }
     }
 

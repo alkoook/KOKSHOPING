@@ -132,6 +132,9 @@ class ProductShow extends Component
             'variantAttributes' => $variantAttributes,
             'currentImage' => $currentImage,
             'currency' => $settings->get('currency.default', 'USD'),
+            'brandDisplayName' => app()->isLocale('ar')
+                ? $settings->get('brand.name.ar', $settings->get('brand.name.en', $settings->get('store.name', config('app.name'))))
+                : $settings->get('brand.name.en', $settings->get('store.name', config('app.name'))),
         ])
             ->layout('layouts.store', [
                 'title' => $this->product->seo_title ?: $this->product->name,

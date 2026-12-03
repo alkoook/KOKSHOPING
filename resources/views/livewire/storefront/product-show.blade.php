@@ -1,31 +1,40 @@
 <div class="store-shell store-product-page" data-meta-pixel-view-content data-meta-content-id="{{ $product->id }}" data-meta-content-name="{{ $product->name }}" data-meta-content-value="{{ $this->currentVariant?->effectivePrice() ?? $product->price }}" data-meta-content-currency="{{ $currency }}">
     <nav class="store-breadcrumbs" aria-label="مسار الصفحة"><a href="{{ route('storefront.home') }}" wire:navigate>الرئيسية</a><x-storefront.icon name="chevron" /><a href="{{ route('storefront.categories.show', $product->category) }}" wire:navigate>{{ $product->category->name }}</a><x-storefront.icon name="chevron" /><strong>{{ $product->name }}</strong></nav>
 
-    <header class="store-product-identity-mobile" data-store-reveal>
+    <header class="store-product-identity-mobile">
         <div class="store-product-overline"><a href="{{ route('storefront.categories.show', $product->category) }}" wire:navigate>{{ $product->category->name }}</a>@if($product->brand)<span>·</span><span>{{ $product->brand->name }}</span>@endif</div>
         <h1>{{ $product->name }}</h1>
         @if($product->short_description)<p>{{ $product->short_description }}</p>@endif
     </header>
 
     <div class="store-product-layout">
-        <section class="store-gallery" data-store-reveal>
+        @php $startImageId = $currentImage?->id ?? $product->images->first()?->id; @endphp
+        <section class="store-gallery" wire:key="product-gallery-{{ $startImageId ?? 'none' }}" x-data="{ active: {{ $startImageId ?? 'null' }}, imageIds: @js($product->images->pluck('id')->values()), touchStart: null, changeImage(step) { const index = this.imageIds.indexOf(this.active); const next = index + step; if (next >= 0 && next < this.imageIds.length) this.active = this.imageIds[next] }, beginSwipe(event) { this.touchStart = { x: event.clientX, y: event.clientY } }, endSwipe(event) { if (! this.touchStart) return; const dx = event.clientX - this.touchStart.x; const dy = event.clientY - this.touchStart.y; if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) this.changeImage(dx < 0 ? 1 : -1); this.touchStart = null } }">
             <div class="store-gallery-thumbs" aria-label="صور المنتج">
                 @forelse($product->images as $image)
-                    <button type="button" wire:click="chooseImage({{ $image->id }})" @class(['store-gallery-thumb', 'is-active' => $currentImage?->id === $image->id]) aria-pressed="{{ $currentImage?->id === $image->id ? 'true' : 'false' }}" aria-label="عرض صورة {{ $loop->iteration }}"><img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" loading="lazy" decoding="async"></button>
+                    <button type="button" x-on:click="active = {{ $image->id }}" @class(['store-gallery-thumb', 'is-active' => $startImageId === $image->id]) x-bind:class="{ 'is-active': active === {{ $image->id }} }" x-bind:aria-pressed="active === {{ $image->id }}" aria-label="عرض صورة {{ $loop->iteration }}"><img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" loading="lazy" decoding="async"></button>
                 @empty
                     <span class="store-gallery-index" aria-hidden="true">01 / 01</span>
                 @endforelse
             </div>
-            <div class="store-gallery-main">
-                @if($currentImage)
-                    <img wire:key="product-gallery-image-{{ $currentImage->id }}" class="store-gallery-current" src="{{ \Illuminate\Support\Facades\Storage::disk($currentImage->disk)->url($currentImage->path) }}" alt="{{ $currentImage->alt_text ?: $product->name }}">
-                @else
-                    <span class="store-image-fallback store-image-fallback-large"><x-storefront.icon name="image" /><span>الصورة قيد الإضافة</span><small>{{ $product->category->name }} / KOKSHOPING</small></span>
+            <div class="store-gallery-main" role="group" aria-roledescription="carousel" aria-label="معرض صور المنتج" tabindex="0" x-on:pointerdown="beginSwipe($event)" x-on:pointerup="endSwipe($event)" x-on:pointercancel="touchStart = null" x-on:keydown.arrow-right.prevent="changeImage(1)" x-on:keydown.arrow-left.prevent="changeImage(-1)">
+                @forelse($product->images as $image)
+                    <img class="store-gallery-current" x-show="active === {{ $image->id }}" @if($startImageId !== $image->id) style="display:none" @endif src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" decoding="async">
+                @empty
+                    <span class="store-image-fallback store-image-fallback-large"><x-storefront.icon name="image" /><span>الصورة قيد الإضافة</span><small>{{ $product->category->name }} / {{ $brandDisplayName }}</small></span>
+                @endforelse
+                @if($product->images->isNotEmpty())
+                    <div class="store-gallery-dots" role="group" aria-label="التنقل بين الصور">
+                        @foreach($product->images as $image)
+                            <button type="button" x-on:click="active = {{ $image->id }}" x-bind:class="{ 'is-active': active === {{ $image->id }} }" x-bind:aria-current="active === {{ $image->id }} ? 'true' : null" aria-label="الصورة {{ $loop->iteration }} من {{ $loop->count }}"></button>
+                        @endforeach
+                    </div>
+                    <span class="store-gallery-counter" aria-live="polite" x-text="(imageIds.indexOf(active) + 1) + ' / ' + imageIds.length"></span>
                 @endif
             </div>
         </section>
 
-        <section class="store-product-info" data-store-reveal>
+        <section class="store-product-info">
             <div class="store-product-heading store-product-heading-desktop">
                 <div class="store-product-overline"><a href="{{ route('storefront.categories.show', $product->category) }}" wire:navigate>{{ $product->category->name }}</a>@if($product->brand)<span>·</span><span>{{ $product->brand->name }}</span>@endif</div>
                 <h1>{{ $product->name }}</h1>
@@ -59,8 +68,14 @@
         </section>
     </div>
 
+    <div x-data="{ visible: false, observer: null, init() { const target = this.$root.closest('.store-product-page')?.querySelector('.store-purchase-area'); if (! target || ! ('IntersectionObserver' in window)) return; this.observer = new IntersectionObserver(([entry]) => { this.visible = ! entry.isIntersecting && entry.boundingClientRect.top < 0 }, { threshold: 0 }); this.observer.observe(target) }, destroy() { this.observer?.disconnect() } }" x-cloak x-show="visible" x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="translate-y-3 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" x-transition:leave="transition-[opacity,transform] duration-150 ease-in" x-transition:leave-start="translate-y-0 opacity-100" x-transition:leave-end="translate-y-3 opacity-0" class="store-sticky-purchase">
+        <div class="store-sticky-purchase-price"><x-storefront.price :amount="$this->currentVariant?->effectivePrice() ?? $product->price" :currency="$currency" size="large" /><small>{{ $this->currentVariant?->storefrontAvailabilityLabel() ?? 'اختر متغيراً للمتابعة' }}</small></div>
+        <label class="store-field store-sticky-quantity"><span class="sr-only">الكمية</span><input type="number" min="1" max="99" wire:model="quantity" class="store-input" inputmode="numeric" aria-label="الكمية"></label>
+        <button type="button" wire:click="addToCart" wire:loading.attr="disabled" @disabled(! $this->currentVariant || bccomp($this->currentVariant->availableQuantity(), '0', 4) <= 0) class="store-btn store-btn-primary"><x-storefront.icon name="cart" /><span>أضف</span></button>
+    </div>
+
     @if($product->description || $product->attributeValues->isNotEmpty())
-        <div class="store-product-details" data-store-reveal>
+        <div class="store-product-details">
             @if($product->description)<section><p class="store-kicker">عن المنتج</p><h2>التفاصيل</h2><div class="store-prose whitespace-pre-line">{{ $product->description }}</div></section>@endif
             @if($product->attributeValues->isNotEmpty())<section><p class="store-kicker">بيانات واضحة</p><h2>المواصفات</h2><dl class="store-spec-list">@foreach($product->attributeValues as $value)<div><dt>{{ $value->attribute->name }}</dt><dd>{{ $value->displayValue() }}</dd></div>@endforeach</dl></section>@endif
         </div>
