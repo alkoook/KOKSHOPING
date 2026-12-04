@@ -35,11 +35,27 @@ class AppServiceProvider extends ServiceProvider
             $brandDisplayName = app()->isLocale('ar')
                 ? ($storefrontSettings['brand.name.ar'] ?? $storefrontSettings['brand.name.en'] ?? $storefrontSettings['store.name'] ?? 'KOKSHOPING')
                 : ($storefrontSettings['brand.name.en'] ?? $storefrontSettings['store.name'] ?? 'KOKSHOPING');
+            $activeCategoryIds = [];
+
+            if (request()->routeIs('storefront.categories.show')) {
+                $categoryParameter = request()->route('category');
+                $currentCategory = $categoryParameter instanceof Category
+                    ? $categoryParameter
+                    : Category::query()->where('slug', $categoryParameter)->first(['id', 'parent_id']);
+
+                while ($currentCategory && count($activeCategoryIds) < 12 && ! in_array($currentCategory->id, $activeCategoryIds, true)) {
+                    $activeCategoryIds[] = $currentCategory->id;
+                    $currentCategory = $currentCategory->parent_id
+                        ? Category::query()->find($currentCategory->parent_id, ['id', 'parent_id'])
+                        : null;
+                }
+            }
 
             $view->with([
                 'storefrontSettings' => $storefrontSettings,
                 'brandDisplayName' => $brandDisplayName,
                 'brandColors' => $settings->brandColors(),
+                'activeCategoryIds' => $activeCategoryIds,
                 'navigationCategories' => Category::query()->publiclyVisible()
                     ->whereNull('parent_id')
                     ->orderBy('sort_order')

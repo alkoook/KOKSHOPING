@@ -1,4 +1,4 @@
-<div class="space-y-6" dir="rtl">
+<div class="accounting-config space-y-6" dir="rtl">
     <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-7">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
@@ -30,6 +30,33 @@
         </div>
         <p class="mt-3 text-xs text-slate-500 dark:text-slate-400">يظل USD اقتراحاً إعدادياً فقط إلى أن يختاره مسؤول مخول ويحفظه. الحفظ لا يفعّل المحاسبة، وبعد التفعيل لا يمكن تغيير العملة الوظيفية.</p>
     </section>
+
+    <div class="grid gap-6 xl:grid-cols-2">
+        @can('accounting.accounts.manage')
+            <form wire:submit="createAccount" class="kok-card grid gap-4 p-5 sm:grid-cols-2">
+                <div class="sm:col-span-2"><h2 class="font-black">إضافة حساب إلى الدليل</h2><p class="text-xs text-[var(--kok-muted)]">إنشاء الحساب لا يربطه تلقائياً ولا ينشئ رصيداً افتتاحياً.</p></div>
+                <label class="kok-field"><span class="kok-label">رمز الحساب</span><input wire:model="newAccountCode" class="kok-input" maxlength="40" dir="ltr" required>@error('newAccountCode')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                <label class="kok-field"><span class="kok-label">اسم الحساب</span><input wire:model="newAccountName" class="kok-input" required>@error('newAccountName')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                <label class="kok-field"><span class="kok-label">التصنيف</span><select wire:model="newAccountType" class="kok-input"><option value="asset">أصل</option><option value="liability">التزام</option><option value="equity">حقوق ملكية</option><option value="revenue">إيراد</option><option value="expense">مصروف</option></select></label>
+                <label class="kok-field"><span class="kok-label">الرصيد الطبيعي</span><select wire:model="newAccountBalance" class="kok-input"><option value="debit">مدين</option><option value="credit">دائن</option></select></label>
+                <label class="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" wire:model="newAccountControl" class="rounded"> حساب رقابي محمي من الترحيل اليدوي</label>
+                <button class="kok-btn kok-btn-primary sm:col-span-2" wire:loading.attr="disabled">إنشاء الحساب</button>
+            </form>
+        @endcan
+        <section class="kok-card space-y-4 p-5">
+            <div><h2 class="font-black">الفترات المالية</h2><p class="text-xs text-[var(--kok-muted)]">حدد التواريخ صراحةً؛ لا يُسمح بتداخل الفترات أو الترحيل إلى فترة مغلقة.</p></div>
+            @can('accounting.periods.manage')
+                <form wire:submit="createPeriod" class="grid gap-3 sm:grid-cols-2">
+                    <label class="kok-field sm:col-span-2"><span class="kok-label">اسم الفترة</span><input wire:model="periodName" class="kok-input" required>@error('periodName')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    <label class="kok-field"><span class="kok-label">تبدأ في</span><input type="date" wire:model="periodStartsOn" class="kok-input" required>@error('periodStartsOn')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    <label class="kok-field"><span class="kok-label">تنتهي في</span><input type="date" wire:model="periodEndsOn" class="kok-input" required>@error('periodEndsOn')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    <button class="kok-btn kok-btn-primary sm:col-span-2" wire:loading.attr="disabled">إنشاء الفترة</button>
+                </form>
+            @endcan
+            @error('periodStatus')<p class="text-xs text-red-600">{{ $message }}</p>@enderror
+            <div class="space-y-2">@forelse($periods as $period)<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--kok-border)] p-3 text-sm"><div><strong>{{ $period->name }}</strong><p class="text-xs text-[var(--kok-muted)]" dir="ltr">{{ $period->starts_on->format('Y-m-d') }} — {{ $period->ends_on->format('Y-m-d') }}</p></div><div class="flex items-center gap-2"><span class="kok-badge">{{ match($period->status) { \App\Enums\FinancialPeriodStatus::Open => 'مفتوحة', \App\Enums\FinancialPeriodStatus::SoftClosed => 'إغلاق مبدئي', \App\Enums\FinancialPeriodStatus::Closed => 'مغلقة' } }}</span>@can('accounting.periods.manage')@if($period->status === \App\Enums\FinancialPeriodStatus::Open)<button type="button" class="kok-btn kok-btn-secondary" wire:click="changePeriodStatus({{ $period->id }}, 'soft_closed')" wire:confirm="تأكيد الإغلاق المبدئي للفترة؟">إغلاق مبدئي</button>@elseif($period->status === \App\Enums\FinancialPeriodStatus::SoftClosed)<button type="button" class="kok-btn kok-btn-secondary" wire:click="changePeriodStatus({{ $period->id }}, 'open')" wire:confirm="إعادة فتح الفترة؟">إعادة فتح</button><button type="button" class="kok-btn kok-btn-danger" wire:click="changePeriodStatus({{ $period->id }}, 'closed')" wire:confirm="تأكيد الإغلاق النهائي؟ لا يمكن إعادة فتح الفترة بعده.">إغلاق نهائي</button>@endif@endcan</div></div>@empty<p class="text-sm text-[var(--kok-muted)]">لا توجد فترة مالية. أنشئ فترة قبل أي ترحيل.</p>@endforelse</div>
+        </section>
+    </div>
 
     <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
         <div class="border-b border-slate-200 p-5 dark:border-slate-700">

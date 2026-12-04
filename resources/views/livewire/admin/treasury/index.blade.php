@@ -1,0 +1,42 @@
+<div class="space-y-6" dir="rtl">
+    <x-page-header title="إدارة الخزينة" description="أرصدة وحركات مرتبطة بقيود محاسبية معتمدة؛ لا تُنشأ أرصدة تلقائياً." />
+
+    <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        @forelse($accounts as $account)
+            <article class="kok-card space-y-2 p-5"><div class="flex items-start justify-between gap-2"><h2 class="font-black">{{ $account->name }}</h2><span class="kok-badge">{{ match($account->type) { \App\Enums\TreasuryAccountType::Cashbox => 'صندوق', \App\Enums\TreasuryAccountType::Bank => 'مصرف', \App\Enums\TreasuryAccountType::Wallet => 'محفظة' } }}</span></div><p class="text-2xl font-black" dir="ltr">{{ $account->balance }} {{ $account->currency_code }}</p><p class="text-xs text-[var(--kok-muted)]">الرصيد الوظيفي: {{ $account->functional_balance }} · حساب الدليل {{ $account->ledgerAccount?->code }} · {{ $account->fund_ownership === \App\Enums\FundOwnership::ThirdParty ? 'أموال الغير' : 'أموال المنصة' }}</p></article>
+        @empty
+            <p class="kok-card p-5 text-sm text-[var(--kok-muted)]">لا توجد حسابات خزينة. أنشئ حسابًا بعد ضبط حساب رقابي وعملة نشطة.</p>
+        @endforelse
+    </section>
+
+    <div class="grid gap-6 xl:grid-cols-2">
+        @can('accounting.treasury.configure')
+            <form wire:submit="createAccount" class="kok-card grid gap-4 p-5 sm:grid-cols-2">
+                <div class="sm:col-span-2"><h2 class="font-black">حساب خزينة جديد</h2><p class="text-xs text-[var(--kok-muted)]">اختر حساب أصل رقابي مستقلًا لكل صندوق أو مصرف أو محفظة.</p></div>
+                <label class="kok-field sm:col-span-2"><span class="kok-label">الاسم</span><input wire:model="accountName" class="kok-input" required>@error('accountName')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                <label class="kok-field"><span class="kok-label">النوع</span><select wire:model="accountType" class="kok-input"><option value="cashbox">صندوق</option><option value="bank">حساب مصرفي</option><option value="wallet">محفظة / شام كاش</option></select></label>
+                <label class="kok-field"><span class="kok-label">ملكية الأموال</span><select wire:model="ownership" class="kok-input"><option value="platform">المنصة</option><option value="third_party">أموال الغير</option></select></label>
+                <label class="kok-field"><span class="kok-label">العملة</span><select wire:model="accountCurrency" class="kok-input">@foreach($currencies as $currency)<option value="{{ $currency->code }}">{{ $currency->code }} — {{ $currency->name }}</option>@endforeach</select></label>
+                <label class="kok-field"><span class="kok-label">الحساب الرقابي</span><select wire:model="ledgerAccountId" class="kok-input"><option value="">اختر الحساب</option>@foreach($ledgerAccounts as $ledger)<option value="{{ $ledger->id }}">{{ $ledger->code }} — {{ $ledger->name }}</option>@endforeach</select>@error('ledgerAccountId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                <button class="kok-btn kok-btn-primary sm:col-span-2" wire:loading.attr="disabled">إنشاء الحساب</button>
+            </form>
+        @endcan
+
+        @can('accounting.treasury.manage')
+            <form wire:submit="recordMovement" class="kok-card grid gap-4 p-5 sm:grid-cols-2">
+                <div class="sm:col-span-2"><h2 class="font-black">تسجيل حركة خزينة</h2><p class="text-xs text-[var(--kok-muted)]">الإيداع والسحب يتطلبان حسابًا مقابلًا صريحًا. التحويل بين حسابين من العملة والملكية نفسيهما.</p></div>
+                <label class="kok-field"><span class="kok-label">نوع الحركة</span><select wire:model.live="movementType" class="kok-input"><option value="deposit">إيداع / رصيد افتتاحي موثق</option><option value="withdrawal">سحب</option><option value="transfer">تحويل داخلي</option></select></label>
+                <label class="kok-field"><span class="kok-label">حساب الخزينة</span><select wire:model="sourceId" class="kok-input"><option value="">اختر الحساب</option>@foreach($accounts as $account)<option value="{{ $account->id }}">{{ $account->name }} — {{ $account->currency_code }}</option>@endforeach</select>@error('sourceId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                @if($movementType === 'transfer')<label class="kok-field"><span class="kok-label">الحساب المستلم</span><select wire:model="destinationId" class="kok-input"><option value="">اختر الحساب</option>@foreach($accounts as $account)<option value="{{ $account->id }}">{{ $account->name }} — {{ $account->currency_code }}</option>@endforeach</select>@error('destinationId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>@else<label class="kok-field"><span class="kok-label">الحساب المقابل</span><select wire:model="offsetAccountId" class="kok-input"><option value="">اختر الحساب بعد تحديد مصدر الأموال أو وجهتها</option>@foreach($offsetAccounts as $offset)<option value="{{ $offset->id }}">{{ $offset->code }} — {{ $offset->name }}</option>@endforeach</select>@error('offsetAccountId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>@endif
+                <label class="kok-field"><span class="kok-label">المبلغ</span><input wire:model="amount" inputmode="decimal" dir="ltr" class="kok-input" required>@error('amount')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                <label class="kok-field"><span class="kok-label">تاريخ القيد</span><input type="date" wire:model="movementDate" class="kok-input" required>@error('movementDate')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                @if($movementType !== 'transfer')<label class="kok-field"><span class="kok-label">فئة الليرة السورية عند اختيار حساب SYP</span><select wire:model="denomination" class="kok-input"><option value="new">الليرة الجديدة</option><option value="old">الليرة القديمة</option></select></label>@endif
+                @if($movementType === 'deposit')<label class="kok-field"><span class="kok-label">سعر الصرف المعتمد إن اختلفت العملة الوظيفية</span><select wire:model="exchangeRateId" class="kok-input"><option value="">لا يوجد / العملة الوظيفية نفسها</option>@foreach($rates as $rate)<option value="{{ $rate->id }}">{{ $rate->base_currency_code }} → {{ $rate->quote_currency_code }} · {{ $rate->rate }} · {{ $rate->effective_on->format('Y-m-d') }}</option>@endforeach</select></label>@endif
+                <label class="kok-field sm:col-span-2"><span class="kok-label">الوصف والمرجع</span><input wire:model="description" class="kok-input" required>@error('description')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                <button class="kok-btn kok-btn-primary sm:col-span-2" wire:confirm="تأكيد ترحيل الحركة والقيد المحاسبي؟" wire:loading.attr="disabled">ترحيل الحركة</button>
+            </form>
+        @endcan
+    </div>
+
+    <section class="space-y-3"><h2 class="text-lg font-black">سجل الحركات</h2><div class="kok-table-wrap overflow-x-auto"><table class="kok-table min-w-[700px]"><thead><tr><th>التاريخ</th><th>الحساب</th><th>النوع</th><th>المبلغ</th><th>الرصيد بعد الحركة</th><th>القيد</th><th>الوصف</th></tr></thead><tbody>@forelse($movements as $movement)<tr><td dir="ltr">{{ $movement->occurred_on->format('Y-m-d') }}</td><td>{{ $movement->treasuryAccount?->name }}</td><td>{{ match($movement->type) { \App\Enums\TreasuryMovementType::Deposit => 'إيداع', \App\Enums\TreasuryMovementType::Withdrawal => 'سحب', \App\Enums\TreasuryMovementType::TransferIn => 'تحويل وارد', \App\Enums\TreasuryMovementType::TransferOut => 'تحويل صادر', \App\Enums\TreasuryMovementType::ExchangeIn => 'صرف وارد', \App\Enums\TreasuryMovementType::ExchangeOut => 'صرف صادر', \App\Enums\TreasuryMovementType::PaymentReceipt => 'قبض', \App\Enums\TreasuryMovementType::PaymentDisbursement => 'صرف دفعة', \App\Enums\TreasuryMovementType::Reversal => 'عكس' } }}</td><td dir="ltr">{{ $movement->direction === 'out' ? '−' : '+' }}{{ $movement->original_amount }} {{ $movement->treasuryAccount?->currency_code }}</td><td dir="ltr">{{ $movement->balance_after }}</td><td dir="ltr">{{ $movement->journalEntry?->entry_number ?? '—' }}</td><td>{{ $movement->description ?: '—' }}</td></tr>@empty<tr><td colspan="7">لا توجد حركات خزينة مسجلة.</td></tr>@endforelse</tbody></table></div>{{ $movements->links() }}</section>
+</div>

@@ -1,0 +1,33 @@
+.invoice-thermal-document { display: none; }
+@media print {
+    .admin-content > div:has(> .invoice-thermal-document) > :not(.invoice-thermal-document):not(style) { display: none !important; }
+    body:has(.invoice-thermal-document) :is(.admin-sidebar,.admin-topbar,.admin-sidebar-backdrop,.admin-toast-stack) { display: none !important; }
+    body:has(.invoice-thermal-document) { background: white !important; margin: 0 !important; }
+    body:has(.invoice-thermal-document) :is(.admin-shell,.admin-workspace,.admin-content,main) { display: block !important; width: auto !important; min-width: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
+    .invoice-thermal-document, .invoice-thermal-document * { visibility: visible !important; }
+    body:has(.invoice-thermal-document) .invoice-thermal-document { position: static !important; display: block !important; box-sizing: border-box !important; width: var(--thermal-content) !important; max-width: var(--thermal-content) !important; margin-inline: auto !important; padding: 0 !important; background: #fff !important; color: #000 !important; font-family: 'Readex Pro', Tahoma, sans-serif !important; font-size: var(--thermal-font) !important; line-height: 1.4 !important; overflow: visible !important; }
+    .invoice-thermal-document * { box-sizing: border-box !important; max-width: 100% !important; overflow-wrap: anywhere !important; color: #000 !important; box-shadow: none !important; }
+    .invoice-thermal-document .invoice-print-header { display: block !important; border-block-end: 1px dashed #000 !important; padding-block-end: 2mm !important; }
+    .invoice-thermal-document .invoice-print-brand { display: block !important; max-width: 100% !important; text-align: center !important; }
+    .invoice-thermal-document .invoice-print-logo { display: block !important; max-width: 32mm !important; max-height: 16mm !important; margin: 0 auto 2mm !important; }
+    .invoice-thermal-document .invoice-print-brand h1 { font-size: 1.25em !important; margin: 0 !important; }
+    .invoice-thermal-document .invoice-print-title { min-width: 0 !important; text-align: center !important; }
+    .invoice-thermal-document .invoice-print-title h2 { font-size: 1.12em !important; margin: 2mm 0 1mm !important; }
+    .invoice-thermal-document .invoice-print-party { margin: 2mm 0 !important; padding: 2mm 0 !important; border: 0 !important; border-block-end: 1px dashed #000 !important; }
+    .invoice-thermal-document .invoice-print-party h3 { font-size: 1em !important; }
+    .invoice-thermal-document .invoice-print-table { table-layout: fixed !important; width: 100% !important; margin: 2mm 0 !important; border-collapse: collapse !important; font-size: .85em !important; }
+    .invoice-thermal-document .invoice-print-table th, .invoice-thermal-document .invoice-print-table td { border: 0 !important; border-block-end: 1px dashed #777 !important; padding: 1mm .5mm !important; background: white !important; text-align: start !important; vertical-align: top !important; }
+    .invoice-thermal-document .invoice-print-table th:first-child, .invoice-thermal-document .invoice-print-table td:first-child { width: 42% !important; }
+    .invoice-thermal-document .invoice-print-table th:nth-child(2), .invoice-thermal-document .invoice-print-table td:nth-child(2) { width: 32% !important; }
+    .invoice-thermal-document .invoice-print-table th:last-child, .invoice-thermal-document .invoice-print-table td:last-child { width: 26% !important; }
+    .invoice-thermal-document .invoice-print-table small { display: block !important; font-size: .75em !important; }
+    .invoice-thermal-document .invoice-print-totals { width: 100% !important; margin: 2mm 0 !important; }
+    .invoice-thermal-document .invoice-print-totals > div { gap: 1mm !important; border-block-end: 1px dashed #777 !important; padding: 1mm 0 !important; }
+    .invoice-thermal-document .invoice-print-grand-total { border-block: 2px solid #000 !important; font-size: 1.12em !important; }
+    .invoice-thermal-document .invoice-print-payments { margin-block-start: 2mm !important; }
+    .invoice-thermal-document .invoice-thermal-payment { display: flex !important; justify-content: space-between !important; gap: 1mm !important; border-block-end: 1px dashed #777 !important; padding: 1mm 0 !important; font-size: .85em !important; }
+    .invoice-thermal-document .invoice-print-payments .invoice-print-table { font-size: .72em !important; }
+    .invoice-thermal-document .invoice-print-footer { margin-block-start: 3mm !important; border-block-start: 1px dashed #000 !important; padding-block-start: 2mm !important; }
+    .invoice-thermal-document :is(.invoice-print-notes,.invoice-print-footer) { white-space: pre-wrap !important; }
+    .invoice-thermal-document :is(tr,.invoice-print-header,.invoice-print-party,.invoice-print-totals > div) { break-inside: avoid !important; }
+}

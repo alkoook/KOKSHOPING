@@ -42,6 +42,7 @@ class Index extends Component
 
         $product->delete();
         session()->flash('success', 'تم حذف المنتج.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم حذف المنتج.');
     }
 
     public function render(): View

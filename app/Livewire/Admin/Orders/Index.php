@@ -22,6 +22,7 @@ class Index extends Component
         abort_unless(auth()->user()->can('orders.update'), 403);
         $service->transition(Order::query()->findOrFail($orderId), OrderStatus::from($status), auth()->user());
         session()->flash('success', 'تم تحديث حالة الطلب.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث حالة الطلب.');
     }
 
     public function render(): View

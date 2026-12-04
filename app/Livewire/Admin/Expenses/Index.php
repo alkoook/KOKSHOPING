@@ -77,6 +77,7 @@ class Index extends Component
         $audit->record('expense.created', $expense, auth()->user(), newValues: $expense->only(['expense_number', 'expense_category_id', 'expense_date', 'currency', 'amount', 'payment_method', 'description']), request: request());
         $this->reset(['categoryId', 'amount', 'description', 'notes', 'attachments', 'showForm']);
         session()->flash('success', 'تم تسجيل المصروف.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم تسجيل المصروف.');
     }
 
     public function render(): View

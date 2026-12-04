@@ -17,7 +17,10 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RolePermissionSeeder::class,
             ReferenceDataSeeder::class,
-            AdminUserSeeder::class,
         ]);
+
+        if (app()->environment(['local', 'testing'])) {
+            $this->call(AdminUserSeeder::class);
+        }
     }
 }

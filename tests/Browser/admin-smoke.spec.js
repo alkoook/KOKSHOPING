@@ -111,11 +111,10 @@ test('administrator can use the RTL interface across desktop and mobile', async 
     await page.locator('#global-search').fill('');
     await expect(page.locator('.admin-search-results')).toHaveCount(0);
 
-    await page.locator('button[aria-label="تفضيلات المظهر"]').click();
-    await expect(page.locator('.admin-theme-popover')).toBeVisible();
-    await expect.poll(() => page.locator('.admin-theme-popover').evaluate(element => getComputedStyle(element).opacity)).toBe('1');
-    await page.screenshot({ path: 'storage/app/browser-proof/final/admin-shell/theme-preferences-open-1440.png' });
-    await page.keyboard.press('Escape');
+    await expect(page.locator('.admin-theme-switch')).toBeVisible();
+    await page.getByRole('button', { name: 'المظهر الداكن' }).click();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await page.getByRole('button', { name: 'المظهر الفاتح' }).click();
 
     await page.locator('button[aria-label="قائمة الحساب"]').click();
     await expect(page.locator('.admin-account-popover')).toBeVisible();
@@ -157,6 +156,16 @@ test('administrator can use the RTL interface across desktop and mobile', async 
     }));
 
     expect(pageWidth.scroll).toBeLessThanOrEqual(pageWidth.client + 1);
+
+    for (const route of ['/admin/orders', '/admin/products/create']) {
+        await page.goto(route);
+        const width = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+        expect(width.scroll, `${route} should not overflow at 390px`).toBeLessThanOrEqual(width.client + 1);
+        await page.locator('button[aria-label="فتح القائمة"]').click();
+        await expect(page.locator('#admin-sidebar')).toHaveClass(/is-open/);
+        await page.locator('.admin-sidebar-backdrop').click({ position: { x: 10, y: 200 } });
+        await expect(page.locator('#admin-sidebar')).not.toHaveClass(/is-open/);
+    }
 
     await page.setViewportSize({ width: 320, height: 844 });
     await page.goto('/admin/dashboard');

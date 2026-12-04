@@ -67,11 +67,11 @@ test('mobile storefront drawer is teleported above page content and locks scroll
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
 
-    await page.evaluate(() => window.KokTheme.setMode('dark', { transition: false }));
+    await page.evaluate(() => window.KokStoreTheme.setMode('crimson'));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('.store-header-main button[aria-controls="store-mobile-menu"]').click();
     await expect(panel).toBeVisible();
-    await expect(panel).toHaveCSS('background-color', 'rgb(23, 19, 58)');
+    await expect(panel).toHaveCSS('background-color', 'rgb(21, 21, 25)');
     expect(pageErrors).toEqual([]);
 });
 

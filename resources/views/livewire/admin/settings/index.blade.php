@@ -1,14 +1,19 @@
-<div class="space-y-6">
+<div class="admin-settings-page space-y-6">
     <x-page-header title="الإعدادات" description="إدارة إعدادات المنصة والمتجر العام من مكان واحد." />
 
+    <nav class="admin-settings-tabs kok-card flex gap-2 p-2" aria-label="أقسام الإعدادات" x-data="{ active: 'general', go(id) { this.active = id; document.getElementById(id)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' }) }, sync() { const sections = [...document.querySelectorAll('.admin-settings-page section[id]')]; this.active = [...sections].reverse().find(section => section.getBoundingClientRect().top <= 165)?.id || 'general' } }" x-on:scroll.window.throttle.100ms="sync()" x-init="sync()">
+        @foreach(['general' => 'عام', 'storefront' => 'واجهة المتجر', 'branding' => 'الهوية', 'payments' => 'المدفوعات', 'notifications' => 'الإشعارات', 'telegram-settings' => 'Telegram', 'printing' => 'الفواتير والطباعة', 'marketing' => 'التسويق'] as $anchor => $label)
+            <button type="button" class="kok-btn kok-btn-secondary text-xs" x-on:click="go(@js($anchor))" x-bind:class="{ 'is-active': active === @js($anchor) }" x-bind:aria-current="active === @js($anchor) ? 'location' : null">{{ $label }}</button>
+        @endforeach
+    </nav>
     <form wire:submit="save" class="space-y-6">
-        <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
+        <section id="general" class="kok-card grid gap-4 p-5 md:grid-cols-2">
             <div class="md:col-span-2"><h2 class="font-black">الإعدادات العامة والمالية</h2></div>
             <label class="kok-field"><span class="kok-label">العملة الافتراضية</span><input wire:model="currency" maxlength="3" dir="ltr" class="kok-input">@error('currency')<small class="text-red-600">{{ $message }}</small>@enderror</label>
             <label class="kok-field"><span class="kok-label">اللغة الافتراضية</span><select wire:model="defaultLocale" class="kok-input"><option value="ar">العربية</option><option value="en">English</option></select></label>
         </section>
 
-        <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
+        <section id="branding" class="kok-card grid gap-4 p-5 md:grid-cols-2">
             <div class="md:col-span-2">
                 <h2 class="font-black">هوية العلامة التجارية</h2>
                 <p class="mt-1 text-xs text-[var(--kok-muted)]">معاينة الملفات والصور المختارة غير محفوظة حتى الضغط على زر الحفظ.</p>
@@ -53,7 +58,7 @@
             @endforeach
         </section>
 
-        <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
+        <section id="storefront" class="kok-card grid gap-4 p-5 md:grid-cols-2">
             <div class="md:col-span-2"><h2 class="font-black">معلومات المتجر</h2><p class="mt-1 text-xs text-[var(--kok-muted)]">تظهر بيانات التواصل والموقع في تذييل المتجر؛ رقم التسجيل يبقى محفوظاً ضمن إعدادات الإدارة.</p></div>
             <label class="kok-field"><span class="kok-label">الاسم القانوني / التجاري</span><input wire:model="storeInfo.legal_name" class="kok-input"></label>
             <label class="kok-field"><span class="kok-label">هاتف التواصل</span><input wire:model="storeInfo.phone" dir="ltr" class="kok-input"></label>
@@ -76,7 +81,7 @@
             <label class="kok-field md:col-span-2"><span class="kok-label">نص التذييل</span><textarea wire:model="storefront.footer_text" rows="2" class="kok-input"></textarea></label>
         </section>
 
-        <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
+        <section id="payments" class="kok-card grid gap-4 p-5 md:grid-cols-2">
             <div class="md:col-span-2"><h2 class="font-black">تعليمات الدفع</h2></div>
             <label class="kok-field"><span class="kok-label">وجهة التحويل في Sham Cash</span><input wire:model="storefront.sham_cash_destination" dir="ltr" class="kok-input"><small>إذا بقيت فارغة، يتوقف إنشاء الطلبات بوضوح.</small></label>
             <label class="kok-field"><span class="kok-label">خزينة ShamCash (USD)</span><select wire:model="storefront.sham_cash_treasury_account_id_usd" class="kok-input"><option value="">اختر الخزينة</option>@foreach($treasuryAccounts->where('currency_code', 'USD') as $account)<option value="{{ $account->id }}">{{ $account->name }} — {{ $account->ledgerAccount?->code }}</option>@endforeach</select>@error('storefront.sham_cash_treasury_account_id_usd')<small class="text-red-600">{{ $message }}</small>@enderror</label>
@@ -85,7 +90,7 @@
             <label class="kok-field"><span class="kok-label">تعليمات الدفع</span><textarea wire:model="storefront.sham_cash_instructions" rows="3" class="kok-input"></textarea></label>
         </section>
 
-        <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
+        <section id="marketing" class="kok-card grid gap-4 p-5 md:grid-cols-2">
             <div class="md:col-span-2"><h2 class="font-black">الظهور في محركات البحث</h2></div>
             <label class="kok-field"><span class="kok-label">عنوان SEO</span><input wire:model="storefront.seo_title" class="kok-input"></label>
             <label class="kok-field"><span class="kok-label">وصف SEO</span><textarea wire:model="storefront.seo_description" rows="2" class="kok-input"></textarea></label>
@@ -111,9 +116,9 @@
             <label class="kok-field"><span class="kok-label">المظهر</span><select wire:model="preferredTheme" x-on:change="window.KokTheme.setMode($event.target.value)" class="kok-input"><option value="system">حسب النظام</option><option value="light">فاتح</option><option value="dark">داكن</option></select></label>
         </section>
 
-        <section class="kok-card grid gap-4 p-5 md:grid-cols-2">
+        <section id="printing" class="kok-card grid gap-4 p-5 md:grid-cols-2">
             <div class="md:col-span-2">
-                <h2 class="font-black">إعدادات الفواتير والطباعة A4</h2>
+                <h2 class="font-black">إعدادات الفواتير والطباعة الحرارية</h2>
                 <p class="mt-1 text-xs text-[var(--kok-muted)]">تُحفظ هوية البائع وتنسيق المستند كلقطة ثابتة عند اعتماد الفاتورة. التغييرات لا تعدّل الفواتير المعتمدة سابقاً.</p>
             </div>
             <label class="kok-field"><span class="kok-label">اسم البائع على الفاتورة</span><input wire:model="invoiceSettings.seller_name" class="kok-input" placeholder="يستخدم الاسم التجاري عند تركه فارغاً"></label>
@@ -156,6 +161,12 @@
             <label class="kok-field md:col-span-2"><span class="kok-label">الشروط والملاحظات</span><textarea wire:model="invoiceSettings.terms" rows="3" class="kok-input"></textarea></label>
             <label class="kok-field"><span class="kok-label">تنسيق التاريخ</span><select wire:model="invoiceSettings.date_format" class="kok-input"><option value="Y-m-d">YYYY-MM-DD</option><option value="d/m/Y">DD/MM/YYYY</option><option value="d-m-Y">DD-MM-YYYY</option></select></label>
             <label class="kok-field"><span class="kok-label">تنسيق الأرقام</span><select wire:model="invoiceSettings.number_format" class="kok-input"><option value="western">123,456.78</option><option value="arabic">١٢٣٬٤٥٦٫٧٨</option></select></label>
+            <div class="md:col-span-2"><h3 class="font-bold">الطباعة الحرارية</h3><p class="text-xs text-[var(--kok-muted)]">تُطبق على فواتير البيع والشراء. عاين فاتورة من صفحة التفاصيل بعد الحفظ.</p></div>
+            <label class="kok-field"><span class="kok-label">عرض الورق</span><select wire:model="invoiceSettings.thermal_width" class="kok-input"><option value="80">80 مم</option><option value="72">72 مم</option><option value="58">58 مم</option></select></label>
+            <label class="kok-field"><span class="kok-label">عرض المحتوى (مم)</span><input type="number" min="40" max="80" wire:model="invoiceSettings.thermal_content_width" class="kok-input">@error('invoiceSettings.thermal_content_width')<small class="text-red-600">{{ $message }}</small>@enderror</label>
+            <label class="kok-field"><span class="kok-label">الهامش (مم)</span><input type="number" min="0" max="9" wire:model="invoiceSettings.thermal_margin" class="kok-input"></label>
+            <label class="kok-field"><span class="kok-label">حجم الخط (نقطة)</span><input type="number" min="8" max="14" wire:model="invoiceSettings.thermal_font_size" class="kok-input"></label>
+            <div class="md:col-span-2 rounded-xl border border-[var(--kok-border)] bg-[var(--kok-surface-2)] p-4" x-data="{ width: $wire.entangle('invoiceSettings.thermal_width'), fontSize: $wire.entangle('invoiceSettings.thermal_font_size') }"><p class="mb-3 text-xs font-bold">معاينة تقريبية لمقاس الإيصال — البيانات تجريبية</p><div class="mx-auto max-w-full bg-white p-3 text-black shadow-md" x-bind:style="`width: ${width}mm; font-size: ${fontSize}pt`" dir="rtl"><h3 class="border-b border-dashed border-black pb-2 text-center font-black">{{ $brand['name_ar'] }}</h3><p class="py-2 text-center">فاتورة تجريبية</p><div class="flex justify-between border-t border-dashed border-black py-2"><span>صنف تجريبي × 1</span><span>10.00</span></div><div class="flex justify-between border-t border-black pt-2 font-black"><span>الإجمالي</span><span>10.00</span></div></div></div>
             @foreach(['show_logo' => 'إظهار الشعار', 'show_seller' => 'إظهار بيانات البائع', 'show_customer' => 'إظهار بيانات العميل / المورد', 'show_tax_registration' => 'إظهار رقم التسجيل', 'show_signature_stamp' => 'إظهار التوقيع والختم'] as $key => $label)
                 <label class="flex items-center gap-3 rounded-xl border border-[var(--kok-border)] p-3 text-sm"><input type="checkbox" value="1" wire:model="invoiceSettings.{{ $key }}" class="rounded border-[var(--kok-border)] text-indigo-600 focus:ring-indigo-500"><span>{{ $label }}</span></label>
             @endforeach
@@ -166,4 +177,6 @@
             <button class="kok-btn kok-btn-primary" wire:loading.attr="disabled">حفظ الإعدادات</button>
         </div>
     </form>
+    <section id="notifications" class="kok-card p-5"><h2 class="font-black">🔔 الإشعارات</h2><p class="text-sm text-[var(--kok-muted)]">تظهر الإشعارات والطلبات الجديدة في شريط الإدارة. يمكن تشغيل صوت الطلبات من قائمة الطلبات الجديدة.</p></section>
+    @can('settings.manage')<livewire:admin.settings.telegram />@endcan
 </div>

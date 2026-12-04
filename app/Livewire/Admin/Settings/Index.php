@@ -8,6 +8,7 @@ use App\Enums\FundOwnership;
 use App\Models\Account;
 use App\Models\AccountingControlAccount;
 use App\Models\TreasuryAccount;
+use App\Services\AdminNotificationService;
 use App\Services\AuditService;
 use App\Services\StorefrontSettings;
 use Illuminate\Contracts\View\View;
@@ -107,6 +108,7 @@ class Index extends Component
             'invoice.seller_name', 'invoice.seller_address', 'invoice.seller_phone', 'invoice.seller_email', 'invoice.seller_registration',
             'invoice.footer', 'invoice.terms', 'invoice.show_logo', 'invoice.show_seller', 'invoice.show_customer',
             'invoice.show_tax_registration', 'invoice.show_signature_stamp', 'invoice.date_format', 'invoice.number_format',
+            'invoice.thermal_width', 'invoice.thermal_content_width', 'invoice.thermal_margin', 'invoice.thermal_font_size',
         ];
         $values = $settings->valuesForAdmin($keys);
         $this->storeName = $values['brand.name.en'] ?? $values['store.name'] ?? 'KOKSHOPING';
@@ -156,6 +158,10 @@ class Index extends Component
             'show_signature_stamp' => (string) ($values['invoice.show_signature_stamp'] ?? '0'),
             'date_format' => (string) ($values['invoice.date_format'] ?? 'Y-m-d'),
             'number_format' => (string) ($values['invoice.number_format'] ?? 'western'),
+            'thermal_width' => (string) ($values['invoice.thermal_width'] ?? '80'),
+            'thermal_content_width' => (string) ($values['invoice.thermal_content_width'] ?? '72'),
+            'thermal_margin' => (string) ($values['invoice.thermal_margin'] ?? '4'),
+            'thermal_font_size' => (string) ($values['invoice.thermal_font_size'] ?? '10'),
         ];
     }
 
@@ -228,6 +234,10 @@ class Index extends Component
             'invoiceSettings.show_signature_stamp' => ['required', 'boolean'],
             'invoiceSettings.date_format' => ['required', Rule::in(['Y-m-d', 'd/m/Y', 'd-m-Y'])],
             'invoiceSettings.number_format' => ['required', Rule::in(['western', 'arabic'])],
+            'invoiceSettings.thermal_width' => ['required', Rule::in(['80', '72', '58'])],
+            'invoiceSettings.thermal_content_width' => ['required', 'integer', 'between:40,80'],
+            'invoiceSettings.thermal_margin' => ['required', 'integer', 'between:0,9'],
+            'invoiceSettings.thermal_font_size' => ['required', 'integer', 'between:8,14'],
             'invoiceLogoUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:3072'],
             'invoiceAlternateLogoUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:3072'],
             'invoiceSignatureUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
@@ -235,6 +245,9 @@ class Index extends Component
         ]);
 
         $this->validateShamCashAccountingSettings($validated['storefront']);
+        if ((int) $validated['invoiceSettings']['thermal_content_width'] + 2 * (int) $validated['invoiceSettings']['thermal_margin'] > (int) $validated['invoiceSettings']['thermal_width']) {
+            throw ValidationException::withMessages(['invoiceSettings.thermal_content_width' => 'عرض المحتوى مع الهوامش يتجاوز عرض الورق.']);
+        }
 
         $assetSettingKeys = $settings->assetSettingKeys();
         $oldAssetPaths = $settings->valuesForAdmin(array_values($assetSettingKeys));
@@ -286,6 +299,10 @@ class Index extends Component
             'invoice.show_signature_stamp' => (string) (int) $validated['invoiceSettings']['show_signature_stamp'],
             'invoice.date_format' => $validated['invoiceSettings']['date_format'],
             'invoice.number_format' => $validated['invoiceSettings']['number_format'],
+            'invoice.thermal_width' => $validated['invoiceSettings']['thermal_width'],
+            'invoice.thermal_content_width' => $validated['invoiceSettings']['thermal_content_width'],
+            'invoice.thermal_margin' => $validated['invoiceSettings']['thermal_margin'],
+            'invoice.thermal_font_size' => $validated['invoiceSettings']['thermal_font_size'],
         ];
         foreach (self::STOREFRONT_KEYS as $property => $key) {
             if (in_array($property, ['contact_phone', 'contact_address'], true)) {
@@ -358,6 +375,8 @@ class Index extends Component
             throw $exception;
         }
 
+        app(AdminNotificationService::class)->publish('admin.settings:'.now()->format('Uu'), 'general', 'تحديث الإعدادات', 'تم حفظ إعدادات الإدارة.', null, null, 'administrative');
+
         foreach ($assetSettingKeys as $settingKey) {
             $oldPath = $oldAssetPaths[$settingKey] ?? null;
             $newPath = $storeSettings[$settingKey] ?? $oldPath;
@@ -380,6 +399,7 @@ class Index extends Component
 
         session()->flash('theme_mode', $validated['preferredTheme']);
         session()->flash('success', 'تم حفظ الإعدادات.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم حفظ الإعدادات.');
         $this->redirectRoute('admin.settings.index', navigate: true);
     }
 
@@ -397,6 +417,7 @@ class Index extends Component
         $settings->update([$settingKey => null], $audit, auth()->user());
         $settings->deleteAssetIfUnreferenced($path);
         session()->flash('success', 'تم حذف الملف المحفوظ.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم حذف الملف المحفوظ.');
     }
 
     public function removeInvoiceAsset(string $assetName, StorefrontSettings $settings, AuditService $audit): void
@@ -419,6 +440,7 @@ class Index extends Component
         $settings->update([$settingKey => null], $audit, auth()->user());
         $settings->deleteInvoiceAssetIfUnreferenced($path);
         session()->flash('success', 'تم حذف ملف الفاتورة المحفوظ.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم حذف ملف الفاتورة المحفوظ.');
     }
 
     /** @param array<string, mixed> $storefront */

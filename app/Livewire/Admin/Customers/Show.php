@@ -2,10 +2,12 @@
 
 namespace App\Livewire\Admin\Customers;
 
-use App\Enums\DocumentStatus;
 use App\Models\Customer;
+use App\Models\OpenItem;
 use App\Models\Order;
 use App\Models\SalesInvoice;
+use App\Models\SettlementPayment;
+use App\Services\PartyAccountSummaryService;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -59,17 +61,21 @@ class Show extends Component
         ]);
         $this->reset(['addressLabel', 'line1', 'line2', 'city', 'region', 'postalCode']);
         session()->flash('success', 'تمت إضافة عنوان العميل.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تمت إضافة عنوان العميل.');
     }
 
     public function render(): View
     {
         $customer = $this->customer()->load('addresses');
-        $financial = SalesInvoice::query()->whereBelongsTo($customer)->where('status', DocumentStatus::Posted)
-            ->selectRaw('COALESCE(SUM(grand_total), 0) sales, COALESCE(SUM(paid_total), 0) paid, COALESCE(SUM(refunded_total), 0) refunded, COUNT(*) documents')->firstOrFail();
+        $balances = app(PartyAccountSummaryService::class)->summarize($customer);
+        $openItems = OpenItem::query()->where('party_type', $customer->getMorphClass())->where('party_id', $customer->id)
+            ->whereNotIn('status', ['draft', 'cancelled'])->latest('recognized_on')->limit(15)->get();
+        $settlements = SettlementPayment::query()->where('party_type', $customer->getMorphClass())->where('party_id', $customer->id)
+            ->whereIn('status', ['posted', 'partially_applied', 'applied'])->latest('paid_on')->limit(15)->get();
         $invoices = SalesInvoice::query()->whereBelongsTo($customer)->with('warehouse:id,name')->latest('invoice_date')->paginate(10, pageName: 'invoicesPage');
         $orders = Order::query()->whereBelongsTo($customer)->withCount('items')->latest('id')->paginate(10, pageName: 'ordersPage');
 
-        return view('livewire.admin.customers.show', compact('customer', 'financial', 'invoices', 'orders'))
+        return view('livewire.admin.customers.show', compact('customer', 'balances', 'openItems', 'settlements', 'invoices', 'orders'))
             ->layout('layouts.app', ['title' => $customer->name]);
     }
 

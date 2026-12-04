@@ -42,8 +42,7 @@ test('Admin theme remains deterministic through navigation, tabs, Livewire, and 
     await page.goto('/admin/dashboard');
     await expect(page).toHaveURL(/\/admin\/dashboard$/);
 
-    await page.locator('button[aria-label="تفضيلات المظهر"]').click();
-    await page.getByRole('menuitemradio', { name: 'داكن' }).click();
+    await page.getByRole('button', { name: 'المظهر الداكن' }).click();
     await expectTheme(page, 'dark', 'dark');
     await expectTheme(secondTab, 'dark', 'dark');
 

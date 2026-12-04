@@ -2,8 +2,8 @@
 
 namespace App\Livewire\Admin\SalesInvoices;
 
-use App\Enums\PaymentMethod;
 use App\Enums\FundOwnership;
+use App\Enums\PaymentMethod;
 use App\Enums\SypDenomination;
 use App\Models\PaymentAllocation;
 use App\Models\SalesInvoice;
@@ -73,6 +73,7 @@ class Show extends Component
             $service->post($this->invoice(), auth()->user(), $this->controlTransferredConfirmed);
             $this->controlTransferredConfirmed = false;
             session()->flash('success', 'تم اعتماد الفاتورة وخصم المخزون.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم اعتماد الفاتورة وخصم المخزون.');
         } catch (DomainException $exception) {
             $this->addError('invoice', $exception->getMessage());
         }
@@ -109,6 +110,7 @@ class Show extends Component
             $this->reset(['paymentAmount', 'paymentReference', 'paymentNotes']);
             $this->paymentKey = (string) Str::uuid();
             session()->flash('success', 'تم تسجيل الدفعة وتحديث رصيد الفاتورة.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم تسجيل الدفعة وتحديث رصيد الفاتورة.');
         } catch (DomainException $exception) {
             $this->addError('paymentAmount', $exception->getMessage());
         }
@@ -131,6 +133,7 @@ class Show extends Component
             $this->reset('refundAmount');
             $this->refundKey = (string) Str::uuid();
             session()->flash('success', 'تم تسجيل رد المبلغ ماليًا.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم تسجيل رد المبلغ ماليًا.');
         } catch (DomainException $exception) {
             $this->addError('refundAmount', $exception->getMessage());
         }
@@ -151,6 +154,7 @@ class Show extends Component
             $this->reset(['returnReason', 'returnQuantities']);
             $this->returnKey = (string) Str::uuid();
             session()->flash('success', "تم اعتماد مرتجع البيع {$return->return_number} وإعادة المخزون.");
+            $this->dispatch('kok-toast', type: 'success', message: "تم اعتماد مرتجع البيع {$return->return_number} وإعادة المخزون.");
         } catch (DomainException $exception) {
             $this->addError('returnQuantities', $exception->getMessage());
         }
@@ -165,6 +169,7 @@ class Show extends Component
             $service->cancel($this->invoice(), auth()->user(), $validated['cancellationReason']);
             $this->reset('cancellationReason');
             session()->flash('success', 'تم إلغاء الفاتورة وعكس حركة المخزون عند الحاجة.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم إلغاء الفاتورة وعكس حركة المخزون عند الحاجة.');
         } catch (DomainException $exception) {
             $this->addError('cancellationReason', $exception->getMessage());
         }

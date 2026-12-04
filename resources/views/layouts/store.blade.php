@@ -42,9 +42,42 @@
             --kok-info: var(--kok-brand-blue);
             --kok-cyan: var(--kok-brand-blue);
         }
-        .dark .storefront-body { --kok-accent: var(--kok-brand-primary); --kok-accent-strong: var(--kok-brand-blue); --kok-info: var(--kok-brand-blue); --kok-cyan: var(--kok-brand-blue); }
     </style>
-    <x-theme-initializer :default-mode="auth()->user()?->theme ?? session('theme_mode', 'system')" :server-mode="auth()->check()" light-color="#FFF8F0" dark-color="#0C0A24" />
+    <script>
+        (() => {
+            const key = 'kokshopping-store-theme';
+            const normalize = value => value === 'dark' ? 'crimson' : (value === 'crimson' || value === 'lime' ? value : 'light');
+            const read = () => {
+                try { return normalize(localStorage.getItem(key) ?? localStorage.getItem('kokshopping-theme')); }
+                catch { return 'light'; }
+            };
+            const apply = mode => {
+                const theme = normalize(mode);
+                document.documentElement.dataset.storeTheme = theme;
+                document.documentElement.classList.toggle('dark', theme !== 'light');
+                document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
+                document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f4f2ed' : (theme === 'crimson' ? '#0B0B0D' : '#0D0E11'));
+                window.dispatchEvent(new CustomEvent('kokshopping:store-theme-changed', { detail: { mode: theme } }));
+                return theme;
+            };
+            if (!window.KokStoreTheme) {
+                window.KokStoreTheme = {
+                    getMode: read,
+                    setMode(mode) {
+                        const theme = normalize(mode);
+                        try { localStorage.setItem(key, theme); } catch {}
+                        document.documentElement.classList.add('theme-transitioning');
+                        apply(theme);
+                        setTimeout(() => document.documentElement.classList.remove('theme-transitioning'), 220);
+                    },
+                };
+                window.addEventListener('storage', event => { if (event.key === key) apply(read()); });
+                window.addEventListener('pageshow', () => { if (document.body?.classList.contains('storefront-body')) apply(read()); });
+                document.addEventListener('livewire:navigated', () => { if (document.body?.classList.contains('storefront-body')) apply(read()); });
+            }
+            apply(read());
+        })();
+    </script>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
     @if(is_string($metaPixelId) && preg_match('/^\d{10,20}$/D', $metaPixelId) === 1)
@@ -98,8 +131,8 @@
             </form>
 
             <nav class="store-primary-nav" aria-label="التنقل الرئيسي">
-                <a href="{{ route('storefront.offers') }}" wire:navigate>العروض</a>
-                <a href="{{ route('storefront.tracking') }}" wire:navigate>تتبع الطلب</a>
+                <a href="{{ route('storefront.offers') }}" wire:navigate @if(request()->routeIs('storefront.offers')) aria-current="page" @endif>العروض</a>
+                <a href="{{ route('storefront.tracking') }}" wire:navigate @if(request()->routeIs('storefront.tracking')) aria-current="page" @endif>تتبع الطلب</a>
             </nav>
 
             <div class="store-header-actions">
@@ -113,16 +146,16 @@
         <div class="store-category-bar">
             <nav class="store-shell store-category-nav" aria-label="أقسام المتجر">
                 <button type="button" class="store-all-categories" x-on:click="categoriesOpen = !categoriesOpen" x-bind:aria-expanded="categoriesOpen"><x-storefront.icon name="grid" /> كل الأقسام <x-storefront.icon name="chevron-down" /></button>
-                <a href="{{ route('storefront.home') }}" wire:navigate class="store-category-link">الرئيسية</a>
+                <a href="{{ route('storefront.home') }}" wire:navigate class="store-category-link" @if(request()->routeIs('storefront.home')) aria-current="page" @endif>الرئيسية</a>
                 @foreach($navigationCategories->take(7) as $navigationCategory)
-                    <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate class="store-category-link">{{ $navigationCategory->name }}</a>
+                    <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate class="store-category-link" @if(in_array($navigationCategory->id, $activeCategoryIds, true)) aria-current="{{ $navigationCategory->id === ($activeCategoryIds[0] ?? null) ? 'page' : 'location' }}" @endif>{{ $navigationCategory->name }}</a>
                 @endforeach
-                <a href="{{ route('storefront.offers') }}" wire:navigate class="store-category-link store-category-offers">العروض</a>
+                <a href="{{ route('storefront.offers') }}" wire:navigate class="store-category-link store-category-offers" @if(request()->routeIs('storefront.offers')) aria-current="page" @endif>العروض</a>
             </nav>
             <div x-cloak x-show="categoriesOpen" x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="-translate-y-2 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" x-transition:leave="transition-[opacity,transform] duration-150 ease-in" x-transition:leave-start="translate-y-0 opacity-100" x-transition:leave-end="-translate-y-1 opacity-0" x-on:click.outside="categoriesOpen = false" class="store-categories-popover">
                 <div class="store-shell store-categories-grid">
                     @foreach($navigationCategories as $navigationCategory)
-                        <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate><span>{{ str_pad((string) $loop->iteration, 2, '0', STR_PAD_LEFT) }}</span><strong>{{ $navigationCategory->name }}</strong><x-storefront.icon name="arrow" /></a>
+                        <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate @if(in_array($navigationCategory->id, $activeCategoryIds, true)) aria-current="{{ $navigationCategory->id === ($activeCategoryIds[0] ?? null) ? 'page' : 'location' }}" @endif><span>{{ str_pad((string) $loop->iteration, 2, '0', STR_PAD_LEFT) }}</span><strong>{{ $navigationCategory->name }}</strong><x-storefront.icon name="arrow" /></a>
                     @endforeach
                 </div>
             </div>
@@ -154,15 +187,15 @@
                     <button type="submit" aria-label="بحث"><x-storefront.icon name="arrow" /></button>
                 </form>
                 <nav class="store-drawer-nav">
-                    <a @class(['is-active' => request()->routeIs('storefront.home')]) href="{{ route('storefront.home') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="home" /><span>الرئيسية</span><x-storefront.icon name="chevron" /></a>
-                    <a @class(['is-active' => request()->routeIs('storefront.offers')]) href="{{ route('storefront.offers') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="tag" /><span>العروض الحالية</span><x-storefront.icon name="chevron" /></a>
-                    <a @class(['is-active' => request()->routeIs('storefront.cart')]) href="{{ route('storefront.cart') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="cart" /><span>سلة التسوق</span><x-storefront.icon name="chevron" /></a>
+                    <a @class(['is-active' => request()->routeIs('storefront.home')]) @if(request()->routeIs('storefront.home')) aria-current="page" @endif href="{{ route('storefront.home') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="home" /><span>الرئيسية</span><x-storefront.icon name="chevron" /></a>
+                    <a @class(['is-active' => request()->routeIs('storefront.offers')]) @if(request()->routeIs('storefront.offers')) aria-current="page" @endif href="{{ route('storefront.offers') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="tag" /><span>العروض الحالية</span><x-storefront.icon name="chevron" /></a>
+                    <a @class(['is-active' => request()->routeIs('storefront.cart')]) @if(request()->routeIs('storefront.cart')) aria-current="page" @endif href="{{ route('storefront.cart') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="cart" /><span>سلة التسوق</span><x-storefront.icon name="chevron" /></a>
                 </nav>
-                <section class="store-drawer-categories" x-data="{ expanded: false }">
+                <section class="store-drawer-categories" x-data="{ expanded: @js(count($activeCategoryIds) > 0) }">
                     <button type="button" class="store-drawer-accordion-trigger" x-on:click="expanded = !expanded" x-bind:aria-expanded="expanded" aria-controls="store-drawer-category-list"><span><x-storefront.icon name="grid" /> الأقسام</span><x-storefront.icon name="chevron-down" /></button>
                     <div id="store-drawer-category-list" x-show="expanded" x-transition:enter="transition-[opacity,transform] duration-180 ease-out" x-transition:enter-start="-translate-y-1 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" x-transition:leave="transition-[opacity,transform] duration-150 ease-in" x-transition:leave-start="translate-y-0 opacity-100" x-transition:leave-end="-translate-y-1 opacity-0" class="store-drawer-category-list" x-bind:class="{ 'is-expanded': expanded }" x-bind:aria-hidden="!expanded" x-bind:inert="!expanded">
                         @foreach($navigationCategories as $navigationCategory)
-                            <a @class(['is-active' => request()->routeIs('storefront.categories.show') && request()->route('category') === $navigationCategory->slug]) href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate x-on:click="navigateFromMenu()">{{ $navigationCategory->name }}<x-storefront.icon name="chevron" /></a>
+                        <a @class(['is-active' => in_array($navigationCategory->id, $activeCategoryIds, true)]) @if(in_array($navigationCategory->id, $activeCategoryIds, true)) aria-current="{{ $navigationCategory->id === ($activeCategoryIds[0] ?? null) ? 'page' : 'location' }}" @endif href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate x-on:click="navigateFromMenu()">{{ $navigationCategory->name }}<x-storefront.icon name="chevron" /></a>
                         @endforeach
                     </div>
                 </section>
@@ -227,13 +260,13 @@
                 @if(auth()->check())<a href="{{ route('admin.dashboard') }}">لوحة الإدارة</a>@else<a href="{{ route('login') }}">دخول الإدارة</a>@endif
             </div></section>
         </div>
-        <div class="store-shell store-footer-bottom"><span>© {{ now()->year }} {{ $brandDisplayName }}</span><span>تجربة تسوق واضحة من الاختيار حتى الاستلام</span></div>
+        <div class="store-shell store-footer-bottom"><span>© {{ now()->year }} {{ $brandDisplayName }}</span><a href="{{ route('storefront.tracking') }}" wire:navigate>تتبّع طلبك <x-storefront.icon name="arrow" /></a></div>
     </footer>
     @unless(request()->routeIs('storefront.checkout'))
         <nav class="store-bottom-nav" aria-label="تنقل المتجر" x-data="{ hidden: false, lastY: window.scrollY }" x-on:scroll.window="if (Math.abs(window.scrollY - lastY) > 8) { hidden = window.scrollY > lastY && window.scrollY > 120; lastY = window.scrollY }" x-bind:class="{ 'is-hidden': hidden }">
             <a @class(['is-active' => request()->routeIs('storefront.home')]) href="{{ route('storefront.home') }}" wire:navigate @if(request()->routeIs('storefront.home')) aria-current="page" @endif><x-storefront.icon name="home" /><span>الرئيسية</span></a>
-            <a @class(['is-active' => request()->routeIs('storefront.categories.show')]) href="{{ $navigationCategories->isNotEmpty() ? route('storefront.categories.show', $navigationCategories->first()) : route('storefront.home').'#store-categories' }}" wire:navigate @if(request()->routeIs('storefront.categories.show')) aria-current="page" @endif><x-storefront.icon name="grid" /><span>الأقسام</span></a>
-            <button @class(['is-active' => request()->routeIs('storefront.search')]) type="button" x-on:click="openSearch()" aria-controls="store-search-overlay" x-bind:aria-expanded="searchOpen"><x-storefront.icon name="search" /><span>بحث</span></button>
+            <a @class(['is-active' => request()->routeIs('storefront.categories.show')]) href="{{ $navigationCategories->isNotEmpty() ? route('storefront.categories.show', $navigationCategories->first()) : route('storefront.home').'#store-categories' }}" wire:navigate @if(request()->routeIs('storefront.categories.show')) aria-current="location" @endif><x-storefront.icon name="grid" /><span>الأقسام</span></a>
+            <button @class(['is-active' => request()->routeIs('storefront.search')]) @if(request()->routeIs('storefront.search')) aria-current="page" @endif type="button" x-on:click="openSearch()" aria-controls="store-search-overlay" x-bind:aria-expanded="searchOpen"><x-storefront.icon name="search" /><span>بحث</span></button>
             <livewire:storefront.cart-badge />
             <a @class(['is-active' => request()->routeIs('storefront.tracking')]) href="{{ route('storefront.tracking') }}" wire:navigate @if(request()->routeIs('storefront.tracking')) aria-current="page" @endif><x-storefront.icon name="package" /><span>تتبع</span></a>
         </nav>

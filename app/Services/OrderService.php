@@ -13,7 +13,7 @@ use Ramsey\Uuid\Uuid;
 
 class OrderService
 {
-    public function __construct(private InventoryService $inventory, private SupplierFulfillmentService $supplierFulfillment) {}
+    public function __construct(private InventoryService $inventory, private SupplierFulfillmentService $supplierFulfillment, private AdminNotificationService $notifications) {}
 
     public function transition(Order $order, OrderStatus $status, User $actor, ?string $notes = null): Order
     {
@@ -42,6 +42,8 @@ class OrderService
                 'changed_by' => $actor->id,
                 'notes' => $notes,
             ]);
+
+            $this->notifications->publish("order.status:{$lockedOrder->id}:{$status->value}", 'general', 'تحديث حالة طلب', "الطلب {$lockedOrder->order_number}: {$status->label()}", 'admin.orders.show', $lockedOrder->id, 'order_status');
 
             return $lockedOrder->refresh();
         }, attempts: 3);

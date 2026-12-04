@@ -3,8 +3,8 @@
 return [
     'admin' => [
         'name' => env('KOKSHOPING_ADMIN_NAME', 'KOKSHOPING Admin'),
-        'email' => env('KOKSHOPING_ADMIN_EMAIL', 'admin@admin.com'),
-        'password' => env('KOKSHOPING_ADMIN_PASSWORD', '123456'),
+        'email' => env('KOKSHOPING_ADMIN_EMAIL'),
+        'password' => env('KOKSHOPING_ADMIN_PASSWORD'),
     ],
 
     'storefront' => [

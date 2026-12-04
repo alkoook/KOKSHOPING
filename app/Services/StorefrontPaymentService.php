@@ -27,6 +27,7 @@ class StorefrontPaymentService
         private AuditService $audit,
         private PaymentService $payments,
         private StorefrontSettings $settings,
+        private AdminNotificationService $notifications,
     ) {}
 
     public function createPendingShamCash(Order $order, string $reference, string $idempotencyKey): PaymentAttempt
@@ -113,6 +114,8 @@ class StorefrontPaymentService
                 'reference' => $payment->reference,
             ], request: request());
 
+            $this->notifications->publish("payment.verified:{$lockedAttempt->id}", 'general', 'تأكيد دفعة', "تم تأكيد دفعة الطلب {$order->order_number}", 'admin.orders.show', $order->id, 'payment');
+
             return $payment;
         }, attempts: 3);
     }
@@ -196,6 +199,8 @@ class StorefrontPaymentService
                 'order_id' => $lockedAttempt->order_id,
                 'reason' => $reason,
             ], request: request());
+
+            $this->notifications->publish("payment.rejected:{$lockedAttempt->id}", 'general', 'رفض دفعة', "تم رفض مرجع دفع الطلب {$lockedAttempt->order->order_number}", 'admin.orders.show', $lockedAttempt->order_id, 'payment');
 
             return $lockedAttempt->refresh();
         }, attempts: 3);

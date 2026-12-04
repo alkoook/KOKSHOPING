@@ -56,6 +56,7 @@ class Index extends Component
         ]);
         Supplier::query()->updateOrCreate(['id' => $this->editingId], ['name' => $validated['name'], 'contact_person' => $validated['contactPerson'] ?: null, 'phone' => $validated['phone'] ?: null, 'email' => $validated['email'] ?: null, 'status' => $validated['status']]);
         session()->flash('success', $this->editingId ? 'تم تحديث المورد.' : 'تم إنشاء المورد.');
+        $this->dispatch('kok-toast', type: 'success', message: $this->editingId ? 'تم تحديث المورد.' : 'تم إنشاء المورد.');
         $this->resetForm();
     }
 

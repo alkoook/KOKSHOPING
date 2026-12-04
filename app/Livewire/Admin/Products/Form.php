@@ -250,6 +250,7 @@ class Form extends Component
         }, attempts: 3);
 
         session()->flash('success', $this->productId ? 'تم تحديث المنتج.' : 'تم إنشاء المنتج.');
+        $this->dispatch('kok-toast', type: 'success', message: $this->productId ? 'تم تحديث المنتج.' : 'تم إنشاء المنتج.');
         $this->redirectRoute('admin.products.edit', ['product' => $savedProduct], navigate: true);
     }
 
@@ -326,6 +327,7 @@ class Form extends Component
 
         $this->reset('newImage');
         session()->flash('success', 'تم رفع صورة المنتج.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم رفع صورة المنتج.');
     }
 
     public function uploadPrimaryImage(): void
@@ -385,6 +387,7 @@ class Form extends Component
 
         $this->reset('primaryImage');
         session()->flash('success', 'تم تحديث الصورة الرئيسية للمنتج.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث الصورة الرئيسية للمنتج.');
     }
 
     public function setPrimaryImage(int $imageId): void
@@ -479,6 +482,7 @@ class Form extends Component
         });
         $this->reset(['variantName', 'variantSku', 'variantBarcode', 'variantCost', 'variantPrice', 'variantOptionIds']);
         session()->flash('success', "تم إنشاء المتغير {$variant->sku}.");
+        $this->dispatch('kok-toast', type: 'success', message: "تم إنشاء المتغير {$variant->sku}.");
     }
 
     public function toggleVariant(int $variantId): void
@@ -536,6 +540,7 @@ class Form extends Component
                 $validated['estimated_currency'] ?? null, $validated['reference'] ?? null, $validated['note'] ?? null,
             );
             session()->flash('success', 'تم تأكيد توفر الكمية لدى المورد.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم تأكيد توفر الكمية لدى المورد.');
         } catch (DomainException $exception) {
             $this->addError('availabilityInputs.'.$variantId, $exception->getMessage());
         }
@@ -548,6 +553,7 @@ class Form extends Component
         try {
             $fulfillment->markUnavailable(ProductVariant::query()->findOrFail($variantId), auth()->user());
             session()->flash('success', 'تم إيقاف إتاحة الطلب لهذا المتغير.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم إيقاف إتاحة الطلب لهذا المتغير.');
         } catch (DomainException $exception) {
             $this->addError('availabilityInputs.'.$variantId, $exception->getMessage());
         }

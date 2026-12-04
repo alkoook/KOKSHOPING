@@ -28,6 +28,7 @@ class StorefrontOrderService
         private AuditService $audit,
         private StorefrontSettings $settings,
         private SupplierFulfillmentService $supplierFulfillment,
+        private AdminNotificationService $notifications,
     ) {}
 
     /**
@@ -160,6 +161,8 @@ class StorefrontOrderService
                     'grand_total' => $order->grand_total,
                     'payment_method' => PaymentMethod::ShamCash->value,
                 ], request: request());
+
+                $this->notifications->newOrder($order);
 
                 return $order->load(['items', 'paymentAttempts']);
             }, attempts: 3);

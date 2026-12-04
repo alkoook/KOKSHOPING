@@ -60,8 +60,7 @@
             @error('quantity')<p class="store-field-error">{{ $message }}</p>@enderror
 
             <div class="store-purchase-notes">
-                <p><x-storefront.icon name="truck" /><span><strong>توصيل منظم</strong><small>تظهر تفاصيل الطلب وحالته فور إتمام الشراء.</small></span></p>
-                <p><x-storefront.icon name="shield" /><span><strong>شراء موثوق</strong><small>نتحقق من السعر والمخزون على الخادم قبل تثبيت الطلب.</small></span></p>
+                <p><x-storefront.icon name="package" /><span><strong>متابعة الطلب</strong><small>يمكنك متابعة حالة طلبك بعد إتمام الشراء.</small></span></p>
             </div>
 
             <dl class="store-product-meta"><div><dt>رمز الصنف</dt><dd dir="ltr">{{ $this->currentVariant?->sku ?? $product->sku_base }}</dd></div>@if($product->unit)<div><dt>وحدة البيع</dt><dd>{{ $product->unit->name }}</dd></div>@endif</dl>

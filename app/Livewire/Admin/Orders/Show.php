@@ -35,6 +35,7 @@ class Show extends Component
             $payments->verify($attempt, auth()->user());
             $this->order->refresh();
             session()->flash('success', 'تم تأكيد دفعة Sham Cash.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم تأكيد دفعة Sham Cash.');
         } catch (DomainException $exception) {
             $this->addError('payment', $exception->getMessage());
         }
@@ -51,6 +52,7 @@ class Show extends Component
             $this->order->refresh();
             $this->reset('rejectionReason');
             session()->flash('success', 'تم رفض مرجع الدفع وتحديث حالة الطلب.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم رفض مرجع الدفع وتحديث حالة الطلب.');
         } catch (DomainException $exception) {
             $this->addError('payment', $exception->getMessage());
         }
@@ -99,6 +101,7 @@ class Show extends Component
             unset($this->procurementInputs[$itemId]['receipt']);
             $this->procurementInputs[$itemId]['idempotency_key'] = (string) Str::uuid();
             session()->flash('success', 'تم تسجيل الشراء الفعلي لهذا البند دون إضافة مخزون مملوك.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم تسجيل الشراء الفعلي لهذا البند دون إضافة مخزون مملوك.');
             $this->order->refresh();
         } catch (DomainException $exception) {
             if ($receiptPath !== null) {

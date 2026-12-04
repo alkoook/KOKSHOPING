@@ -10,8 +10,8 @@
         <div class="space-y-6">
             <section class="kok-card p-5">
                 <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div><p class="text-xs text-[var(--kok-muted)]">حالة الطلب</p><span class="kok-badge mt-1">{{ $order->status->label() }}</span></div>
-                    <div class="text-end"><p class="text-xs text-[var(--kok-muted)]">حالة الدفع</p><span class="kok-badge mt-1">{{ $order->payment_status->label() }}</span></div>
+                    <div><p class="text-xs text-[var(--kok-muted)]">حالة الطلب</p><span class="kok-badge mt-1" data-status="{{ $order->status->value }}">{{ $order->status->label() }}</span></div>
+                    <div class="text-end"><p class="text-xs text-[var(--kok-muted)]">حالة الدفع</p><span class="kok-badge mt-1" data-status="{{ $order->payment_status->value }}">{{ $order->payment_status->label() }}</span></div>
                 </div>
                 <dl class="mt-5 grid gap-4 text-sm sm:grid-cols-2">
                     <div><dt class="kok-muted">تاريخ الإنشاء</dt><dd class="mt-1 font-bold">{{ $order->created_at->format('Y-m-d H:i') }}</dd></div>

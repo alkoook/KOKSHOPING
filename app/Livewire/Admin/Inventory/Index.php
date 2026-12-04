@@ -99,6 +99,7 @@ class Index extends Component
 
         $this->reset(['adjustVariantId', 'adjustWarehouseId', 'quantityChange', 'adjustmentNotes']);
         session()->flash('success', 'تم تسجيل تسوية المخزون مع حفظ الحركة.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم تسجيل تسوية المخزون مع حفظ الحركة.');
     }
 
     public function createWarehouse(): void
@@ -123,6 +124,7 @@ class Index extends Component
         });
         $this->reset(['warehouseName', 'warehouseCode', 'warehouseAddress', 'showWarehouseForm']);
         session()->flash('success', 'تم إنشاء المستودع وتهيئة مستويات الأصناف على دفعات.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم إنشاء المستودع وتهيئة مستويات الأصناف على دفعات.');
     }
 
     public function openTransfer(int $variantId, int $sourceWarehouseId): void
@@ -155,6 +157,7 @@ class Index extends Component
         );
         $this->reset(['transferVariantId', 'transferSourceWarehouseId', 'transferDestinationWarehouseId', 'transferQuantity', 'transferNotes', 'transferKey']);
         session()->flash('success', 'تم نقل المخزون وتسجيل حركتي الخروج والدخول بشكل ذري.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم نقل المخزون وتسجيل حركتي الخروج والدخول بشكل ذري.');
     }
 
     public function render(): View

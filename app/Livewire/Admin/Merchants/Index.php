@@ -113,6 +113,7 @@ class Index extends Component
 
         $service->save($attributes, auth()->user(), $merchant);
         session()->flash('success', $merchant ? 'تم تحديث بيانات التاجر.' : 'تم إنشاء التاجر.');
+        $this->dispatch('kok-toast', type: 'success', message: $merchant ? 'تم تحديث بيانات التاجر.' : 'تم إنشاء التاجر.');
         $this->resetForm();
     }
 
@@ -121,6 +122,7 @@ class Index extends Component
         $this->authorizeAction();
         $service->changeStatus(Merchant::query()->findOrFail($merchantId), MerchantStatus::from($status), auth()->user(), $status === 'suspended' ? 'إيقاف إداري' : null);
         session()->flash('success', 'تم تحديث حالة التاجر مع حفظ سجل التدقيق.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث حالة التاجر مع حفظ سجل التدقيق.');
     }
 
     public function render(): View

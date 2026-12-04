@@ -9,6 +9,7 @@ use App\Enums\SypDenomination;
 use App\Enums\TreasuryAccountType;
 use App\Enums\TreasuryMovementType;
 use App\Models\Account;
+use App\Models\AccountingControlAccount;
 use App\Models\ExchangeRate;
 use App\Models\TreasuryAccount;
 use App\Models\TreasuryMovement;
@@ -102,6 +103,18 @@ class TreasuryService
         }
 
         return DB::transaction(function () use ($source, $destination, $amount, $date, $actor, $idempotencyKey, $description): array {
+            $existing = $this->existingMovement($idempotencyKey, TreasuryMovementType::TransferOut, $source, $amount, $date);
+
+            if ($existing !== null) {
+                $incoming = TreasuryMovement::query()->where('transfer_group', $existing->transfer_group)->where('type', TreasuryMovementType::TransferIn)->first();
+
+                if ($incoming === null || $incoming->treasury_account_id !== $destination->id) {
+                    throw new DomainException('مفتاح التحويل مستخدم لحركة مختلفة أو غير مكتملة؛ راجع سجل الخزينة.');
+                }
+
+                return ['out' => $existing, 'in' => $incoming];
+            }
+
             [$lockedSource, $lockedDestination] = $this->lockAccounts($source, $destination);
             $normalized = $this->conversion->amount($amount);
             $this->assertAvailable($lockedSource, $normalized);
@@ -170,6 +183,23 @@ class TreasuryService
         }
 
         return DB::transaction(function () use ($source, $destination, $sourceAmount, $destinationAmount, $date, $actor, $idempotencyKey, $destinationRate, $sourceDenomination, $destinationDenomination): array {
+            $existing = $this->existingMovement($idempotencyKey, TreasuryMovementType::ExchangeOut, $source, $sourceAmount, $date);
+
+            if ($existing !== null) {
+                $incoming = TreasuryMovement::query()->where('transfer_group', $existing->transfer_group)->where('type', TreasuryMovementType::ExchangeIn)->first();
+
+                if ($incoming === null || $incoming->treasury_account_id !== $destination->id || bccomp($incoming->original_amount, $destinationAmount, 4) !== 0) {
+                    throw new DomainException('مفتاح الصرف مستخدم لحركة مختلفة أو غير مكتملة؛ راجع سجل الخزينة.');
+                }
+
+                $gainAccountId = AccountingControlAccount::query()->where('purpose', ControlAccountPurpose::RealizedFxGain)->value('account_id');
+                $lossAccountId = AccountingControlAccount::query()->where('purpose', ControlAccountPurpose::RealizedFxLoss)->value('account_id');
+                $gain = $gainAccountId === null ? '0.0000' : ($existing->journalEntry?->lines()->where('account_id', $gainAccountId)->value('credit') ?? '0.0000');
+                $loss = $lossAccountId === null ? '0.0000' : ($existing->journalEntry?->lines()->where('account_id', $lossAccountId)->value('debit') ?? '0.0000');
+
+                return ['out' => $existing, 'in' => $incoming, 'realized_fx_gain' => bcadd((string) $gain, '0', 4), 'realized_fx_loss' => bcadd((string) $loss, '0', 4)];
+            }
+
             [$lockedSource, $lockedDestination] = $this->lockAccounts($source, $destination);
             $sourceNormalized = $this->normalizedAmount($lockedSource->currency_code, $sourceAmount, $sourceDenomination);
             $destinationNormalized = $this->normalizedAmount($lockedDestination->currency_code, $destinationAmount, $destinationDenomination);
@@ -244,6 +274,12 @@ class TreasuryService
         $this->authorize($actor, 'accounting.treasury.manage');
 
         return DB::transaction(function () use ($account, $type, $direction, $amount, $date, $offsetAccount, $actor, $idempotencyKey, $rate, $denomination, $description): TreasuryMovement {
+            $existing = $this->existingMovement($idempotencyKey, $type, $account, $amount, $date);
+
+            if ($existing !== null) {
+                return $existing;
+            }
+
             $locked = TreasuryAccount::query()->lockForUpdate()->findOrFail($account->id);
             $normalized = $this->normalizedAmount($locked->currency_code, $amount, $denomination);
 
@@ -269,6 +305,25 @@ class TreasuryService
 
             return $movement->refresh();
         }, attempts: 3);
+    }
+
+    private function existingMovement(string $key, TreasuryMovementType $type, TreasuryAccount $account, string $amount, string $date): ?TreasuryMovement
+    {
+        if (! Str::isUuid($key)) {
+            throw new DomainException('مفتاح حركة الخزينة غير صالح.');
+        }
+
+        $existing = TreasuryMovement::query()->where('idempotency_key', $key)->lockForUpdate()->first();
+
+        if ($existing === null) {
+            return null;
+        }
+
+        if ($existing->type !== $type || $existing->treasury_account_id !== $account->id || $existing->occurred_on->toDateString() !== $date || bccomp($existing->original_amount, $amount, 4) !== 0 || $existing->status !== 'posted') {
+            throw new DomainException('مفتاح الحركة مستخدم لعملية مختلفة أو غير مكتملة؛ راجع سجل الخزينة.');
+        }
+
+        return $existing;
     }
 
     private function draftMovement(TreasuryAccount $account, TreasuryMovementType $type, string $direction, string $original, string $normalized, string $date, User $actor, string $key, ?SypDenomination $denomination, ?string $description, ?string $group = null): TreasuryMovement

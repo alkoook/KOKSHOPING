@@ -130,6 +130,7 @@ class Form extends Component
         );
 
         session()->flash('success', "تم إنشاء فاتورة البيع {$invoice->invoice_number} كمسودة.");
+        $this->dispatch('kok-toast', type: 'success', message: "تم إنشاء فاتورة البيع {$invoice->invoice_number} كمسودة.");
         $this->redirectRoute('admin.sales.show', ['invoice' => $invoice], navigate: true);
     }
 

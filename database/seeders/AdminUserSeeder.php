@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use RuntimeException;
 
 class AdminUserSeeder extends Seeder
 {
@@ -13,11 +14,22 @@ class AdminUserSeeder extends Seeder
      */
     public function run(): void
     {
+        if (! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('إنشاء حساب المدير التجريبي مسموح في بيئة التطوير والاختبار فقط.');
+        }
+
+        $email = config('kokshoping.admin.email');
+        $password = config('kokshoping.admin.password');
+
+        if (! is_string($email) || ! filter_var($email, FILTER_VALIDATE_EMAIL) || ! is_string($password) || mb_strlen($password) < 12 || $password === '123456' || $password === 'ChangeMe123!') {
+            throw new RuntimeException('حدد بريد مدير صالحاً وكلمة مرور فريدة لا تقل عن 12 محرفاً قبل إنشاء الحساب التجريبي.');
+        }
+
         $user = User::query()->firstOrCreate(
-            ['email' => config('kokshoping.admin.email')],
+            ['email' => $email],
             [
                 'name' => config('kokshoping.admin.name'),
-                'password' => config('kokshoping.admin.password'),
+                'password' => $password,
                 'email_verified_at' => now(),
                 'is_active' => true,
                 'locale' => 'ar',
@@ -25,8 +37,14 @@ class AdminUserSeeder extends Seeder
             ],
         );
 
-        if (! $user->wasRecentlyCreated && Hash::check('123456', $user->password)) {
-            $user->forceFill(['password' => config('kokshoping.admin.password')])->save();
+        $legacyAccount = ! $user->wasRecentlyCreated && Hash::check('123456', $user->password);
+
+        if (! $user->wasRecentlyCreated && ! $legacyAccount) {
+            return;
+        }
+
+        if ($legacyAccount) {
+            $user->forceFill(['password' => $password])->save();
         }
 
         $user->syncRoles(['Super Admin']);

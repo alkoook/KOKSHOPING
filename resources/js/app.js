@@ -146,7 +146,28 @@ function enhanceStorefront() {
 }
 
 document.addEventListener('DOMContentLoaded', enhanceStorefront);
+document.addEventListener('click', (event) => {
+    if (event.target.closest?.('.store-drawer-panel a')?.hasAttribute('wire:navigate')) {
+        window.__kokRestoreStoreMenuFocus = true;
+    }
+}, true);
 document.addEventListener('livewire:navigated', enhanceStorefront);
+document.addEventListener('livewire:navigated', () => {
+    let restoreFocus = false;
+
+    try {
+        restoreFocus = sessionStorage.getItem('kok-store-menu-restore-focus') === '1';
+    } catch {
+        return;
+    }
+
+    if (restoreFocus || window.__kokRestoreStoreMenuFocus) {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            document.querySelector('.store-header-main button[aria-controls="store-mobile-menu"]')?.focus();
+            window.__kokRestoreStoreMenuFocus = false;
+        }));
+    }
+}, { capture: true });
 reducedMotion.addEventListener('change', enhanceStorefront);
 
 function trackMetaPixelPage() {

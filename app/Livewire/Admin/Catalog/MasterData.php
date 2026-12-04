@@ -70,6 +70,7 @@ class MasterData extends Component
         ]);
         $this->reset(['brandName', 'brandDescription']);
         session()->flash('success', 'تم إنشاء العلامة التجارية.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم إنشاء العلامة التجارية.');
     }
 
     public function toggleBrand(int $brandId): void
@@ -90,6 +91,7 @@ class MasterData extends Component
         Unit::query()->create(['name' => $validated['unitName'], 'symbol' => $validated['unitSymbol'], 'decimal_places' => $validated['unitDecimalPlaces'], 'is_active' => true]);
         $this->reset(['unitName', 'unitSymbol', 'unitDecimalPlaces']);
         session()->flash('success', 'تم إنشاء وحدة القياس.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم إنشاء وحدة القياس.');
     }
 
     public function createTag(): void
@@ -107,6 +109,7 @@ class MasterData extends Component
         Tag::query()->create(['name' => $validated['tagName'], 'slug' => $slug, 'is_active' => true]);
         $this->reset('tagName');
         session()->flash('success', 'تم إنشاء الوسم.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم إنشاء الوسم.');
     }
 
     public function createAttribute(): void
@@ -127,6 +130,7 @@ class MasterData extends Component
         $this->reset(['attributeName', 'attributeCode', 'attributeFilterable', 'attributeVariantAxis']);
         $this->attributeType = AttributeType::Text->value;
         session()->flash('success', 'تم إنشاء الخاصية.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم إنشاء الخاصية.');
     }
 
     public function createOption(): void
@@ -144,6 +148,7 @@ class MasterData extends Component
         ]);
         $this->reset(['optionLabel', 'optionCode']);
         session()->flash('success', 'تمت إضافة خيار الخاصية.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تمت إضافة خيار الخاصية.');
     }
 
     public function updatedSelectedCategoryId(?int $categoryId): void
@@ -174,6 +179,7 @@ class MasterData extends Component
         })->all();
         Category::query()->findOrFail($validated['selectedCategoryId'])->attributes()->sync($sync);
         session()->flash('success', 'تم تحديث خصائص التصنيف.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث خصائص التصنيف.');
     }
 
     public function render(): View

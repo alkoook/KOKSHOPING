@@ -3,6 +3,7 @@
 namespace App\Livewire\Admin\Users;
 
 use App\Models\User;
+use App\Services\AdminNotificationService;
 use App\Services\AuditService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -81,7 +82,10 @@ class Index extends Component
             $audit->record($oldValues ? 'user.updated' : 'user.created', $user, auth()->user(), $oldValues, ['name' => $user->name, 'email' => $user->email, 'is_active' => $user->is_active, 'roles' => $user->roles()->pluck('name')->all()], request: request());
         });
 
+        app(AdminNotificationService::class)->publish('admin.user:'.now()->format('Uu'), 'general', 'تحديث إداري', 'تم حفظ بيانات مستخدم في لوحة الإدارة.', null, null, 'administrative');
+
         session()->flash('success', $this->editingId ? 'تم تحديث المستخدم.' : 'تم إنشاء المستخدم.');
+        $this->dispatch('kok-toast', type: 'success', message: $this->editingId ? 'تم تحديث المستخدم.' : 'تم إنشاء المستخدم.');
         $this->resetForm();
     }
 

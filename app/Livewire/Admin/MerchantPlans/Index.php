@@ -87,6 +87,7 @@ class Index extends Component
             'status' => $validated['status'],
         ], auth()->user(), $plan);
         session()->flash('success', $plan ? 'تم تحديث الخطة دون المساس بلقطات الاشتراكات السابقة.' : 'تم إنشاء الخطة.');
+        $this->dispatch('kok-toast', type: 'success', message: $plan ? 'تم تحديث الخطة دون المساس بلقطات الاشتراكات السابقة.' : 'تم إنشاء الخطة.');
         $this->resetForm();
     }
 
@@ -95,6 +96,7 @@ class Index extends Component
         $this->authorizeAction();
         $service->changeStatus(MerchantPlan::query()->findOrFail($planId), MerchantPlanStatus::from($status), auth()->user());
         session()->flash('success', 'تم تحديث حالة الخطة.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث حالة الخطة.');
     }
 
     public function render(): View

@@ -1,5 +1,5 @@
 <div class="store-shell store-checkout-page" data-meta-pixel-initiate-checkout>
-    <header class="store-checkout-header"><div><p class="store-kicker">إتمام الطلب</p><h1>خطوات قليلة، ووصول أوضح.</h1><p>لا تحتاج إلى حساب. أدخل معلومات التوصيل ومرجع دفعة Sham Cash، وسنرسل الطلب مباشرة إلى فريق المتجر.</p></div><ol aria-label="مراحل إتمام الطلب"><li class="is-active">المعلومات</li><li>التوصيل</li><li>الدفع</li></ol></header>
+    <header class="store-checkout-header"><div><h1>إتمام الطلب</h1><p>أدخل معلوماتك وعنوان التوصيل، ثم مرجع تحويل Sham Cash. لا تحتاج إلى إنشاء حساب.</p></div><ol aria-label="مراحل إتمام الطلب"><li>معلوماتك</li><li>التوصيل</li><li>الدفع</li></ol></header>
     @error('checkout')<div class="store-alert store-alert-danger" role="alert">{{ $message }}</div>@enderror
     <form id="store-checkout-form" wire:submit="submit" class="store-checkout-layout">
         <div class="store-checkout-form">

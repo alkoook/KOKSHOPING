@@ -48,6 +48,11 @@ class TreasuryMovement extends Model
         return $this->belongsTo(JournalEntry::class);
     }
 
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
     public function source(): MorphTo
     {
         return $this->morphTo();

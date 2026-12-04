@@ -26,9 +26,18 @@ test('a super administrator can render every top-level admin module', function (
         ->get(route('admin.products.create'))
         ->assertOk()
         ->assertSee('<header class="admin-topbar">', false)
+        ->assertSee('class="admin-shell"', false)
+        ->assertSee('admin-liquid-gold', false)
+        ->assertSee('class="admin-sidebar-backdrop"', false)
         ->assertSee('admin-topbar-inner', false)
         ->assertSee('id="admin-sidebar"', false)
         ->assertSee('x-trap.noscroll="drawer"', false)
         ->assertSee('aria-controls="admin-sidebar"', false)
         ->assertSee(' / الإدارة');
+});
+
+test('storefront markup does not include the administrative shell', function () {
+    $this->get(route('storefront.home'))->assertOk()
+        ->assertDontSee('class="admin-shell"', false)
+        ->assertDontSee('admin-liquid-gold', false);
 });

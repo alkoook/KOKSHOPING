@@ -10,6 +10,8 @@ use App\Enums\OpenItemType;
 use App\Enums\SettlementDirection;
 use App\Enums\SypDenomination;
 use App\Enums\TreasuryAccountType;
+use App\Livewire\Admin\Customers\Show as CustomerShow;
+use App\Livewire\Admin\Treasury\Index as TreasuryIndex;
 use App\Models\Account;
 use App\Models\Customer;
 use App\Models\ExchangeRate;
@@ -23,9 +25,11 @@ use App\Services\AccountingConfigurationService;
 use App\Services\AccountingControlAccountService;
 use App\Services\ExchangeRateService;
 use App\Services\OpenItemService;
+use App\Services\PartyAccountSummaryService;
 use App\Services\PaymentAllocationService;
 use App\Services\TreasuryService;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 
 /** @return array<string, mixed> */
@@ -132,6 +136,47 @@ test('USD deposits withdrawals and transfers reconcile to treasury movements and
         ->toThrow(DomainException::class, 'cannot be inactive, overdrawn');
 });
 
+test('repeated treasury commands return their original posted movement without changing balances', function () {
+    $context = phase2bContext();
+    $treasury = app(TreasuryService::class);
+    $depositKey = (string) Str::uuid();
+    $transferKey = (string) Str::uuid();
+
+    $deposit = $treasury->deposit($context['usd_cash'], '100.0000', '2026-05-10', $context['accounts']['capital'], $context['actor'], $depositKey);
+    $sameDeposit = $treasury->deposit($context['usd_cash'], '100.0000', '2026-05-10', $context['accounts']['capital'], $context['actor'], $depositKey);
+    $transfer = $treasury->transfer($context['usd_cash'], $context['usd_bank'], '25.0000', '2026-05-11', $context['actor'], $transferKey);
+    $sameTransfer = $treasury->transfer($context['usd_cash'], $context['usd_bank'], '25.0000', '2026-05-11', $context['actor'], $transferKey);
+
+    expect($sameDeposit->is($deposit))->toBeTrue()
+        ->and($sameTransfer['out']->is($transfer['out']))->toBeTrue()
+        ->and($context['usd_cash']->fresh()->balance)->toBe('75.0000')
+        ->and($context['usd_bank']->fresh()->balance)->toBe('25.0000')
+        ->and(TreasuryMovement::query()->count())->toBe(3)
+        ->and(JournalEntry::query()->count())->toBe(2);
+    expect(fn () => $treasury->transfer($context['usd_cash'], $context['usd_bank'], '30.0000', '2026-05-11', $context['actor'], $transferKey))
+        ->toThrow(DomainException::class, 'مفتاح الحركة مستخدم');
+});
+
+test('treasury administration requires permission and posts a balanced deposit from the Arabic form', function () {
+    $unauthorized = User::factory()->create();
+    $this->actingAs($unauthorized)->get(route('admin.accounting.treasury'))->assertForbidden();
+
+    $context = phase2bContext();
+    Livewire::actingAs($context['actor'])->test(TreasuryIndex::class)
+        ->assertSee('إدارة الخزينة')
+        ->set('sourceId', (string) $context['usd_cash']->id)
+        ->set('offsetAccountId', (string) $context['accounts']['capital']->id)
+        ->set('amount', '40.0000')
+        ->set('movementDate', '2026-05-10')
+        ->set('description', 'رصيد افتتاحي موثق')
+        ->call('recordMovement')
+        ->assertHasNoErrors();
+
+    expect($context['usd_cash']->fresh()->balance)->toBe('40.0000')
+        ->and(TreasuryMovement::query()->count())->toBe(1)
+        ->and(app(TreasuryService::class)->reconcile($context['usd_cash']->fresh())['ledger_matches_functional_balance'])->toBeTrue();
+});
+
 test('historical old SYP deposits preserve denomination while balances use new SYP', function () {
     $context = phase2bContext();
     $rate = phase2bRate('SYP', 'USD', '0.010000000000', $context['actor']);
@@ -161,6 +206,15 @@ test('customer receipts remain advances and can be partially allocated without r
     expect($allocation->realized_fx_gain)->toBe('0.0000')
         ->and($payment->refresh()->unapplied_amount)->toBe('40.0000')
         ->and($item->refresh()->outstanding_amount)->toBe('90.0000');
+    expect(app(PartyAccountSummaryService::class)->summarize($customer))->toBe([
+        ['currency' => 'USD', 'recognized' => '150', 'outstanding' => '90', 'unapplied' => '40'],
+    ]);
+    Permission::findOrCreate('customers.manage');
+    $context['actor']->givePermissionTo('customers.manage');
+    Livewire::actingAs($context['actor'])->test(CustomerShow::class, ['customer' => $customer])
+        ->assertSee('أرصدة العميل حسب العملة')
+        ->assertSee('90.00')
+        ->assertSee('40.00');
     expect(fn () => $settlements->allocate($payment, $item, '41.0000', '41.0000', '2026-05-13', $context['actor'], (string) Str::uuid()))
         ->toThrow(DomainException::class, 'cannot be negative or exceed');
 });

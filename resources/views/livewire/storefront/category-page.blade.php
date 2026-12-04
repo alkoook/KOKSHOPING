@@ -6,8 +6,8 @@
     </nav>
 
     <header class="store-catalog-hero">
-        <div><p class="store-kicker">قسم المتجر</p><h1>{{ $category->name }}</h1>@if($category->description)<p>{{ $category->description }}</p>@else<p>تصفح المنتجات المتاحة وقارن الخيارات بهدوء.</p>@endif</div>
-        <div class="store-catalog-count"><strong>{{ $products->total() }}</strong><span>منتج متاح</span></div>
+        <div><h1>{{ $category->name }}</h1>@if($category->description)<p>{{ $category->description }}</p>@endif</div>
+        <p class="store-catalog-count"><strong>{{ $products->total() }}</strong><span>منتج</span></p>
     </header>
 
     @if($subcategories->isNotEmpty())
@@ -28,7 +28,7 @@
                 <div class="store-product-grid">@foreach($products as $product)<x-storefront.product-card :product="$product" :currency="$currency" />@endforeach</div>
                 <div class="store-pagination">{{ $products->links() }}</div>
             @else
-                <x-empty-state title="لا توجد منتجات مطابقة" description="جرّب إزالة بعض عوامل التصفية أو تصفح قسم آخر."><button type="button" wire:click="clearFilters" class="store-btn store-btn-primary">مسح عوامل التصفية</button></x-empty-state>
+                <div class="store-prompt-state store-catalog-empty"><h2>لا توجد منتجات مطابقة</h2><p>جرّب إزالة بعض عوامل التصفية أو تصفح قسم آخر.</p><button type="button" wire:click="clearFilters" class="store-btn store-btn-primary">مسح عوامل التصفية</button></div>
             @endif
         </section>
     </div>
@@ -38,7 +38,7 @@
         <div x-show="filtersOpen" x-transition.opacity.duration.180ms class="store-filter-sheet-backdrop" x-on:click="filtersOpen = false; $nextTick(() => $refs.filterTrigger?.focus())"></div>
         <section x-data="{ start: null, dragY: 0, dragging: false, begin(event) { this.start = { y: event.clientY, x: event.clientX, time: performance.now() } }, move(event) { if (! this.start) return; const dy = event.clientY - this.start.y; const dx = event.clientX - this.start.x; if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 10) { this.start = null; return } if (dy > 0) { this.dragging = true; this.dragY = dy } }, end(event) { if (! this.start) return; const dy = event.clientY - this.start.y; const elapsed = Math.max(performance.now() - this.start.time, 1); const close = dy > 80 || (dy > 0 && dy / elapsed > .45); this.start = null; this.dragging = false; this.dragY = 0; if (close) { filtersOpen = false; $nextTick(() => $refs.filterTrigger?.focus()) } } }" x-show="filtersOpen" x-trap.noscroll="filtersOpen" x-bind:style="dragY ? `--sheet-drag-y: ${dragY}px` : null" x-bind:class="{ 'is-dragging': dragging }" x-transition:enter="transition-transform duration-[280ms] ease-out" x-transition:enter-start="translate-y-full" x-transition:enter-end="translate-y-0" x-transition:leave="transition-transform duration-[220ms] ease-in" x-transition:leave-start="translate-y-0" x-transition:leave-end="translate-y-full" class="store-filter-sheet-panel">
             <div class="store-filter-sheet-handle" aria-hidden="true" x-on:pointerdown="begin($event)" x-on:pointermove.window="move($event)" x-on:pointerup.window="end($event)" x-on:pointercancel.window="end($event)"><span></span></div>
-            <header class="store-filter-sheet-head"><div><p class="store-kicker">تصفية النتائج</p><h2 id="store-filter-title">عوامل التصفية</h2></div><button type="button" x-ref="filterClose" class="store-icon-btn" x-on:click="filtersOpen = false; $nextTick(() => $refs.filterTrigger?.focus())" aria-label="إغلاق التصفية"><x-storefront.icon name="close" /></button></header>
+            <header class="store-filter-sheet-head"><div><h2 id="store-filter-title">عوامل التصفية</h2><p>حدّد ما يناسبك ثم اعرض النتائج.</p></div><button type="button" x-ref="filterClose" class="store-icon-btn" x-on:click="filtersOpen = false; $nextTick(() => $refs.filterTrigger?.focus())" aria-label="إغلاق التصفية"><x-storefront.icon name="close" /></button></header>
             <div class="store-filter-sheet-content"><x-storefront.filters :filter-brands="$filterBrands" :filter-tags="$filterTags" :filter-attributes="$filterAttributes" :active-filter-count="$activeFilterCount" /></div>
             <footer class="store-filter-sheet-actions"><button type="button" class="store-btn store-btn-secondary" wire:click="clearFilters">مسح الكل</button><button type="button" class="store-btn store-btn-primary" x-on:click="filtersOpen = false; $nextTick(() => $refs.filterTrigger?.focus())">عرض النتائج</button></footer>
         </section>

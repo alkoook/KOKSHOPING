@@ -31,6 +31,7 @@ use App\Livewire\Admin\SalesInvoices\Show as SalesInvoiceShow;
 use App\Livewire\Admin\Settings\Index as SettingsIndex;
 use App\Livewire\Admin\Suppliers\Index as SuppliersIndex;
 use App\Livewire\Admin\Suppliers\Show as SupplierShow;
+use App\Livewire\Admin\Treasury\Index as TreasuryIndex;
 use App\Livewire\Admin\Users\Index as UsersIndex;
 use App\Livewire\Auth\Login;
 use App\Livewire\Storefront\Cart as StorefrontCart;
@@ -100,7 +101,8 @@ Route::prefix('admin')->middleware(['auth', 'user.active'])->name('admin.')->gro
     Route::livewire('/expenses', ExpensesIndex::class)->middleware('permission:expenses.manage')->name('expenses.index');
     Route::get('/expenses/attachments/{attachment}', ExpenseAttachmentController::class)->middleware('permission:expenses.manage')->name('expenses.attachments.download');
     Route::livewire('/reports', ReportsIndex::class)->middleware('permission:reports.view')->name('reports.index');
-    Route::livewire('/accounting/configuration', AccountingConfiguration::class)->middleware('permission:accounting.accounts.manage')->name('accounting.configuration');
+    Route::livewire('/accounting/configuration', AccountingConfiguration::class)->middleware('permission:accounting.accounts.manage|accounting.periods.manage|accounting.treasury.configure|accounting.configuration.manage')->name('accounting.configuration');
+    Route::livewire('/accounting/treasury', TreasuryIndex::class)->middleware('permission:accounting.treasury.configure|accounting.treasury.manage')->name('accounting.treasury');
     Route::livewire('/audit-logs', AuditLogsIndex::class)->middleware('permission:audit.view')->name('audit.index');
     Route::livewire('/users', UsersIndex::class)->middleware('permission:users.manage')->name('users.index');
     Route::livewire('/settings', SettingsIndex::class)->middleware('permission:settings.manage')->name('settings.index');

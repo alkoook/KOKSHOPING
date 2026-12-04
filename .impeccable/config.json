@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gray-on-color",
+        "value": "*",
+        "files": [
+          "resources/css/admin-liquid-gold.css"
+        ],
+        "createdAt": "2026-12-04T13:10:55.557Z",
+        "reason": "Agent: six current hits are selector-name false positives; lines 186-188 map legacy slate/indigo classes to Liquid Gold text, muted, action, and action-ink tokens"
+      }
+    ]
+  }
+}

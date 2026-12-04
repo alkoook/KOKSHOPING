@@ -56,6 +56,7 @@ class Index extends Component
         ]);
         Customer::query()->updateOrCreate(['id' => $this->editingId], ['name' => $validated['name'], 'phone' => $validated['phone'] ?: null, 'email' => $validated['email'] ?: null, 'status' => $validated['status'], 'notes' => $validated['notes'] ?: null]);
         session()->flash('success', $this->editingId ? 'تم تحديث العميل.' : 'تم إنشاء العميل.');
+        $this->dispatch('kok-toast', type: 'success', message: $this->editingId ? 'تم تحديث العميل.' : 'تم إنشاء العميل.');
         $this->resetForm();
     }
 

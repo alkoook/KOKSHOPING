@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\DB;
 
 class InvoiceCreationService
 {
-    public function __construct(private DocumentNumberService $numbers, private AuditService $audit) {}
+    public function __construct(private DocumentNumberService $numbers, private AuditService $audit, private AdminNotificationService $notifications) {}
 
     /**
      * @param  list<array{variant_id:int, quantity:string, unit_price:string}>  $lines
@@ -88,6 +88,7 @@ class InvoiceCreationService
             }
 
             $this->audit->record('sales_invoice.created', $invoice, $actor, newValues: $invoice->only(['invoice_number', 'customer_id', 'warehouse_id', 'grand_total', 'currency', 'syp_denomination']), request: request());
+            $this->notifications->publish("invoice.sales:{$invoice->id}", 'general', 'فاتورة بيع جديدة', "تم إنشاء فاتورة البيع {$invoice->invoice_number}", 'admin.sales.show', $invoice->id, 'sales_invoice');
 
             return $invoice->load('items');
         }, attempts: 3);
@@ -162,6 +163,7 @@ class InvoiceCreationService
             }
 
             $this->audit->record('purchase_invoice.created', $invoice, $actor, newValues: $invoice->only(['invoice_number', 'supplier_id', 'warehouse_id', 'grand_total', 'currency']), request: request());
+            $this->notifications->publish("invoice.purchase:{$invoice->id}", 'general', 'فاتورة شراء جديدة', "تم إنشاء فاتورة الشراء {$invoice->invoice_number}", 'admin.purchases.show', $invoice->id, 'purchase_invoice');
 
             return $invoice->load('items');
         }, attempts: 3);

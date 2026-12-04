@@ -76,6 +76,7 @@ class Index extends Component
         );
 
         session()->flash('success', $this->editingId ? 'تم تحديث التصنيف.' : 'تم إنشاء التصنيف.');
+        $this->dispatch('kok-toast', type: 'success', message: $this->editingId ? 'تم تحديث التصنيف.' : 'تم إنشاء التصنيف.');
         $this->resetForm();
     }
 
@@ -92,6 +93,7 @@ class Index extends Component
 
         $category->delete();
         session()->flash('success', 'تم حذف التصنيف بأمان.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم حذف التصنيف بأمان.');
     }
 
     public function cancel(): void

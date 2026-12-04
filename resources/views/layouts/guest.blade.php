@@ -1,15 +1,20 @@
+@php
+    $loginBrandSettings = app(\App\Services\StorefrontSettings::class);
+    $loginBrandName = $loginBrandSettings->get('brand.name.ar') ?: $loginBrandSettings->get('store.name', config('app.name'));
+    $loginBrandMark = $loginBrandSettings->get('brand.icon_url') ?: $loginBrandSettings->get('brand.primary_logo_url');
+@endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ app()->isLocale('ar') ? 'rtl' : 'ltr' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f3f2ef">
-    <title>{{ $title ?? 'KOKSHOPING' }} · KOKSHOPING</title>
+    <meta name="theme-color" content="#F6F3EB">
+    <title>{{ $title ?? 'تسجيل الدخول' }} · {{ $loginBrandName }}</title>
     <x-theme-initializer />
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @vite(['resources/css/app.css', 'resources/css/admin-liquid-gold.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
-<body>
+<body class="admin-login">
     <main class="grid min-h-screen place-items-center px-4 py-10">
         {{ $slot }}
     </main>

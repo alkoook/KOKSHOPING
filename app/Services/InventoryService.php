@@ -15,7 +15,7 @@ use Ramsey\Uuid\Uuid;
 
 class InventoryService
 {
-    public function __construct(private AuditService $audit) {}
+    public function __construct(private AuditService $audit, private AdminNotificationService $notifications) {}
 
     public function adjust(
         ProductVariant $variant,
@@ -60,6 +60,10 @@ class InventoryService
             }
 
             $level->update(['quantity' => $quantityAfter]);
+
+            if (bccomp($level->reorder_point, '0', 4) > 0 && bccomp($quantityBefore, $level->reorder_point, 4) > 0 && bccomp($quantityAfter, $level->reorder_point, 4) <= 0) {
+                $this->notifications->publish("inventory.low:{$warehouse->id}:{$variant->id}:{$idempotencyKey}", 'general', 'تنبيه نقص مخزون', "الصنف {$variant->sku} وصل إلى حد إعادة الطلب في {$warehouse->name}", null, null, 'low_stock');
+            }
 
             $movement = StockMovement::query()->create([
                 'warehouse_id' => $warehouse->id,
@@ -154,6 +158,10 @@ class InventoryService
 
             $quantityBefore = $level->quantity;
             $level->update(['quantity' => $quantityAfter, 'reserved_quantity' => $reservedAfter]);
+
+            if (bccomp($level->reorder_point, '0', 4) > 0 && bccomp($quantityBefore, $level->reorder_point, 4) > 0 && bccomp($quantityAfter, $level->reorder_point, 4) <= 0) {
+                $this->notifications->publish("inventory.low:{$warehouse->id}:{$variant->id}:{$idempotencyKey}", 'general', 'تنبيه نقص مخزون', "الصنف {$variant->sku} وصل إلى حد إعادة الطلب في {$warehouse->name}", null, null, 'low_stock');
+            }
 
             return StockMovement::query()->create([
                 'warehouse_id' => $warehouse->id,

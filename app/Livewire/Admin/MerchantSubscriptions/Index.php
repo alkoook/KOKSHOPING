@@ -53,6 +53,7 @@ class Index extends Component
         ]);
         $service->assign(Merchant::query()->findOrFail($validated['merchantId']), MerchantPlan::query()->findOrFail($validated['planId']), $validated['startsOn'], $validated['graceEndsOn'] ?: null, auth()->user(), activateAdministratively: $validated['activateAdministratively'], activationNote: $validated['activationNote'] ?: null);
         session()->flash('success', 'تم إنشاء الاشتراك دون تسجيل دفعة أو قيد مالي.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم إنشاء الاشتراك دون تسجيل دفعة أو قيد مالي.');
         $this->resetForm();
     }
 
@@ -80,6 +81,7 @@ class Index extends Component
         $subscription = MerchantSubscription::query()->with(['merchant', 'plan'])->findOrFail($subscriptionId);
         $service->renew($subscription, $subscription->plan, auth()->user());
         session()->flash('success', 'تم إنشاء التجديد كسجل مستقل مرتبط بالاشتراك السابق.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم إنشاء التجديد كسجل مستقل مرتبط بالاشتراك السابق.');
     }
 
     public function expireDue(MerchantSubscriptionService $service): void
@@ -87,6 +89,7 @@ class Index extends Component
         $this->authorizeAction();
         $count = $service->expireDue(CarbonImmutable::now(config('app.timezone'))->startOfDay(), auth()->user());
         session()->flash('success', "تم تحديث {$count} اشتراك منتهي حسب المنطقة الزمنية للتطبيق.");
+        $this->dispatch('kok-toast', type: 'success', message: "تم تحديث {$count} اشتراك منتهي حسب المنطقة الزمنية للتطبيق.");
     }
 
     public function render(): View

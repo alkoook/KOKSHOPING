@@ -2,6 +2,7 @@
 
 <svg {{ $attributes->class('admin-icon') }} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     @switch($name)
+        @case('bell') <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" /> @break
         @case('dashboard') <path d="M4 4h6v6H4zM14 4h6v10h-6zM4 14h6v6H4zM14 18h6v2h-6z" /> @break
         @case('orders') <path d="M6 3h12l2 5-2 13H6L4 8zM4 8h16M9 12h6" /> @break
         @case('sales') <path d="M4 18 10 12l4 4 6-8M15 8h5v5" /> @break

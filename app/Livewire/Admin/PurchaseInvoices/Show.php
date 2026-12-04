@@ -70,6 +70,7 @@ class Show extends Component
             $service->post($this->invoice(), auth()->user(), $this->goodsReceivedAndControlTransferred);
             $this->goodsReceivedAndControlTransferred = false;
             session()->flash('success', 'تم اعتماد الفاتورة وتسجيل استلام المخزون وذمة المورد.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم اعتماد الفاتورة وتسجيل استلام المخزون وذمة المورد.');
         } catch (DomainException $exception) {
             $this->addError('invoice', $exception->getMessage());
         }
@@ -106,6 +107,7 @@ class Show extends Component
             $this->reset(['paymentAmount', 'paymentReference', 'paymentNotes']);
             $this->paymentKey = (string) Str::uuid();
             session()->flash('success', 'تم تسجيل دفعة المورد وتحديث الرصيد.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم تسجيل دفعة المورد وتحديث الرصيد.');
         } catch (DomainException $exception) {
             $this->addError('paymentAmount', $exception->getMessage());
         }
@@ -126,6 +128,7 @@ class Show extends Component
             $this->reset(['returnReason', 'returnQuantities']);
             $this->returnKey = (string) Str::uuid();
             session()->flash('success', "تم اعتماد مرتجع الشراء {$return->return_number} وخصم المخزون.");
+            $this->dispatch('kok-toast', type: 'success', message: "تم اعتماد مرتجع الشراء {$return->return_number} وخصم المخزون.");
         } catch (DomainException $exception) {
             $this->addError('returnQuantities', $exception->getMessage());
         }
@@ -140,6 +143,7 @@ class Show extends Component
             $service->cancel($this->invoice(), auth()->user(), $validated['cancellationReason']);
             $this->reset('cancellationReason');
             session()->flash('success', 'تم إلغاء الفاتورة وعكس حركة المخزون عند الحاجة.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم إلغاء الفاتورة وعكس حركة المخزون عند الحاجة.');
         } catch (DomainException $exception) {
             $this->addError('cancellationReason', $exception->getMessage());
         }

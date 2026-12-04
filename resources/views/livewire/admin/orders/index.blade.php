@@ -19,8 +19,8 @@
                         <td><p>{{ $order->customer_name }}</p><p class="text-xs text-[var(--kok-muted)]" dir="ltr">{{ $order->customer_phone }}</p></td>
                         <td>{{ $order->items_count }}</td>
                         <td dir="ltr">{{ number_format((float) $order->grand_total, 2) }} {{ $order->currency }}</td>
-                        <td><span class="kok-badge">{{ $order->payment_status->label() }}</span></td>
-                        <td><span class="kok-badge">{{ $order->status->label() }}</span></td>
+                        <td><span class="kok-badge" data-status="{{ $order->payment_status->value }}">{{ $order->payment_status->label() }}</span></td>
+                        <td><span class="kok-badge" data-status="{{ $order->status->value }}">{{ $order->status->label() }}</span></td>
                         <td><div class="flex flex-wrap gap-1"><a href="{{ route('admin.orders.show', $order) }}" wire:navigate class="kok-btn kok-btn-secondary">التفاصيل</a>@can('orders.update')@foreach($order->status->allowedTransitions() as $next)<button wire:click="changeStatus({{ $order->id }}, '{{ $next->value }}')" wire:confirm="تغيير حالة الطلب إلى {{ $next->label() }}؟" class="kok-btn kok-btn-secondary">{{ $next->label() }}</button>@endforeach@endcan</div></td>
                     </tr>
                 @empty

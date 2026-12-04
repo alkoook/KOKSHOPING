@@ -32,6 +32,18 @@ test('guests can browse the public home category and published product', functio
     $this->get(route('storefront.products.show', $product))->assertOk()->assertSee('Public Linen Shirt');
 });
 
+test('a descendant category highlights its visible parent navigation item', function () {
+    $parent = Category::factory()->create(['name' => 'Parent Shelf', 'slug' => 'parent-shelf']);
+    $child = Category::factory()->create(['parent_id' => $parent->id, 'name' => 'Child Shelf', 'slug' => 'child-shelf']);
+    browsingProduct(['category_id' => $child->id, 'published_at' => now()->subMinute()]);
+
+    $response = $this->get(route('storefront.categories.show', $child))->assertOk();
+
+    $parentLink = '/<a\b[^>]*href="'.preg_quote(route('storefront.categories.show', $parent), '/').'"[^>]*class="store-category-link"[^>]*aria-current="location"/';
+
+    expect(preg_match($parentLink, $response->getContent()))->toBe(1);
+});
+
 test('mobile storefront navigation and filter sheets render closed and checkout hides bottom navigation', function () {
     $product = browsingProduct(['published_at' => now()->subMinute()]);
 

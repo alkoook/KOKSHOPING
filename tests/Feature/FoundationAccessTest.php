@@ -13,7 +13,7 @@ beforeEach(function () {
 test('the login screen renders for guests', function () {
     $this->get(route('login'))
         ->assertOk()
-        ->assertSee('KOKSHOPING');
+        ->assertSee(config('app.name'));
 });
 
 test('an active administrator can sign in', function () {

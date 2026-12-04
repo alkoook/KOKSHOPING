@@ -7,18 +7,17 @@
     $marketProducts = $featuredProducts->concat($newProducts)->concat($offerProducts)->unique('id')->values();
     $heroHeadline = filled($settings['storefront.hero_headline'] ?? null)
         ? $settings['storefront.hero_headline']
-        : 'تسوقك الأذكى، كل يوم [[بنكهة جديدة]]';
+        : 'اختيارات تجد مكانها في [[يومك]]';
     $heroHeadlineParts = preg_split('/\[\[(.*?)\]\]/u', $heroHeadline, 2, PREG_SPLIT_DELIM_CAPTURE);
     $heroSupportingText = filled($settings['storefront.hero_subtitle'] ?? null)
         ? $settings['storefront.hero_subtitle']
-        : 'منتجات مختارة وتجربة تسوق واضحة من مكان واحد.';
+        : 'اكتشف المنتجات المتاحة، وتعرّف إلى تفاصيلها قبل أن تختار.';
 @endphp
 
 <div class="store-home">
     <section class="store-home-hero">
         <div class="store-shell store-hero-grid">
             <div class="store-hero-copy">
-                <p class="store-kicker">{{ $brandDisplayName ?? config('app.name') }}</p>
                 <h1>
                     @if(count($heroHeadlineParts) > 1)
                         {{ $heroHeadlineParts[0] }}<span class="store-hero-highlight">{{ $heroHeadlineParts[1] }}</span>{{ $heroHeadlineParts[2] ?? '' }}
@@ -42,8 +41,6 @@
             </div>
 
             <div class="store-hero-visual">
-                <div class="store-hero-tile" aria-hidden="true"></div>
-                <div class="store-hero-square" aria-hidden="true"></div>
                 @if($heroProduct)
                     <a href="{{ route('storefront.products.show', $heroProduct) }}" wire:navigate class="store-hero-product" data-store-hero-card>
                         <div class="store-hero-media">
@@ -74,7 +71,7 @@
     @if($marketProducts->isNotEmpty())
         <section class="store-shell store-home-section">
             <div class="store-section-heading">
-                <div><p class="store-kicker">مختارة لك</p><h2>اختيارات تستحق مكانًا في يومك</h2></div>
+                <div><h2>اكتشف المنتجات</h2></div>
                 @if($offerProducts->isNotEmpty())
                     <a href="{{ route('storefront.offers') }}" wire:navigate class="store-section-link">عرض العروض <span aria-hidden="true">←</span></a>
                 @endif
@@ -99,6 +96,6 @@
     </section>
 
     @if($categories->isEmpty() && $marketProducts->isEmpty())
-        <section class="store-shell py-24"><x-empty-state title="المتجر قيد التجهيز" description="ستظهر الأقسام والمنتجات المنشورة هنا فور إضافتها." /></section>
+        <section class="store-shell store-prompt-state store-home-empty"><h2>المتجر قيد التجهيز</h2><p>ستظهر الأقسام والمنتجات المنشورة هنا فور إضافتها.</p></section>
     @endif
 </div>

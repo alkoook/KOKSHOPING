@@ -1,7 +1,10 @@
 import { expect, test } from '@playwright/test';
 
-const adminEmail = process.env.KOKSHOPING_ADMIN_EMAIL ?? 'admin@admin.com';
-const adminPassword = process.env.KOKSHOPING_ADMIN_PASSWORD ?? 'ChangeMe123!';
+const adminEmail = process.env.KOKSHOPING_ADMIN_EMAIL;
+const adminPassword = process.env.KOKSHOPING_ADMIN_PASSWORD;
+const productName = process.env.KOKSHOPING_E2E_PRODUCT_NAME;
+const productUrl = process.env.KOKSHOPING_E2E_PRODUCT_URL;
+const categoryUrl = process.env.KOKSHOPING_E2E_CATEGORY_URL;
 
 async function expectNoHorizontalOverflow(page) {
     const width = await page.evaluate(() => ({
@@ -13,32 +16,33 @@ async function expectNoHorizontalOverflow(page) {
 }
 
 test('guest storefront journey reaches the same order in Admin and verifies Sham Cash', async ({ page }) => {
+    test.skip(! process.env.KOKSHOPING_E2E_WRITABLE_DATABASE || ! adminEmail || ! adminPassword || ! productName || ! productUrl || ! categoryUrl, 'Requires an isolated writable E2E database and explicit fixture credentials/product URLs.');
     test.setTimeout(120_000);
 
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-    await expect(page.getByText('شقة عائلية ثلاث غرف مع شرفة').first()).toBeVisible();
+    await expect(page.getByText(productName).first()).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
-    await page.evaluate(() => window.KokTheme.setMode('light', { transition: false }));
+    await page.evaluate(() => window.KokStoreTheme.setMode('light'));
     await page.reload();
     await expect(page.locator('html')).not.toHaveClass(/dark/);
     await page.screenshot({ path: 'storage/app/browser-proof/storefront-home-desktop-light.png', fullPage: true });
 
-    await page.locator('.store-category-nav a[href*="/categories/electronics"]').click();
-    await expect(page).toHaveURL(/\/categories\/electronics$/);
-    await expect(page.getByText('هاتف Samsung Galaxy S24 سعة 256GB').first()).toBeVisible();
+    await page.goto(categoryUrl);
+    await expect(page).toHaveURL(new RegExp(categoryUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'));
+    await expect(page.getByText(productName).first()).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
     await page.goto('/');
-    await page.locator('#desktop-store-search').fill('Samsung Galaxy S24');
+    await page.locator('#desktop-store-search').fill(productName);
     await page.locator('#desktop-store-search').press('Enter');
     await expect(page).toHaveURL(/\/search\?q=/);
-    await expect(page.getByText('هاتف Samsung Galaxy S24 سعة 256GB').first()).toBeVisible();
-    await page.getByText('هاتف Samsung Galaxy S24 سعة 256GB').first().click();
-    await expect(page).toHaveURL(/\/products\/samsung-galaxy-s24-256$/);
-    await expect(page.getByRole('heading', { name: 'هاتف Samsung Galaxy S24 سعة 256GB' })).toBeVisible();
+    await expect(page.getByText(productName).first()).toBeVisible();
+    await page.getByText(productName).first().click();
+    await expect(page).toHaveURL(new RegExp(productUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'));
+    await expect(page.getByRole('heading', { name: productName })).toBeVisible();
 
     const availableOption = page.locator('.store-variant-groups button:not([disabled])').last();
     await expect(availableOption).toBeEnabled();
@@ -73,7 +77,7 @@ test('guest storefront journey reaches the same order in Admin and verifies Sham
     await expect(page).toHaveURL(/\/orders\/[0-9a-f-]+\/success$/);
     const orderNumber = (await page.locator('h1[dir="ltr"]').textContent()).trim();
     expect(orderNumber).toMatch(/^ORD-/);
-    await expect(page.getByText('هاتف Samsung Galaxy S24 سعة 256GB')).toBeVisible();
+    await expect(page.getByText(productName)).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: 'storage/app/browser-proof/storefront-order-tracking.png', fullPage: true });
     await page.screenshot({ path: 'storage/app/browser-proof/final/order-success.png', fullPage: true });
@@ -96,7 +100,7 @@ test('guest storefront journey reaches the same order in Admin and verifies Sham
     await page.getByRole('link', { name: orderNumber }).first().click();
     await expect(page).toHaveURL(/\/admin\/orders\/\d+$/);
     await expect(page.getByText('عميل قبول المتجر')).toBeVisible();
-    await expect(page.getByText('هاتف Samsung Galaxy S24 سعة 256GB')).toBeVisible();
+    await expect(page.getByText(productName)).toBeVisible();
     await expect(page.getByText('Sham Cash').first()).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: 'storage/app/browser-proof/admin-storefront-order-pending.png', fullPage: true });
@@ -106,13 +110,13 @@ test('guest storefront journey reaches the same order in Admin and verifies Sham
     await expect(page.getByText('مدفوع').first()).toBeVisible();
     await page.screenshot({ path: 'storage/app/browser-proof/admin-storefront-order-paid.png', fullPage: true });
 
-    await page.evaluate(() => window.KokTheme.setMode('dark', { transition: false }));
+    await page.evaluate(() => window.KokStoreTheme.setMode('crimson'));
     await page.goto('/');
     await expect(page.locator('html')).toHaveClass(/dark/);
     await page.screenshot({ path: 'storage/app/browser-proof/storefront-home-desktop-dark.png', fullPage: true });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/products/samsung-galaxy-s24-256');
+    await page.goto(productUrl);
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: 'storage/app/browser-proof/storefront-product-mobile-390.png', fullPage: true });
 
@@ -123,6 +127,6 @@ test('guest storefront journey reaches the same order in Admin and verifies Sham
     await expect.poll(async () => (await mobileDrawer.boundingBox())?.x ?? 390).toBeLessThan(55);
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: 'storage/app/browser-proof/storefront-mobile-menu-390.png', fullPage: true });
-    await mobileDrawer.getByRole('link', { name: 'أزياء وملابس' }).click();
-    await expect(page).toHaveURL(/\/categories\/fashion$/);
+    await mobileDrawer.locator(`a[href$="${new URL(categoryUrl, page.url()).pathname}"]`).first().click();
+    await expect(page).toHaveURL(new RegExp(categoryUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'));
 });

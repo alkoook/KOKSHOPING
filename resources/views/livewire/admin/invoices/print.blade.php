@@ -15,9 +15,18 @@
             : $formatted;
     };
     $formattedDate = $invoice->invoice_date->format($presentation['date_format']);
+    $printSettings = app(\App\Services\StorefrontSettings::class);
+    $paperWidth = in_array($printSettings->getManaged('invoice.thermal_width'), ['80', '72', '58'], true) ? (int) $printSettings->getManaged('invoice.thermal_width') : 80;
+    $paperMargin = max(0, min(9, (int) $printSettings->getManaged('invoice.thermal_margin', '4')));
+    $contentWidth = max(40, min($paperWidth - 2 * $paperMargin, (int) $printSettings->getManaged('invoice.thermal_content_width', '72')));
+    $fontSize = max(8, min(14, (int) $printSettings->getManaged('invoice.thermal_font_size', '10')));
+    $accountingEntry = $documentType === 'sales' ? ($accountingSummary['entry'] ?? null) : ($accountingOverview['entry'] ?? null);
+    $exchangeRateLine = $accountingEntry?->lines?->first(fn ($line) => $line->exchange_rate_snapshot !== null);
 @endphp
 
-<article class="invoice-print-document" dir="rtl" lang="ar">
+<style media="print">@page { size: {{ $paperWidth }}mm 297mm; margin: 0; }</style>
+
+<article class="invoice-print-document invoice-thermal-document" style="--thermal-paper: {{ $paperWidth }}mm; --thermal-content: {{ $contentWidth }}mm; --thermal-margin: {{ $paperMargin }}mm; --thermal-font: {{ $fontSize }}pt" dir="rtl" lang="ar">
     <header class="invoice-print-header">
         <div class="invoice-print-brand">
             @if($presentation['show_logo'] && $logoUrl)
@@ -54,20 +63,14 @@
     <table class="invoice-print-table">
         <thead>
             <tr>
-                <th>#</th><th>الصنف</th><th>SKU</th><th>الكمية</th>
-                <th>{{ $documentType === 'sales' ? 'سعر الوحدة' : 'تكلفة الوحدة' }}</th><th>الخصم</th><th>الضريبة</th><th>الإجمالي</th>
+                <th>الصنف</th><th>الكمية × السعر</th><th>الإجمالي</th>
             </tr>
         </thead>
         <tbody>
             @foreach($invoice->items as $index => $item)
                 <tr>
-                    <td>{{ $index + 1 }}</td>
-                    <td>{{ $item->product_name }}</td>
-                    <td dir="ltr">{{ $item->sku ?: '—' }}</td>
-                    <td dir="ltr">{{ $item->quantity }}</td>
-                    <td dir="ltr">{{ $formatAmount($documentType === 'sales' ? $item->unit_price : $item->unit_cost) }}</td>
-                    <td dir="ltr">{{ $formatAmount($item->discount_total) }}</td>
-                    <td dir="ltr">{{ $formatAmount($item->tax_total) }}</td>
+                    <td>{{ $item->product_name }}<small dir="ltr">{{ $item->sku ?: '' }}</small></td>
+                    <td dir="ltr">{{ $item->quantity }} × {{ $formatAmount($documentType === 'sales' ? $item->unit_price : $item->unit_cost) }}</td>
                     <td dir="ltr">{{ $formatAmount($item->line_total) }}</td>
                 </tr>
             @endforeach
@@ -81,28 +84,20 @@
         @if(bccomp($invoice->shipping_total, '0', 4) !== 0)<div><span>الشحن</span><bdi dir="ltr">{{ $formatAmount($invoice->shipping_total) }}</bdi></div>@endif
         <div class="invoice-print-grand-total"><strong>الإجمالي النهائي</strong><strong dir="ltr">{{ $formatAmount($invoice->grand_total) }} {{ $invoice->currency }}</strong></div>
         <div><span>المدفوع</span><bdi dir="ltr">{{ $formatAmount($invoice->paid_total) }} {{ $invoice->currency }}</bdi></div>
+        <div><span>الرصيد المحاسبي المتبقي</span><bdi dir="ltr">@if(($documentType === 'sales' ? ($accountingSummary['receivable'] ?? null) : ($accountingOverview['payable'] ?? null)) !== null){{ $formatAmount($documentType === 'sales' ? $accountingSummary['receivable']->outstanding_amount : $accountingOverview['payable']->outstanding_amount) }} {{ $invoice->currency }}@else—@endif</bdi></div>
         @if($documentType === 'sales')<div><span>المبلغ المسترد</span><bdi dir="ltr">{{ $formatAmount($invoice->refunded_total) }} {{ $invoice->currency }}</bdi></div>@endif
-        <div><span>حالة السداد</span><strong>{{ $invoice->payment_status->value }}</strong></div>
+        <div><span>حالة السداد</span><strong>{{ $invoice->payment_status->label() }}</strong></div>
+        @if($exchangeRateLine)
+            <div><span>سعر الصرف المحاسبي</span><bdi dir="ltr">1 {{ $exchangeRateLine->exchange_rate_base_currency_code }} = {{ $exchangeRateLine->exchange_rate_snapshot }} {{ $exchangeRateLine->exchange_rate_quote_currency_code }}</bdi></div>
+        @endif
     </section>
 
     @if($invoice->payments->isNotEmpty())
         <section class="invoice-print-payments">
             <h3>سجل الدفعات</h3>
-            <table class="invoice-print-table">
-                <thead><tr><th>رقم الدفعة</th><th>التاريخ</th><th>الطريقة</th><th>المرجع</th><th>الحالة</th><th>المبلغ</th></tr></thead>
-                <tbody>
-                    @foreach($invoice->payments->sortBy('paid_at') as $payment)
-                        <tr>
-                            <td dir="ltr">{{ $payment->payment_number }}</td>
-                            <td dir="ltr">{{ $payment->paid_at?->format($presentation['date_format']) }}</td>
-                            <td>{{ $payment->method->value }}</td>
-                            <td dir="ltr">{{ $payment->reference ?: '—' }}</td>
-                            <td>{{ $payment->status->value }}</td>
-                            <td dir="ltr">{{ $payment->direction === 'outgoing' ? '−' : '' }}{{ $formatAmount($payment->amount) }} {{ $payment->currency }}</td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
+            @foreach($invoice->payments->sortBy('paid_at') as $payment)
+                <div class="invoice-thermal-payment"><span>{{ $payment->method->label() }} · {{ $payment->paid_at?->format($presentation['date_format']) }}</span><strong dir="ltr">{{ $payment->direction === 'outgoing' ? '−' : '' }}{{ $formatAmount($payment->amount) }} {{ $payment->currency }}</strong></div>
+            @endforeach
         </section>
     @endif
 

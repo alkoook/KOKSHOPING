@@ -1,4 +1,4 @@
-<div class="space-y-6">
+<div class="admin-dashboard space-y-6">
     <x-page-header title="لوحة القيادة" description="ملخص تشغيلي حقيقي للفترة المحددة، من دون خلط العملات أو اختلاق مؤشرات غير مدعومة.">
         <div class="flex flex-wrap items-end gap-2">
             <label class="kok-field"><span class="kok-label">من</span><input type="date" wire:model.live="dateFrom" class="kok-input"></label>
@@ -11,14 +11,14 @@
         $cards = [
             ['label' => 'صافي المبيعات', 'value' => $current['sales'], 'previous' => $previous['sales'], 'dot' => 'bg-gold-500'],
             ['label' => 'إجمالي الربح', 'value' => $current['profit'], 'previous' => $previous['profit'], 'dot' => 'bg-emerald-500'],
-            ['label' => 'المشتريات', 'value' => $current['purchases'], 'previous' => $previous['purchases'], 'dot' => 'bg-sky-500'],
+            ['label' => 'المشتريات', 'value' => $current['purchases'], 'previous' => $previous['purchases'], 'dot' => 'bg-gold-500'],
             ['label' => 'المصروفات', 'value' => $current['expenses'], 'previous' => $previous['expenses'], 'dot' => 'bg-rose-500'],
         ];
     @endphp
     <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         @foreach ($cards as $card)
             @php $difference = (float) $card['value'] - (float) $card['previous']; @endphp
-            <article class="kok-card p-5">
+            <article class="kok-card admin-kpi p-5">
                 <div class="flex items-center justify-between"><p class="text-xs font-bold text-[var(--kok-muted)]">{{ $card['label'] }}</p><span @class(['size-2 rounded-full', $card['dot']])></span></div>
                 <p class="mt-5 text-2xl font-black" dir="ltr">{{ number_format((float) $card['value'], 2) }} <span class="text-xs text-[var(--kok-muted)]">{{ $currency }}</span></p>
                 <p @class(['mt-2 text-xs', 'text-emerald-600' => $difference >= 0, 'text-rose-600' => $difference < 0]) dir="ltr">{{ $difference >= 0 ? '+' : '' }}{{ number_format($difference, 2) }} عن الفترة السابقة</p>

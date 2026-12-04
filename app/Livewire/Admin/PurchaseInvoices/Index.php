@@ -22,6 +22,7 @@ class Index extends Component
         abort_unless(auth()->user()->can('purchases.create'), 403);
         $service->post(PurchaseInvoice::query()->findOrFail($invoiceId), auth()->user());
         session()->flash('success', 'تم اعتماد فاتورة الشراء وتحديث المخزون.');
+        $this->dispatch('kok-toast', type: 'success', message: 'تم اعتماد فاتورة الشراء وتحديث المخزون.');
     }
 
     public function render(): View
