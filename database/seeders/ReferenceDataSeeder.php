@@ -71,7 +71,7 @@ class ReferenceDataSeeder extends Seeder
         }
 
         foreach ([
-            ['key' => 'store.name', 'value' => 'KOKSHOPING', 'group' => 'company', 'is_public' => true],
+            ['key' => 'store.name', 'value' => 'KOKILO', 'group' => 'company', 'is_public' => true],
             ['key' => 'currency.default', 'value' => 'USD', 'group' => 'finance', 'is_public' => true],
             ['key' => 'locale.default', 'value' => 'ar', 'group' => 'localization', 'is_public' => true],
             ['key' => 'invoice.sales_prefix', 'value' => 'SI', 'group' => 'numbering', 'is_public' => false],
@@ -84,7 +84,7 @@ class ReferenceDataSeeder extends Seeder
             ['key' => 'storefront.contact_address', 'value' => '', 'group' => 'storefront', 'is_public' => true],
             ['key' => 'storefront.delivery_summary', 'value' => 'تظهر تفاصيل التوصيل بوضوح، ويمكنك متابعة حالة طلبك من المتجر.', 'group' => 'storefront', 'is_public' => true],
             ['key' => 'storefront.trust_summary', 'value' => 'نراجع الدفع والمخزون قبل تأكيد الطلب، ونحفظ كل انتقال في سجل الطلب.', 'group' => 'storefront', 'is_public' => true],
-            ['key' => 'storefront.seo_title', 'value' => 'KOKSHOPING | المتجر الإلكتروني', 'group' => 'storefront', 'is_public' => true],
+            ['key' => 'storefront.seo_title', 'value' => 'KOKILO | المتجر الإلكتروني', 'group' => 'storefront', 'is_public' => true],
             ['key' => 'storefront.seo_description', 'value' => 'تسوّق المنتجات المنشورة والمتاحة وتتبع طلبك بسهولة.', 'group' => 'storefront', 'is_public' => true],
             ['key' => 'storefront.sham_cash_destination', 'value' => (string) config('kokshoping.storefront.sham_cash_destination'), 'group' => 'storefront', 'is_public' => true],
             ['key' => 'storefront.sham_cash_instructions', 'value' => 'حوّل المبلغ كاملاً ثم أدخل رقم عملية التحويل. سيبقى الطلب بانتظار المراجعة حتى يتأكد فريق المتجر من وصول الدفعة.', 'group' => 'storefront', 'is_public' => true],

@@ -65,7 +65,7 @@ class DemoMarketplaceSeeder extends Seeder
                         'track_inventory' => true,
                         'is_featured' => $definition['featured'] ?? false,
                         'published_at' => $publishedAt->addMinutes($index * 37),
-                        'seo_title' => $definition['name'].' | KOKSHOPING',
+                        'seo_title' => $definition['name'].' | KOKILO',
                         'seo_description' => $definition['summary'],
                     ],
                 );

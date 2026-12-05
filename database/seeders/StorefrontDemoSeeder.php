@@ -245,7 +245,7 @@ class StorefrontDemoSeeder extends Seeder
                 'storefront.page.returns' => 'هذه سياسة تجريبية. حدّث شروط الإرجاع الفعلية من إعدادات الإدارة قبل الإطلاق.',
                 'storefront.page.privacy' => 'تُستخدم بيانات العميل لتجهيز الطلب وتوصيله ومتابعته فقط وفق سياسة المتجر المعتمدة.',
                 'storefront.page.terms' => 'هذه شروط تجريبية. استبدلها بالشروط القانونية المعتمدة قبل الإطلاق.',
-                'storefront.page.about' => 'KOKSHOPING منصة تجارة إلكترونية عربية متكاملة مرتبطة مباشرة بالمخزون والطلبات والإدارة.',
+                'storefront.page.about' => 'KOKILO منصة تجارة إلكترونية عربية متكاملة مرتبطة مباشرة بالمخزون والطلبات والإدارة.',
                 'storefront.page.contact' => 'يمكن التواصل عبر بيانات الهاتف والعنوان الظاهرة في تذييل المتجر.',
             ] as $key => $value) {
                 Setting::query()->updateOrCreate(['key' => $key], ['value' => $value, 'type' => 'string', 'group' => 'storefront', 'is_public' => true]);

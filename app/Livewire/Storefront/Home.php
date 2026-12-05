@@ -15,7 +15,7 @@ class Home extends Component
     public function render(StorefrontSettings $settings): View
     {
         $brandNameKey = app()->isLocale('ar') ? 'brand.name.ar' : 'brand.name.en';
-        $brandName = $settings->get($brandNameKey, $settings->get('store.name', 'KOKSHOPING'));
+        $brandName = $settings->get($brandNameKey, $settings->get('store.name', 'KOKILO'));
 
         $categories = Category::query()
             ->publiclyVisible()

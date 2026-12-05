@@ -211,7 +211,7 @@ class DemoStoreSeeder extends Seeder
                     'fulfillment_mode' => $mode,
                     'is_featured' => $index < 6,
                     'published_at' => now()->subDays(2)->addMinutes($index * 13),
-                    'seo_title' => $item['name'].' | KOKSHOPING',
+                    'seo_title' => $item['name'].' | KOKILO',
                     'seo_description' => $item['summary'],
                 ],
             );

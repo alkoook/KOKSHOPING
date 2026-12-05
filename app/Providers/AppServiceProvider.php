@@ -33,8 +33,8 @@ class AppServiceProvider extends ServiceProvider
             $settings = app(StorefrontSettings::class);
             $storefrontSettings = $settings->all();
             $brandDisplayName = app()->isLocale('ar')
-                ? ($storefrontSettings['brand.name.ar'] ?? $storefrontSettings['brand.name.en'] ?? $storefrontSettings['store.name'] ?? 'KOKSHOPING')
-                : ($storefrontSettings['brand.name.en'] ?? $storefrontSettings['store.name'] ?? 'KOKSHOPING');
+                ? ($storefrontSettings['brand.name.ar'] ?? $storefrontSettings['brand.name.en'] ?? $storefrontSettings['store.name'] ?? 'KOKILO')
+                : ($storefrontSettings['brand.name.en'] ?? $storefrontSettings['store.name'] ?? 'KOKILO');
             $activeCategoryIds = [];
 
             if (request()->routeIs('storefront.categories.show')) {

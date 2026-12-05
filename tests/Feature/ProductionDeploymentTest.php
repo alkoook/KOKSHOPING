@@ -1,0 +1,114 @@
+<?php
+
+use App\Models\AccountingConfiguration;
+use App\Models\Setting;
+use App\Models\User;
+use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Role;
+
+it('refuses production administrator creation without an explicit confirmation', function () {
+    User::query()->count();
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        $this->artisan('production:create-super-admin', ['--name' => 'مالك المتجر', '--email' => 'owner@example.test'])
+            ->assertFailed();
+
+        expect(User::query()->count())->toBe(0);
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+});
+
+it('refuses to elevate an existing account in production', function () {
+    $existing = User::factory()->create(['email' => 'owner@example.test']);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        $this->artisan('production:create-super-admin', [
+            '--name' => 'مالك المتجر', '--email' => 'owner@example.test', '--confirm' => true,
+        ])->assertFailed();
+
+        expect($existing->fresh()->hasRole('Super Admin'))->toBeFalse();
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+});
+
+it('creates an active super administrator with a hidden validated password', function () {
+    $this->seed(RolePermissionSeeder::class);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        $this->artisan('production:create-super-admin', [
+            '--name' => 'مالك المتجر', '--email' => 'owner@example.test', '--confirm' => true,
+        ])
+            ->expectsQuestion('كلمة مرور جديدة (لن تظهر)', 'StrongPass2026!')
+            ->expectsQuestion('تأكيد كلمة المرور', 'StrongPass2026!')
+            ->assertSuccessful();
+
+        $user = User::query()->where('email', 'owner@example.test')->firstOrFail();
+        expect($user->hasRole('Super Admin'))->toBeTrue()
+            ->and($user->is_active)->toBeTrue()
+            ->and($user->email_verified_at)->not->toBeNull()
+            ->and(Hash::check('StrongPass2026!', $user->password))->toBeTrue()
+            ->and(Role::query()->where('name', 'Super Admin')->exists())->toBeTrue();
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+});
+
+it('rejects a weak administrator password without creating an account', function () {
+    $this->seed(RolePermissionSeeder::class);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        $this->artisan('production:create-super-admin', [
+            '--name' => 'مالك المتجر', '--email' => 'owner@example.test', '--confirm' => true,
+        ])
+            ->expectsQuestion('كلمة مرور جديدة (لن تظهر)', 'weak-password')
+            ->expectsQuestion('تأكيد كلمة المرور', 'weak-password')
+            ->assertFailed();
+
+        expect(User::query()->count())->toBe(0);
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+});
+
+it('does not process production queue jobs in a development environment', function () {
+    $this->artisan('production:process-queue')->assertFailed();
+});
+
+it('reports unsafe production configuration without mutating financial settings', function () {
+    User::query()->count();
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        $this->artisan('production:check')->assertFailed();
+
+        expect(AccountingConfiguration::query()->count())->toBe(0);
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+});
+
+it('updates only unchanged legacy storefront brand defaults when explicitly confirmed', function () {
+    Setting::query()->create(['key' => 'store.name', 'value' => 'KOKSHOPING', 'type' => 'string', 'group' => 'company', 'is_public' => true]);
+    Setting::query()->create(['key' => 'brand.name.ar', 'value' => 'متجري الخاص', 'type' => 'string', 'group' => 'brand', 'is_public' => true]);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        $this->artisan('production:refresh-brand-defaults')->assertFailed();
+        expect(Setting::query()->where('key', 'store.name')->value('value'))->toBe('KOKSHOPING');
+
+        $this->artisan('production:refresh-brand-defaults', ['--confirm' => true])->assertSuccessful();
+        $this->artisan('production:refresh-brand-defaults', ['--confirm' => true])->assertSuccessful();
+
+        expect(Setting::query()->where('key', 'store.name')->value('value'))->toBe('KOKILO')
+            ->and(Setting::query()->where('key', 'brand.name.ar')->value('value'))->toBe('متجري الخاص');
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+});

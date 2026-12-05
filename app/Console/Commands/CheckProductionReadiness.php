@@ -1,0 +1,128 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\AccountingConfiguration;
+use App\Models\FinancialPeriod;
+use App\Services\FinancialReadinessService;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
+use Illuminate\Database\Migrations\Migrator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+#[Signature('production:check {--strict-finance : اعتبار عدم جاهزية العمليات المالية فشلًا}')]
+#[Description('فحص إعدادات الإنتاج والأصول والجاهزية المالية دون أي تغيير')]
+class CheckProductionReadiness extends Command
+{
+    public function handle(FinancialReadinessService $readiness, Migrator $migrator): int
+    {
+        $failures = [];
+
+        if (! app()->isProduction()) {
+            $failures[] = 'APP_ENV يجب أن يكون production.';
+        }
+
+        if (PHP_VERSION_ID < 80500) {
+            $failures[] = 'يتطلب النشر إصدار PHP 8.5 أو أحدث.';
+        }
+
+        foreach (['bcmath', 'curl', 'mbstring', 'openssl', 'pdo_mysql'] as $extension) {
+            if (! extension_loaded($extension)) {
+                $failures[] = "امتداد PHP المطلوب غير متاح: {$extension}.";
+            }
+        }
+
+        if (config('app.debug')) {
+            $failures[] = 'عطّل APP_DEBUG.';
+        }
+
+        $key = config('app.key');
+
+        if (! is_string($key) || ! str_starts_with($key, 'base64:') || strlen((string) base64_decode(substr($key, 7), true)) !== 32) {
+            $failures[] = 'APP_KEY مفقود؛ ولّده مرة واحدة فقط واحفظه.';
+        }
+
+        if (config('app.url') !== 'https://kokilo-sy.com') {
+            $failures[] = 'اضبط APP_URL=https://kokilo-sy.com.';
+        }
+
+        if (config('database.default') !== 'mysql') {
+            $failures[] = 'استخدم اتصال MySQL/MariaDB في الإنتاج.';
+        }
+
+        if (config('queue.default') !== 'database') {
+            $failures[] = 'اضبط QUEUE_CONNECTION=database لمعالجة إشعارات Telegram عبر cron.';
+        }
+
+        if (config('cache.default') !== 'database') {
+            $failures[] = 'اضبط CACHE_STORE=database لأقفال الجدولة وTelegram.';
+        }
+
+        if (! is_file(public_path('build/manifest.json'))) {
+            $failures[] = 'ملف public/build/manifest.json مفقود؛ ابنِ الأصول محليًا وارفع public/build.';
+        }
+
+        foreach ([storage_path(), base_path('bootstrap/cache')] as $path) {
+            if (! is_writable($path)) {
+                $failures[] = "المسار غير قابل للكتابة: {$path}";
+            }
+        }
+
+        try {
+            DB::connection()->getPdo();
+
+            if (Schema::hasTable('migrations')) {
+                $pending = array_diff(array_keys($migrator->getMigrationFiles(database_path('migrations'))), $migrator->getRepository()->getRan());
+
+                if ($pending !== []) {
+                    $failures[] = 'توجد ترحيلات معلقة؛ راجعها وخذ نسخة احتياطية قبل تنفيذها يدويًا: '.implode(', ', $pending);
+                }
+            } else {
+                $failures[] = 'جدول migrations مفقود؛ أكمل التهيئة اليدوية أولًا.';
+            }
+
+            foreach (['users', 'roles', 'jobs', 'failed_jobs', 'cache', 'cache_locks', 'settings', 'accounting_configurations', 'financial_periods'] as $table) {
+                if (! Schema::hasTable($table)) {
+                    $failures[] = "الجدول {$table} مفقود؛ راجع الترحيلات المعلقة والنسخة الاحتياطية.";
+                }
+            }
+
+            if (Schema::hasTable('accounting_configurations') && Schema::hasTable('financial_periods')) {
+                $configuration = AccountingConfiguration::query()->where('singleton_key', 1)->first();
+                $currency = $configuration?->functional_currency_code;
+                $this->line('العملة الوظيفية: '.($currency ?: 'غير مهيأة'));
+                $this->line('تفعيل المحاسبة: '.($configuration?->activated_at ? 'نعم' : 'لا'));
+                $this->line('الفترات المالية: '.FinancialPeriod::query()->count());
+
+                foreach (['sales_invoice', 'purchase_invoice', 'storefront_delivery'] as $operation) {
+                    $result = $readiness->assess($operation, now()->toDateString(), $currency);
+                    $this->line("{$operation}: {$result['status']}");
+
+                    foreach (array_unique([...$result['missing_configuration'], ...$result['business_decisions'], ...$result['next_actions']]) as $action) {
+                        $this->warn('  - '.$action);
+                    }
+
+                    if ($this->option('strict-finance') && $result['status'] !== 'ready') {
+                        $failures[] = "العملية {$operation} غير جاهزة ماليًا.";
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            $failures[] = 'تعذر التحقق من قاعدة البيانات أو الجاهزية المالية؛ راجع الاتصال والترحيلات.';
+        }
+
+        foreach ($failures as $failure) {
+            $this->error($failure);
+        }
+
+        if ($failures !== []) {
+            return self::FAILURE;
+        }
+
+        $this->info('فحوص إعدادات الإنتاج الأساسية ناجحة. لا يعني ذلك اعتماد السياسات المالية أو اكتمال النشر.');
+
+        return self::SUCCESS;
+    }
+}
