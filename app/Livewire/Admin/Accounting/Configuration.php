@@ -14,6 +14,7 @@ use App\Services\AccountingAccountMappingService;
 use App\Services\AccountingConfigurationService;
 use App\Services\AccountService;
 use App\Services\FinancialPeriodService;
+use App\Services\MonetaryRevaluationService;
 use DomainException;
 use Livewire\Component;
 
@@ -39,6 +40,12 @@ class Configuration extends Component
     public string $periodStartsOn = '';
 
     public string $periodEndsOn = '';
+
+    public string $periodReopenReason = '';
+
+    public string $periodReopenId = '';
+
+    public string $periodRevalueId = '';
 
     public function mount(): void
     {
@@ -112,10 +119,55 @@ class Configuration extends Component
         abort_unless($nextStatus !== null, 422);
 
         try {
-            app(FinancialPeriodService::class)->changeStatus(FinancialPeriod::query()->findOrFail($periodId), $nextStatus, auth()->user(), 'تغيير معتمد من لوحة الإدارة');
+            $period = FinancialPeriod::query()->findOrFail($periodId);
+            $reopeningClosed = $period->status === FinancialPeriodStatus::Closed && $nextStatus === FinancialPeriodStatus::Open;
+            if ($reopeningClosed) {
+                abort_unless(auth()->user()?->can('accounting.periods.reopen'), 403);
+                $this->validate(['periodReopenReason' => ['required', 'string', 'min:10', 'max:500']]);
+            }
+            app(FinancialPeriodService::class)->changeStatus($period, $nextStatus, auth()->user(), $reopeningClosed ? $this->periodReopenReason : 'تغيير معتمد من لوحة الإدارة');
+            if ($reopeningClosed) {
+                $this->periodReopenReason = '';
+            }
             $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث حالة الفترة المالية.');
         } catch (DomainException $exception) {
             $this->addError('periodStatus', $exception->getMessage());
+        }
+    }
+
+    public function reopenPeriod(): void
+    {
+        abort_unless(auth()->user()?->can('accounting.periods.reopen'), 403);
+        $data = $this->validate([
+            'periodReopenId' => ['required', 'integer', 'exists:financial_periods,id'],
+            'periodReopenReason' => ['required', 'string', 'min:10', 'max:500'],
+        ]);
+
+        try {
+            app(FinancialPeriodService::class)->changeStatus(
+                FinancialPeriod::query()->findOrFail((int) $data['periodReopenId']),
+                FinancialPeriodStatus::Open,
+                auth()->user(),
+                $data['periodReopenReason'],
+            );
+            $this->reset(['periodReopenId', 'periodReopenReason']);
+            $this->dispatch('kok-toast', type: 'success', message: 'أُعيد فتح الفترة المالية وسُجّل السبب في التدقيق.');
+        } catch (DomainException $exception) {
+            $this->addError('periodReopenReason', $exception->getMessage());
+        }
+    }
+
+    public function revaluePeriod(MonetaryRevaluationService $service): void
+    {
+        abort_unless(auth()->user()?->can('accounting.periods.manage') && auth()->user()?->can('accounting.periods.override'), 403);
+        $data = $this->validate(['periodRevalueId' => ['required', 'integer', 'exists:financial_periods,id']]);
+
+        try {
+            $service->revalue(FinancialPeriod::query()->findOrFail((int) $data['periodRevalueId']), auth()->user());
+            $this->periodRevalueId = '';
+            $this->dispatch('kok-toast', type: 'success', message: 'اكتملت إعادة تقييم الأرصدة النقدية المدعومة وسُجّل القيد والتدقيق.');
+        } catch (DomainException $exception) {
+            $this->addError('periodRevalueId', $exception->getMessage());
         }
     }
 

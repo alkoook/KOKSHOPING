@@ -43,7 +43,7 @@ test('storefront routes retain RTL and fit three themes and viewport sizes with 
         const categoryUrl = await page.locator('.store-product-page .store-breadcrumbs a[href*="/categories/"]').first().getAttribute('href');
         expect(categoryUrl, 'Published category fixture is needed for visual QA').toBeTruthy();
 
-        for (const theme of ['light', 'crimson', 'lime']) {
+        for (const theme of ['moonlight', 'midnight', 'eclipse']) {
             await page.goto('/');
             await page.evaluate(mode => window.KokStoreTheme.setMode(mode), theme);
             await applyVisualFixture(page);

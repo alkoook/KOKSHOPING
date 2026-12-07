@@ -40,6 +40,9 @@ test('sales invoice posting snapshots presentation settings and keeps private im
         'warehouse_id' => $warehouse->id,
         'product_variant_id' => $variant->id,
         'quantity' => '5.0000',
+        'valuation_quantity' => '5.0000',
+        'valuation_value' => '10.0000',
+        'valuation_currency_code' => 'USD',
     ]);
     $invoice = SalesInvoice::factory()->for(Customer::factory())->for($warehouse)->for($user, 'creator')->create([
         'subtotal' => '10.0000',

@@ -1,12 +1,14 @@
 <?php
-use App\Enums\FinancialPeriodStatus;
-use App\Models\FinancialPeriod;
+
 use App\Enums\ControlAccountPurpose;
+use App\Enums\FinancialPeriodStatus;
 use App\Enums\PaymentAttemptStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\TreasuryMovementType;
 use App\Livewire\Admin\Orders\Show;
+use App\Models\Account;
+use App\Models\FinancialPeriod;
 use App\Models\InventoryLevel;
 use App\Models\JournalEntry;
 use App\Models\OpenItem;
@@ -16,6 +18,7 @@ use App\Models\PaymentAttempt;
 use App\Models\ProductVariant;
 use App\Models\SalesInvoice;
 use App\Models\SettlementPayment;
+use App\Models\TreasuryAccount;
 use App\Models\TreasuryMovement;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -34,7 +37,7 @@ use Tests\Support\PaymentIntegrationTestContext;
  * Points the ShamCash settings at the treasury accounts and the Customer Advances
  * control account created by PaymentIntegrationTestContext.
  *
- * @param  array{usd_cash: \App\Models\TreasuryAccount, syp_cash: \App\Models\TreasuryAccount, capital: \App\Models\Account}  $context
+ * @param  array{usd_cash: TreasuryAccount, syp_cash: TreasuryAccount, capital: Account}  $context
  */
 function shamCashConfigure(array $context, User $actor): void
 {
@@ -109,7 +112,7 @@ test('verifying an order that already has a posted sales invoice settles the inv
 
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create(['cost' => '10.0000', 'price' => '45.5000']);
-    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000']);
+    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
     $draft = app(InvoiceCreationService::class)->createSale(
         $order->customer,
         $warehouse,

@@ -3,13 +3,17 @@
 namespace App\Services;
 
 use App\Enums\FulfillmentMode;
+use App\Enums\FundOwnership;
 use App\Enums\OrderStatus;
 use App\Enums\PartyStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Enums\TreasuryAccountType;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\ProductVariant;
+use App\Models\ShippingMethod;
+use App\Models\TreasuryAccount;
 use App\Models\Warehouse;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
@@ -29,11 +33,12 @@ class StorefrontOrderService
         private StorefrontSettings $settings,
         private SupplierFulfillmentService $supplierFulfillment,
         private AdminNotificationService $notifications,
+        private ShippingQuoteService $shipping,
     ) {}
 
     /**
      * @param  array<int, int>  $cart
-     * @param  array{name: string, phone: string, alternative_phone?: string|null, region: string, city: string, area: string, address: string, landmark?: string|null, notes?: string|null, payment_reference: string}  $customerData
+     * @param  array{name: string, phone: string, address: string, shipping_method_id?: int, shipping_area_id?: int, alternative_phone?: string|null, region?: string, city?: string, area?: string, landmark?: string|null, notes?: string|null, payment_reference?: string|null, payment_method?: string}  $customerData
      */
     public function place(array $cart, array $customerData, string $idempotencyKey): Order
     {
@@ -46,7 +51,13 @@ class StorefrontOrderService
                 }
 
                 if ($cart === [] || count($cart) > 50) {
-                    throw new DomainException('The cart is empty or exceeds the maximum number of lines.');
+                    throw new DomainException('السلة فارغة أو تتجاوز الحد الأقصى للمنتجات.');
+                }
+
+                if (! preg_match('/^\s*\S+\s+\S+\s+\S+(?:\s+\S+)*\s*$/u', $customerData['name'] ?? '')
+                    || ! $this->phones->isValid($customerData['phone'] ?? '')
+                    || mb_strlen(trim($customerData['address'] ?? '')) < 8) {
+                    throw new DomainException('أدخل الاسم الثلاثي ورقم الموبايل والعنوان التفصيلي بشكل صحيح.');
                 }
 
                 ksort($cart);
@@ -61,7 +72,7 @@ class StorefrontOrderService
                     ->keyBy('id');
 
                 if ($variants->count() !== count($cart)) {
-                    throw new DomainException('One or more cart items are no longer available.');
+                    throw new DomainException('أحد منتجات السلة لم يعد متاحاً. حدّث السلة ثم حاول مجدداً.');
                 }
 
                 $requiresOwnedInventory = $variants->contains(fn (ProductVariant $variant): bool => $variant->product->fulfillment_mode !== FulfillmentMode::SupplierSourced
@@ -77,7 +88,7 @@ class StorefrontOrderService
 
                 foreach ($cart as $variantId => $quantity) {
                     if ($quantity < 1 || $quantity > 99) {
-                        throw new DomainException('Cart quantities must be between 1 and 99.');
+                        throw new DomainException('يجب أن تكون كمية كل منتج بين 1 و99.');
                     }
 
                     /** @var ProductVariant $variant */
@@ -99,26 +110,57 @@ class StorefrontOrderService
                 }
 
                 $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
+                $paymentMethod = PaymentMethod::tryFrom($customerData['payment_method'] ?? PaymentMethod::ShamCash->value);
+
+                if (! in_array($paymentMethod, [PaymentMethod::ShamCash, PaymentMethod::CashOnDelivery], true)) {
+                    throw new DomainException('طريقة الدفع المختارة غير متاحة للطلب.');
+                }
+
+                if ($paymentMethod === PaymentMethod::CashOnDelivery && ! TreasuryAccount::query()
+                    ->where('type', TreasuryAccountType::Courier)
+                    ->where('fund_ownership', FundOwnership::Platform)
+                    ->where('currency_code', $currency)
+                    ->where('is_active', true)
+                    ->exists()) {
+                    throw new DomainException('الدفع عند التسليم غير متاح قبل تهيئة عهدة مندوب نشطة بعملة الطلب.');
+                }
+
+                if ($paymentMethod === PaymentMethod::ShamCash && mb_strlen(trim((string) ($customerData['payment_reference'] ?? ''))) < 4) {
+                    throw new DomainException('يلزم مرجع تحويل Sham Cash صالح.');
+                }
+
+                $shipping = isset($customerData['shipping_method_id'], $customerData['shipping_area_id'])
+                    ? $this->shipping->quote($cart, (int) $customerData['shipping_method_id'], (int) $customerData['shipping_area_id'])
+                    : null;
+                if ($shipping === null && ShippingMethod::query()->exists()) {
+                    throw new DomainException('يرجى اختيار طريقة الشحن ومنطقة التوصيل.');
+                }
+                $shippingFee = $shipping['fee'] ?? '0.0000';
+
                 $order = Order::query()->create([
                     'order_number' => $this->numbers->next('order', 'ORD'),
                     'tracking_token' => (string) Str::uuid(),
                     'customer_id' => $customer->id,
                     'source_warehouse_id' => $warehouse?->id,
+                    'shipping_method_id' => $shipping['method_id'] ?? null,
+                    'shipping_area_id' => $shipping['area_id'] ?? null,
+                    'shipping_method_name' => $shipping['method_name'] ?? null,
                     'customer_name' => $customerData['name'],
                     'customer_phone' => $normalizedPhone,
                     'customer_alternative_phone' => $customerData['alternative_phone'] ?? null,
                     'shipping_address' => $customerData['address'],
-                    'shipping_region' => $customerData['region'],
-                    'shipping_city' => $customerData['city'],
-                    'shipping_area' => $customerData['area'],
+                    'shipping_region' => $customerData['region'] ?? null,
+                    'shipping_city' => $customerData['city'] ?? null,
+                    'shipping_area' => $shipping['area_name'] ?? ($customerData['area'] ?? null),
                     'shipping_landmark' => $customerData['landmark'] ?? null,
                     'status' => OrderStatus::Pending,
-                    'payment_status' => PaymentStatus::PendingVerification,
-                    'payment_method' => PaymentMethod::ShamCash,
+                    'payment_status' => $paymentMethod === PaymentMethod::ShamCash ? PaymentStatus::PendingVerification : PaymentStatus::Unpaid,
+                    'payment_method' => $paymentMethod,
                     'channel' => 'storefront',
                     'currency' => $currency,
                     'subtotal' => $subtotal,
-                    'grand_total' => $subtotal,
+                    'shipping_total' => $shippingFee,
+                    'grand_total' => bcadd($subtotal, $shippingFee, 4),
                     'notes' => $customerData['notes'] ?? null,
                     'idempotency_key' => $idempotencyKey,
                 ]);
@@ -140,7 +182,7 @@ class StorefrontOrderService
                         $this->supplierFulfillment->reserveForOrderItem($orderItem);
                     } elseif ($variant->track_inventory && $variant->product->track_inventory) {
                         if ($warehouse === null) {
-                            throw new DomainException('No active storefront warehouse is configured.');
+                            throw new DomainException('تعذر تجهيز الطلب حالياً. لا يوجد مستودع متجر نشط.');
                         }
 
                         $this->inventory->reserve($variant, $warehouse, (string) $line['quantity']);
@@ -153,13 +195,15 @@ class StorefrontOrderService
                     'changed_by' => null,
                     'notes' => 'Storefront guest checkout.',
                 ]);
-                $paymentKey = Uuid::uuid5(Uuid::NAMESPACE_DNS, $idempotencyKey.':sham-cash')->toString();
-                $this->payments->createPendingShamCash($order, $customerData['payment_reference'], $paymentKey);
+                if ($paymentMethod === PaymentMethod::ShamCash) {
+                    $paymentKey = Uuid::uuid5(Uuid::NAMESPACE_DNS, $idempotencyKey.':sham-cash')->toString();
+                    $this->payments->createPendingShamCash($order, (string) $customerData['payment_reference'], $paymentKey);
+                }
                 $this->audit->record('storefront.order_created', $order, null, newValues: [
                     'order_number' => $order->order_number,
                     'customer_id' => $customer->id,
                     'grand_total' => $order->grand_total,
-                    'payment_method' => PaymentMethod::ShamCash->value,
+                    'payment_method' => $paymentMethod->value,
                 ], request: request());
 
                 $this->notifications->newOrder($order);
@@ -190,14 +234,14 @@ class StorefrontOrderService
             ->first();
 
         if ($warehouse === null && $required) {
-            throw new DomainException('No active storefront warehouse is configured.');
+            throw new DomainException('تعذر تجهيز الطلب حالياً. لا يوجد مستودع متجر نشط.');
         }
 
         return $warehouse;
     }
 
     /**
-     * @param  array{name: string, phone: string, alternative_phone?: string|null, region: string, city: string, area: string, address: string, landmark?: string|null, notes?: string|null, payment_reference: string}  $customerData
+     * @param  array{name: string, phone: string, address: string, shipping_method_id?: int, shipping_area_id?: int, alternative_phone?: string|null, region?: string, city?: string, area?: string, landmark?: string|null, notes?: string|null, payment_reference?: string|null, payment_method?: string}  $customerData
      */
     private function findOrCreateCustomer(string $normalizedPhone, array $customerData): Customer
     {
@@ -225,8 +269,8 @@ class StorefrontOrderService
         $customer->save();
 
         $address = $customer->addresses()->firstOrNew([
-            'city' => $customerData['city'],
-            'area' => $customerData['area'],
+            'city' => $customerData['city'] ?? null,
+            'area' => $customerData['area'] ?? null,
             'address_line' => $customerData['address'],
         ]);
         $customer->addresses()->where('is_default', true)->update(['is_default' => false]);

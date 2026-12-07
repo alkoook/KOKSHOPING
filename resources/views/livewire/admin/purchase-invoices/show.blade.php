@@ -58,7 +58,43 @@
                 @endif
             </form>
         @endif
-        @can('purchases.return')<form wire:submit="createReturn" class="kok-card p-5 print:hidden"><h2 class="font-black">مرتجع للمورد</h2><p class="mb-4 text-xs text-[var(--kok-muted)]">يخصم الكميات من المخزون مع منع الرصيد السالب.</p><div class="overflow-x-auto"><table class="kok-table"><thead><tr><th>الصنف</th><th>المشترى</th><th>كمية المرتجع الآن</th></tr></thead><tbody>@foreach($invoice->items as $item)<tr><td>{{ $item->product_name }}</td><td dir="ltr">{{ $item->quantity }}</td><td><input wire:model="returnQuantities.{{ $item->id }}" inputmode="decimal" dir="ltr" class="kok-input w-40" placeholder="0"></td></tr>@endforeach</tbody></table></div>@error('returnQuantities')<p class="mt-3 text-sm text-red-600">{{ $message }}</p>@enderror<label class="kok-field mt-4"><span class="kok-label">السبب *</span><input wire:model="returnReason" class="kok-input">@error('returnReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label><button class="kok-btn kok-btn-danger mt-4" wire:confirm="اعتماد المرتجع وخصم المخزون؟" wire:loading.attr="disabled">اعتماد المرتجع</button></form>@endcan
+        @can('purchases.return')
+            <section class="kok-card p-5 print:hidden">
+                <h2 class="font-black">إنشاء مرتجع مورد وإشعار مدين</h2>
+                <p class="mt-2 text-sm text-[var(--kok-muted)]">تُحسب قيمة البند بعد الخصم وتُعكس تكلفة الاستلام التاريخية. لا يمكن رد كمية غير متاحة في المستودع.</p>
+                <form wire:submit="createReturn" class="mt-4 grid gap-4">
+                    @foreach($invoice->items as $item)
+                        <label class="grid gap-3 rounded-xl border border-[var(--kok-border)] p-3 text-sm sm:grid-cols-[minmax(0,1fr)_8rem] sm:items-center" wire:key="purchase-return-line-{{ $item->id }}"><span class="min-w-0 font-semibold">{{ $item->product_name }} <small dir="ltr">{{ $item->sku }}</small> · المستلم {{ $item->quantity }}</span><input class="kok-input w-full" type="number" min="0" max="{{ $item->quantity }}" step="0.0001" wire:model="returnQuantities.{{ $item->id }}" aria-label="كمية المرتجع"></label>
+                    @endforeach
+                    <label class="text-sm">سبب المرتجع<input class="kok-input mt-1 w-full" type="text" wire:model="returnReason" maxlength="1000" required></label>
+                    @error('returnReason')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                    @error('returnQuantities')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                    <button class="kok-btn kok-btn-primary justify-self-start" wire:loading.attr="disabled">ترحيل مرتجع المورد والإشعار المدين</button>
+                </form>
+            </section>
+            @can('accounting.treasury.manage')
+                @if($invoice->returns->contains(fn ($return) => bccomp((string) $return->reimbursement_due, (string) $return->reimbursed_total, 4) > 0))
+                    <section class="kok-card p-5 print:hidden">
+                        <h2 class="font-black">تحصيل تعويض المورد</h2>
+                        <p class="mt-2 text-sm text-[var(--kok-muted)]">سجّل التحصيل بعد ظهور المبلغ فعلياً في الخزينة أو الحساب البنكي.</p>
+                        <form wire:submit="receiveReimbursement" class="mt-4 grid gap-3 sm:grid-cols-2">
+                            <p class="text-xs text-[var(--kok-muted)] sm:col-span-2">مبلغ الإشعار بعملة الفاتورة: {{ $invoice->currency }}. عند اختلاف عملة الخزينة، أدخل المبلغ المقبوض فعلياً بعملتها وفق سعر الصرف المحاسبي بتاريخ التحصيل.</p>
+                            <label class="text-sm">المبلغ المقبوض بعملة الخزينة<input class="kok-input mt-1 w-full" type="number" min="0.0001" step="0.0001" wire:model="reimbursementTreasuryAmount" placeholder="مطلوب عند اختلاف العملة"></label>
+                            @error('reimbursementTreasuryAmount')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                            <label class="text-sm">الإشعار المدين<select class="kok-input mt-1 w-full" wire:model="reimbursementReturnId" required><option value="">اختر المرتجع</option>@foreach($invoice->returns as $return)@if(bccomp((string) $return->reimbursement_due, (string) $return->reimbursed_total, 4) > 0)<option value="{{ $return->id }}">{{ $return->return_number }} · المتبقي {{ bcsub((string) $return->reimbursement_due, (string) $return->reimbursed_total, 4) }}</option>@endif @endforeach</select></label>
+                            <label class="text-sm">المبلغ<input class="kok-input mt-1 w-full" type="number" min="0.0001" step="0.0001" wire:model="reimbursementAmount" required></label>
+                            <label class="text-sm">الخزينة<select class="kok-input mt-1 w-full" wire:model="treasuryAccountId" required>@foreach($treasuryAccounts as $account)<option value="{{ $account->id }}">{{ $account->name }} · {{ $account->currency_code }}</option>@endforeach</select></label>
+                            <label class="text-sm">طريقة التحصيل<select class="kok-input mt-1 w-full" wire:model="reimbursementMethod"><option value="bank_transfer">تحويل مصرفي</option><option value="cash">نقداً</option><option value="wallet">محفظة</option><option value="sham_cash">Sham Cash</option></select></label>
+                            <label class="text-sm">مرجع التحصيل<input class="kok-input mt-1 w-full" type="text" wire:model="reimbursementReference" required></label>
+                            <label class="text-sm">تاريخ التحصيل<input class="kok-input mt-1 w-full" type="datetime-local" wire:model="paymentDate" required></label>
+                            <label class="flex items-center gap-2 text-sm"><input type="checkbox" wire:model="reimbursementConfirmed" required> أؤكد قبض المبلغ فعلياً</label>
+                            @error('reimbursementAmount')<p class="text-sm text-red-600 sm:col-span-2">{{ $message }}</p>@enderror
+                            <button class="kok-btn kok-btn-primary sm:col-span-2" wire:loading.attr="disabled">إثبات التحصيل والقيد</button>
+                        </form>
+                    </section>
+                @endif
+            @endcan
+        @endcan
     @endif
 
     <div class="grid gap-6 xl:grid-cols-2"><section class="kok-card p-5"><h2 class="mb-4 font-black">سجل دفعات المورد والتخصيصات</h2><div class="space-y-3">

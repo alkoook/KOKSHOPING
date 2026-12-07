@@ -1,161 +1,133 @@
 <?php
 
-use App\Enums\ControlAccountPurpose;
-use App\Enums\PaymentMethod;
-use App\Enums\PaymentStatus;
-use App\Enums\TreasuryMovementType;
-use App\Models\Customer;
-use App\Models\InventoryLevel;
+namespace App\Services;
+
+use App\Enums\OrderStatus;
+use App\Enums\PaymentAttemptStatus;
+use App\Enums\SypDenomination;
 use App\Models\OpenItem;
 use App\Models\Order;
 use App\Models\Payment;
-use App\Models\PaymentAllocation;
 use App\Models\PaymentAttempt;
-use App\Models\ProductVariant;
 use App\Models\SalesInvoice;
 use App\Models\SettlementPayment;
-use App\Models\TreasuryMovement;
+use App\Models\StockMovement;
 use App\Models\User;
-use App\Models\Warehouse;
-use App\Services\AccountingControlAccountService;
-use App\Services\AuditService;
-use App\Services\InvoiceCreationService;
-use App\Services\SalesInvoiceService;
-use App\Services\StorefrontPaymentService;
-use App\Services\StorefrontSettings;
-use Tests\Support\PaymentIntegrationTestContext;
+use DomainException;
+use Ramsey\Uuid\Uuid;
 
-/** Prepares the ShamCash settings and returns the actor used by every test. */
-function advanceApplyActor(): User
+class StorefrontAdvanceApplicationService
 {
-    $actor = User::factory()->create();
-    $context = PaymentIntegrationTestContext::configure($actor);
-    $advances = app(AccountingControlAccountService::class)->account(ControlAccountPurpose::CustomerAdvances);
+    public function __construct(private PaymentService $payments) {}
 
-    app(StorefrontSettings::class)->update([
-        'storefront.sham_cash_treasury_account_id_usd' => (string) $context['usd_cash']->id,
-        'storefront.sham_cash_treasury_account_id_syp' => (string) $context['syp_cash']->id,
-        'storefront.customer_advances_account_id' => (string) $advances->id,
-    ], app(AuditService::class), $actor);
+    public function assertSafeOrderLink(SalesInvoice $invoice): void
+    {
+        if ($invoice->order_id === null) {
+            return;
+        }
 
-    return $actor;
-}
+        $order = Order::query()->lockForUpdate()->findOrFail($invoice->order_id);
 
-/** Creates an order and verifies its ShamCash payment, which records the customer advance. */
-function advanceApplyOrder(User $actor, string $amount): Order
-{
-    $order = Order::factory()->create([
-        'payment_method' => PaymentMethod::ShamCash,
-        'payment_status' => PaymentStatus::PendingVerification,
-        'grand_total' => $amount,
-    ]);
-    $attempt = PaymentAttempt::factory()->for($order)->create(['amount' => $amount]);
-    app(StorefrontPaymentService::class)->verify($attempt, $actor);
+        if ($order->customer_id !== $invoice->customer_id || strtoupper($order->currency) !== strtoupper($invoice->currency)) {
+            throw new DomainException('لا يمكن ربط فاتورة بطلب لعميل أو عملة مختلفة.');
+        }
 
-    return $order->refresh();
-}
+        if (strtoupper($invoice->currency) === 'SYP' && $invoice->syp_denomination !== SypDenomination::New) {
+            throw new DomainException('لا يمكن تخصيص دفعة المتجر بالليرة الجديدة إلى فاتورة بتسمية ليرة مختلفة.');
+        }
 
-/** Creates a draft sales invoice, optionally linked to the order, ready to be posted. */
-function advanceApplyDraft(User $actor, Customer $customer, string $price, ?Order $linkedOrder): SalesInvoice
-{
-    $warehouse = Warehouse::factory()->create();
-    $variant = ProductVariant::factory()->create(['cost' => '10.0000', 'price' => $price]);
-    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000']);
-    $draft = app(InvoiceCreationService::class)->createSale(
-        $customer,
-        $warehouse,
-        today()->toDateString(),
-        'USD',
-        [['variant_id' => $variant->id, 'quantity' => '1.0000', 'unit_price' => $price]],
-        $actor,
-    );
+        if ($order->items()->exists()) {
+            if ($order->status !== OrderStatus::Delivered
+                || $order->source_warehouse_id !== $invoice->warehouse_id
+                || bccomp((string) $order->grand_total, (string) $invoice->grand_total, 4) !== 0
+                || bccomp((string) $order->subtotal, (string) $invoice->subtotal, 4) !== 0
+                || bccomp((string) $order->discount_total, (string) $invoice->discount_total, 4) !== 0
+                || bccomp((string) $order->tax_total, (string) $invoice->tax_total, 4) !== 0
+                || bccomp((string) $order->shipping_total, (string) $invoice->shipping_total, 4) !== 0) {
+                throw new DomainException('بيانات الفاتورة لا تطابق الطلب المسلّم؛ أوقف التحويل.');
+            }
 
-    if ($linkedOrder !== null) {
-        // The admin invoice form does not pass order_id yet, so link it without model events.
-        SalesInvoice::query()->whereKey($draft->id)->update(['order_id' => $linkedOrder->id]);
+            if (StockMovement::query()->where('reference_type', $order->getMorphClass())->where('reference_id', $order->id)->exists()) {
+                throw new DomainException('للطلب خصم مخزون تاريخي؛ يلزم تسوية موثقة قبل تحويله لمنع الخصم مرتين.');
+            }
+
+            $orderItems = $order->items()->orderBy('product_variant_id')->get();
+            $invoiceItems = $invoice->items()->orderBy('product_variant_id')->get();
+            if ($orderItems->count() !== $invoiceItems->count()) {
+                throw new DomainException('عدد بنود الطلب والفاتورة غير متطابق.');
+            }
+
+            foreach ($orderItems as $index => $orderItem) {
+                $invoiceItem = $invoiceItems[$index];
+                if ($orderItem->product_variant_id !== $invoiceItem->product_variant_id
+                    || bccomp((string) $orderItem->quantity, (string) $invoiceItem->quantity, 4) !== 0
+                    || bccomp((string) $orderItem->unit_price, (string) $invoiceItem->unit_price, 4) !== 0
+                    || bccomp((string) $orderItem->discount_total, (string) $invoiceItem->discount_total, 4) !== 0
+                    || bccomp((string) $orderItem->line_total, (string) $invoiceItem->line_total, 4) !== 0) {
+                    throw new DomainException('بنود الفاتورة لا تطابق لقطة الطلب الأصلية.');
+                }
+            }
+        }
     }
 
-    return $draft->refresh();
+    public function apply(SalesInvoice $invoice, User $actor): void
+    {
+        if ($invoice->order_id === null) {
+            return;
+        }
+
+        $openItem = OpenItem::query()
+            ->where('source_type', $invoice->getMorphClass())
+            ->where('source_id', $invoice->id)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        $attempts = PaymentAttempt::query()
+            ->where('order_id', $invoice->order_id)
+            ->where('status', PaymentAttemptStatus::Verified)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($attempts as $attempt) {
+            $openItem->refresh();
+
+            if (bccomp((string) $openItem->outstanding_amount, '0', 4) <= 0) {
+                break;
+            }
+
+            $operationalPayment = Payment::query()
+                ->where('idempotency_key', $attempt->idempotency_key)
+                ->lockForUpdate()
+                ->first();
+
+            if ($operationalPayment === null || $operationalPayment->settlement_payment_id === null) {
+                throw new DomainException('دفعة الطلب المؤكدة غير مكتملة محاسبياً؛ أوقف تخصيص المقدّم.');
+            }
+
+            $settlement = SettlementPayment::query()->lockForUpdate()->findOrFail($operationalPayment->settlement_payment_id);
+
+            if ($settlement->currency_code !== strtoupper($invoice->currency)
+                || $settlement->party_type !== $invoice->customer->getMorphClass()
+                || (string) $settlement->party_id !== (string) $invoice->customer_id) {
+                throw new DomainException('لا تتطابق دفعة الطلب مع عميل الفاتورة وعملتها.');
+            }
+
+            if (bccomp((string) $settlement->unapplied_amount, '0', 4) <= 0) {
+                continue;
+            }
+
+            $amount = bccomp((string) $settlement->unapplied_amount, (string) $openItem->outstanding_amount, 4) <= 0
+                ? (string) $settlement->unapplied_amount
+                : (string) $openItem->outstanding_amount;
+            $allocationKey = Uuid::uuid5(Uuid::NAMESPACE_DNS, "storefront-advance:{$attempt->id}:invoice:{$invoice->id}")->toString();
+
+            $this->payments->allocateAdvance($settlement, [[
+                'open_item' => $openItem,
+                'payment_amount' => $amount,
+                'document_amount' => $amount,
+                'idempotency_key' => $allocationKey,
+            ]], now()->toDateString(), $actor);
+        }
+    }
 }
-
-test('posting an invoice linked to a prepaid order settles it fully from the advance, exactly once', function () {
-    $actor = advanceApplyActor();
-    $order = advanceApplyOrder($actor, '45.5000');
-    $draft = advanceApplyDraft($actor, $order->customer, '45.5000', $order);
-    $service = app(SalesInvoiceService::class);
-
-    $invoice = $service->post($draft, $actor, true);
-    $service->post($draft, $actor, true);
-
-    $settlement = SettlementPayment::query()->firstOrFail();
-    $allocation = PaymentAllocation::query()->firstOrFail();
-    $advances = app(AccountingControlAccountService::class)->account(ControlAccountPurpose::CustomerAdvances);
-    $receivables = app(AccountingControlAccountService::class)->account(ControlAccountPurpose::Receivables);
-
-    expect($invoice->fresh()->paid_total)->toBe('45.5000')
-        ->and($invoice->fresh()->payment_status)->toBe(PaymentStatus::Paid)
-        ->and(OpenItem::query()->where('source_id', $invoice->id)->value('outstanding_amount'))->toBe('0.0000')
-        ->and(OpenItem::query()->where('source_id', $invoice->id)->value('status'))->toBe('settled')
-        ->and($settlement->fresh()->unapplied_amount)->toBe('0.0000')
-        ->and($settlement->fresh()->status)->toBe('applied')
-        ->and(PaymentAllocation::query()->count())->toBe(1)
-        ->and(Payment::query()->count())->toBe(1)
-        ->and(TreasuryMovement::query()->where('type', TreasuryMovementType::PaymentReceipt)->count())->toBe(1)
-        ->and(bccomp((string) $allocation->journalEntry->lines()->where('account_id', $advances->id)->value('debit'), '45.5000', 4))->toBe(0)
-        ->and(bccomp((string) $allocation->journalEntry->lines()->where('account_id', $receivables->id)->value('credit'), '45.5000', 4))->toBe(0);
-});
-
-test('an advance smaller than the invoice settles it partially', function () {
-    $actor = advanceApplyActor();
-    $order = advanceApplyOrder($actor, '20.0000');
-    $draft = advanceApplyDraft($actor, $order->customer, '45.5000', $order);
-
-    $invoice = app(SalesInvoiceService::class)->post($draft, $actor, true);
-
-    expect($invoice->fresh()->paid_total)->toBe('20.0000')
-        ->and($invoice->fresh()->payment_status)->toBe(PaymentStatus::PartiallyPaid)
-        ->and(OpenItem::query()->where('source_id', $invoice->id)->value('outstanding_amount'))->toBe('25.5000')
-        ->and(OpenItem::query()->where('source_id', $invoice->id)->value('status'))->toBe('partially_settled')
-        ->and(SettlementPayment::query()->firstOrFail()->unapplied_amount)->toBe('0.0000')
-        ->and(PaymentAllocation::query()->count())->toBe(1);
-});
-
-test('an advance larger than the invoice leaves the remainder unapplied', function () {
-    $actor = advanceApplyActor();
-    $order = advanceApplyOrder($actor, '60.0000');
-    $draft = advanceApplyDraft($actor, $order->customer, '45.5000', $order);
-
-    $invoice = app(SalesInvoiceService::class)->post($draft, $actor, true);
-    $settlement = SettlementPayment::query()->firstOrFail();
-
-    expect($invoice->fresh()->paid_total)->toBe('45.5000')
-        ->and($invoice->fresh()->payment_status)->toBe(PaymentStatus::Paid)
-        ->and($settlement->unapplied_amount)->toBe('14.5000')
-        ->and($settlement->status)->toBe('partially_applied')
-        ->and(PaymentAllocation::query()->count())->toBe(1);
-});
-
-test('an invoice that is not linked to the order does not consume the advance', function () {
-    $actor = advanceApplyActor();
-    $order = advanceApplyOrder($actor, '45.5000');
-    $draft = advanceApplyDraft($actor, $order->customer, '45.5000', null);
-
-    $invoice = app(SalesInvoiceService::class)->post($draft, $actor, true);
-
-    expect($invoice->fresh()->paid_total)->toBe('0.0000')
-        ->and($invoice->fresh()->payment_status)->toBe(PaymentStatus::Unpaid)
-        ->and(SettlementPayment::query()->firstOrFail()->unapplied_amount)->toBe('45.5000')
-        ->and(PaymentAllocation::query()->count())->toBe(0);
-});
-
-test('an invoice for a different customer never consumes the advance', function () {
-    $actor = advanceApplyActor();
-    $order = advanceApplyOrder($actor, '45.5000');
-    $draft = advanceApplyDraft($actor, Customer::factory()->create(), '45.5000', $order);
-
-    $invoice = app(SalesInvoiceService::class)->post($draft, $actor, true);
-
-    expect($invoice->fresh()->paid_total)->toBe('0.0000')
-        ->and(SettlementPayment::query()->firstOrFail()->unapplied_amount)->toBe('45.5000')
-        ->and(PaymentAllocation::query()->count())->toBe(0);
-});

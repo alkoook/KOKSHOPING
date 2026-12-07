@@ -51,8 +51,7 @@ final class PurchaseInvoiceAccountingTestContext
 
     private static function account(string $code, AccountType $type, NormalBalance $normalBalance): Account
     {
-        return Account::query()->create([
-            'code' => $code,
+        return Account::query()->firstOrCreate(['code' => $code], [
             'name' => 'Test '.$code,
             'type' => $type,
             'normal_balance' => $normalBalance,

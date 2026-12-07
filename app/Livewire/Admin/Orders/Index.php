@@ -5,6 +5,7 @@ namespace App\Livewire\Admin\Orders;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Services\OrderService;
+use DomainException;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -20,9 +21,14 @@ class Index extends Component
     public function changeStatus(int $orderId, string $status, OrderService $service): void
     {
         abort_unless(auth()->user()->can('orders.update'), 403);
-        $service->transition(Order::query()->findOrFail($orderId), OrderStatus::from($status), auth()->user());
-        session()->flash('success', 'تم تحديث حالة الطلب.');
-        $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث حالة الطلب.');
+        try {
+            $service->transition(Order::query()->findOrFail($orderId), OrderStatus::from($status), auth()->user());
+            session()->flash('success', 'تم تحديث حالة الطلب.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث حالة الطلب.');
+        } catch (DomainException $exception) {
+            $this->addError('orderStatus', $exception->getMessage());
+            $this->dispatch('kok-toast', type: 'error', message: $exception->getMessage());
+        }
     }
 
     public function render(): View

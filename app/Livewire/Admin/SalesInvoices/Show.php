@@ -7,7 +7,10 @@ use App\Enums\PaymentMethod;
 use App\Enums\SypDenomination;
 use App\Models\PaymentAllocation;
 use App\Models\SalesInvoice;
+use App\Models\SalesReturn;
+use App\Models\SalesReturnItem;
 use App\Models\TreasuryAccount;
+use App\Services\InventoryInspectionService;
 use App\Services\InvoicePresentationService;
 use App\Services\PaymentService;
 use App\Services\ReturnService;
@@ -41,14 +44,35 @@ class Show extends Component
 
     public string $refundAmount = '';
 
+    public string $refundTreasuryAmount = '';
+
     public string $refundKey = '';
+
+    public string $refundReference = '';
+
+    public string $selectedReturnId = '';
+
+    public bool $refundConfirmed = false;
 
     public string $returnReason = '';
 
     /** @var array<int, string> */
     public array $returnQuantities = [];
 
+    /** @var array<int, string> */
+    public array $returnDispositions = [];
+
     public string $returnKey = '';
+
+    public string $inspectionItemId = '';
+
+    public string $inspectionQuantity = '';
+
+    public string $inspectionOutcome = 'release';
+
+    public string $inspectionReason = '';
+
+    public string $inspectionKey = '';
 
     public string $cancellationReason = '';
 
@@ -63,6 +87,9 @@ class Show extends Component
             ->orderBy('id')
             ->value('id') ?? '');
         $this->refreshKeys();
+        foreach ($invoice->items as $item) {
+            $this->returnDispositions[$item->id] = 'sellable';
+        }
     }
 
     public function post(SalesInvoiceService $service): void
@@ -116,24 +143,27 @@ class Show extends Component
         }
     }
 
-    public function refund(PaymentService $service): void
+    public function refund(ReturnService $service): void
     {
         abort_unless(auth()->user()->can('sales.refund'), 403);
         $validated = $this->validate([
+            'selectedReturnId' => ['required', 'integer', Rule::exists('sales_returns', 'id')->where('sales_invoice_id', $this->invoiceId)],
             'refundAmount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
+            'refundTreasuryAmount' => ['nullable', 'numeric', 'gt:0', 'decimal:0,4'],
+            'treasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
             'paymentMethod' => ['required', Rule::enum(PaymentMethod::class)],
-            'paymentReference' => ['nullable', 'string', 'max:255'],
-            'paymentNotes' => ['nullable', 'string', 'max:1000'],
+            'refundReference' => ['required', 'string', 'min:4', 'max:255'],
+            'refundConfirmed' => ['accepted'],
             'paymentDate' => ['required', 'date'],
             'refundKey' => ['required', 'uuid'],
         ]);
 
         try {
-            $service->refundSale($this->invoice(), $validated['refundAmount'], PaymentMethod::from($validated['paymentMethod']), auth()->user(), $validated['paymentDate'], $validated['paymentReference'] ?: null, $validated['paymentNotes'] ?: null, $validated['refundKey']);
-            $this->reset('refundAmount');
+            $service->refundSaleReturn(SalesReturn::query()->findOrFail($validated['selectedReturnId']), TreasuryAccount::query()->findOrFail($validated['treasuryAccountId']),
+                $validated['refundAmount'], PaymentMethod::from($validated['paymentMethod']), auth()->user(), $validated['paymentDate'], $validated['refundReference'], $validated['refundKey'], true, $validated['refundTreasuryAmount'] ?: null);
+            $this->reset(['refundAmount', 'refundTreasuryAmount', 'refundReference', 'refundConfirmed']);
             $this->refundKey = (string) Str::uuid();
-            session()->flash('success', 'تم تسجيل رد المبلغ ماليًا.');
-            $this->dispatch('kok-toast', type: 'success', message: 'تم تسجيل رد المبلغ ماليًا.');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم توثيق رد المبلغ وخروجه الفعلي من الخزينة.');
         } catch (DomainException $exception) {
             $this->addError('refundAmount', $exception->getMessage());
         }
@@ -143,20 +173,46 @@ class Show extends Component
     {
         abort_unless(auth()->user()->can('sales.refund'), 403);
         $validated = $this->validate([
-            'returnReason' => ['required', 'string', 'max:1000'],
-            'returnQuantities' => ['required', 'array'],
-            'returnQuantities.*' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
+            'returnReason' => ['required', 'string', 'min:5', 'max:1000'],
             'returnKey' => ['required', 'uuid'],
+            'returnQuantities' => ['required', 'array'],
+            'returnQuantities.*' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
+            'returnDispositions' => ['required', 'array'],
+            'returnDispositions.*' => ['required', Rule::in(['sellable', 'quarantined', 'damaged'])],
         ]);
 
         try {
-            $return = $service->postSaleReturn($this->invoice(), $validated['returnQuantities'], auth()->user(), $validated['returnReason'], $validated['returnKey']);
+            $service->postSaleReturn($this->invoice(), $validated['returnQuantities'], auth()->user(), $validated['returnReason'], $validated['returnKey'], $validated['returnDispositions']);
             $this->reset(['returnReason', 'returnQuantities']);
             $this->returnKey = (string) Str::uuid();
-            session()->flash('success', "تم اعتماد مرتجع البيع {$return->return_number} وإعادة المخزون.");
-            $this->dispatch('kok-toast', type: 'success', message: "تم اعتماد مرتجع البيع {$return->return_number} وإعادة المخزون.");
+            $this->dispatch('kok-toast', type: 'success', message: 'تم ترحيل الإشعار الدائن وتصحيح الذمة وتكلفة المخزون.');
         } catch (DomainException $exception) {
             $this->addError('returnQuantities', $exception->getMessage());
+        }
+    }
+
+    public function inspectReturn(InventoryInspectionService $service): void
+    {
+        abort_unless(auth()->user()->can('sales.refund') && auth()->user()->can('inventory.adjust'), 403);
+        $validated = $this->validate([
+            'inspectionItemId' => ['required', 'integer', 'exists:sales_return_items,id'],
+            'inspectionQuantity' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
+            'inspectionOutcome' => ['required', Rule::in(['release', 'write_off'])],
+            'inspectionReason' => ['required', 'string', 'min:5', 'max:1000'],
+            'inspectionKey' => ['required', 'uuid'],
+        ]);
+        $item = SalesReturnItem::query()->whereKey($validated['inspectionItemId'])
+            ->whereHas('salesReturn', fn ($query) => $query->where('sales_invoice_id', $this->invoiceId))
+            ->firstOrFail();
+
+        try {
+            $service->inspect($item, $validated['inspectionQuantity'], $validated['inspectionOutcome'], $validated['inspectionReason'], auth()->user(), $validated['inspectionKey']);
+            $this->reset(['inspectionItemId', 'inspectionQuantity', 'inspectionReason']);
+            $this->inspectionOutcome = 'release';
+            $this->inspectionKey = (string) Str::uuid();
+            $this->dispatch('kok-toast', type: 'success', message: 'تم ترحيل نتيجة الفحص وحركة قيمة المخزون.');
+        } catch (DomainException $exception) {
+            $this->addError('inspectionQuantity', $exception->getMessage());
         }
     }
 
@@ -179,7 +235,7 @@ class Show extends Component
     {
         $invoice = $this->invoice()->load([
             'customer:id,name,phone,email', 'warehouse:id,name', 'creator:id,name', 'postedBy:id,name',
-            'items.variant:id,product_id,sku', 'payments.creator:id,name', 'payments.settlementPayment.treasuryAccount', 'returns.items',
+            'items.variant:id,product_id,sku', 'payments.creator:id,name', 'payments.settlementPayment.treasuryAccount', 'returns.items.inspections', 'returns.items.invoiceItem:id,product_name',
         ]);
 
         $treasuryAccounts = TreasuryAccount::query()
@@ -202,6 +258,9 @@ class Show extends Component
                 ->orderBy('allocated_on')
                 ->orderBy('id')
                 ->get();
+        $quarantinedItems = $invoice->returns->flatMap->items
+            ->filter(fn (SalesReturnItem $item): bool => $item->disposition === 'quarantined'
+                && bccomp((string) $item->quantity, (string) $item->inspections->sum('quantity'), 4) > 0);
 
         return view('livewire.admin.sales-invoices.show', [
             'invoice' => $invoice,
@@ -209,6 +268,7 @@ class Show extends Component
             'treasuryAccounts' => $treasuryAccounts,
             'paymentRatePreview' => $paymentRatePreview,
             'paymentAllocations' => $paymentAllocations,
+            'quarantinedItems' => $quarantinedItems,
             'accountingSummary' => $accountingSummary,
             'documentPresentation' => $presentation->dataForSales($invoice),
         ])
@@ -225,5 +285,6 @@ class Show extends Component
         $this->paymentKey = (string) Str::uuid();
         $this->refundKey = (string) Str::uuid();
         $this->returnKey = (string) Str::uuid();
+        $this->inspectionKey = (string) Str::uuid();
     }
 }

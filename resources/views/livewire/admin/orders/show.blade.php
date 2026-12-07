@@ -6,6 +6,48 @@
     @error('payment')<div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-bold text-red-700 dark:bg-red-950/20">{{ $message }}</div>@enderror
     @error('procurement')<div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-bold text-red-700 dark:bg-red-950/20">{{ $message }}</div>@enderror
 
+    @if($order->status === \App\Enums\OrderStatus::FailedDelivery)
+        <section class="kok-card space-y-3 p-5" aria-label="فحص الشحنة بعد فشل التسليم">
+            <h2 class="font-black">استلام الشحنة بعد فشل التسليم</h2>
+            <p class="text-sm kok-muted">يبقى المخزون محجوزاً حتى الاستلام الفعلي والفحص. يتاح تحريره هنا فقط إذا كان صالحاً للبيع؛ تُوقف حالات العزل والتلف إلى حين معالجة تقييمها محاسبياً.</p>
+            @can('orders.update')
+                <label class="kok-field"><span class="kok-label">محضر الاستلام والفحص *</span><textarea wire:model="inspectionNotes" rows="3" class="kok-input" placeholder="تاريخ الاستلام، نتيجة الفحص، واسم المستلم"></textarea></label>
+                @error('inspectionNotes')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
+                <button type="button" wire:click="confirmFailedShipmentReceipt" wire:confirm="هل استُلمت الشحنة فعلياً وفُحصت وثبت أنها صالحة للبيع؟" class="kok-btn kok-btn-primary">اعتماد الاستلام وتحرير الحجز</button>
+            @endcan
+        </section>
+    @endif
+
+    @if($order->payment_method === \App\Enums\PaymentMethod::ShamCash && $order->status === \App\Enums\OrderStatus::Cancelled && $order->payment_status === \App\Enums\PaymentStatus::Paid)
+        <section class="kok-card space-y-3 p-5" aria-label="رد مقدم شام كاش">
+            <h2 class="font-black">استرداد مقدم Sham Cash</h2>
+            <p class="text-sm kok-muted">نفّذ التحويل الخارجي أولاً وتحقق من نجاحه. لا يُسجل الاسترداد محاسبياً قبل إدخال المرجع وتأكيد التنفيذ.</p>
+            @if(auth()->user()->can('orders.update') && auth()->user()->can('accounting.payments.manage') && auth()->user()->can('accounting.treasury.manage'))
+                <label class="kok-field"><span class="kok-label">مرجع التحويل الخارجي *</span><input wire:model="refundTransferReference" class="kok-input" autocomplete="off"></label>
+                <label class="flex items-center gap-2 text-sm"><input type="checkbox" wire:model="refundTransferConfirmed"><span>أؤكد تنفيذ التحويل الخارجي واستلام المستفيد له</span></label>
+                @error('refundTransferReference')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
+                @error('refundTransferConfirmed')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
+                <button type="button" wire:click="confirmAdvanceRefund" wire:confirm="هل تم التحويل الخارجي فعلياً وتأكد وصوله؟" class="kok-btn kok-btn-danger">تسجيل استرداد المقدم</button>
+            @endif
+        </section>
+    @endif
+
+    @if($order->payment_method === \App\Enums\PaymentMethod::CashOnDelivery && $order->status === \App\Enums\OrderStatus::Delivered && $order->payment_status !== \App\Enums\PaymentStatus::Paid)
+        <section class="kok-card space-y-3 p-5" aria-label="تحصيل الدفع عند التسليم">
+            <h2 class="font-black">تحصيل الدفع عند التسليم</h2>
+            <p class="text-sm kok-muted">اعتمد التحصيل فقط بعد قبض المندوب المبلغ فعلياً. سيبقى المبلغ في عهدته حتى تحويله إلى خزينة المتجر من صفحة الخزينة.</p>
+            @if(auth()->user()->can('orders.update') && (auth()->user()->can('sales.create') || auth()->user()->can('accounting.payments.manage')))
+                <div class="grid gap-3 md:grid-cols-2">
+                    <label class="kok-field"><span class="kok-label">عهدة المندوب *</span><select wire:model="courierTreasuryAccountId" class="kok-input"><option value="">اختر العهدة</option>@foreach($courierAccounts as $account)<option value="{{ $account->id }}">{{ $account->name }} — {{ $account->currency_code }}</option>@endforeach</select></label>
+                    <label class="kok-field"><span class="kok-label">مرجع إيصال التحصيل *</span><input wire:model="codReceiptReference" class="kok-input" autocomplete="off"></label>
+                </div>
+                @error('courierTreasuryAccountId')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
+                @error('codReceiptReference')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
+                <button type="button" wire:click="collectCod" wire:confirm="هل قبض المندوب المبلغ فعلياً وأصدر إيصال التحصيل؟" class="kok-btn kok-btn-primary">اعتماد التحصيل في عهدة المندوب</button>
+            @endif
+        </section>
+    @endif
+
     <div class="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,.65fr)]">
         <div class="space-y-6">
             <section class="kok-card p-5">

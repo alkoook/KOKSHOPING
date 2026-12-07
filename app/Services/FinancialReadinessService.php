@@ -202,7 +202,7 @@ class FinancialReadinessService
     private function operationRequirements(string $operation): ?array
     {
         return match ($operation) {
-            'sales_invoice' => ['mappings' => [ControlAccountPurpose::Receivables, FinancialAccountPurpose::ProductSalesRevenue], 'treasury' => false],
+            'sales_invoice' => ['mappings' => [ControlAccountPurpose::Receivables, FinancialAccountPurpose::ProductSalesRevenue, FinancialAccountPurpose::CostOfGoodsSold, ControlAccountPurpose::InventoryAsset], 'treasury' => false],
             'purchase_invoice' => ['mappings' => [ControlAccountPurpose::Payables, ControlAccountPurpose::InventoryAsset], 'treasury' => false],
             'goods_receipt' => ['mappings' => [ControlAccountPurpose::InventoryAsset, ControlAccountPurpose::GoodsReceivedNotInvoiced], 'treasury' => false],
             'customer_receipt', 'customer_advance' => ['mappings' => [ControlAccountPurpose::CustomerAdvances], 'treasury' => true],

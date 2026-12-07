@@ -47,6 +47,16 @@ test('an inventory adjustment stores an exact before and after ledger entry', fu
     expect($duplicate->is($movement))->toBeTrue()
         ->and(InventoryLevel::query()->firstOrFail()->quantity)->toBe('5.5000')
         ->and(StockMovement::query()->count())->toBe(1);
+
+    expect(fn () => app(InventoryService::class)->adjust(
+        $variant,
+        $warehouse,
+        '3.5000',
+        InventoryMovementType::Adjustment,
+        actor: $user,
+        notes: 'Different cycle count',
+        idempotencyKey: 'inventory-adjustment-test',
+    ))->toThrow(DomainException::class);
 });
 
 test('tracked inventory cannot be adjusted below zero', function () {

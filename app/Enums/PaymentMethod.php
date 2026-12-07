@@ -9,6 +9,7 @@ enum PaymentMethod: string
     case BankTransfer = 'bank_transfer';
     case Wallet = 'wallet';
     case ShamCash = 'sham_cash';
+    case CashOnDelivery = 'cash_on_delivery';
     case Credit = 'credit';
     case Other = 'other';
 
@@ -20,6 +21,7 @@ enum PaymentMethod: string
             self::BankTransfer => 'تحويل مصرفي',
             self::Wallet => 'محفظة إلكترونية',
             self::ShamCash => 'Sham Cash',
+            self::CashOnDelivery => 'الدفع عند التسليم',
             self::Credit => 'آجل',
             self::Other => 'أخرى',
         };

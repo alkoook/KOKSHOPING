@@ -7,6 +7,7 @@ use App\Enums\InventoryMovementType;
 use App\Models\OpenItem;
 use App\Models\ProductVariant;
 use App\Models\SalesInvoice;
+use App\Models\StockMovement;
 use App\Models\User;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,8 @@ class SalesInvoiceService
         private AuditService $audit,
         private InvoicePresentationService $presentation,
         private SalesInvoiceAccountingService $accounting,
+        private StorefrontAdvanceApplicationService $advances,
+        private InventoryValuationService $valuation,
     ) {}
 
     public function post(SalesInvoice $invoice, User $actor, bool $controlTransferredConfirmed = false): SalesInvoice
@@ -42,6 +45,8 @@ class SalesInvoiceService
 
             $recognitionDate = now()->toDateString();
             $this->accounting->assertReadyForPosting($lockedInvoice, $actor, $controlTransferredConfirmed, $recognitionDate);
+            $this->advances->assertSafeOrderLink($lockedInvoice);
+            $usesStorefrontReservation = $lockedInvoice->order_id !== null && $lockedInvoice->order()->first()?->items()->exists();
 
             $items = $lockedInvoice->items()->lockForUpdate()->get();
 
@@ -57,7 +62,9 @@ class SalesInvoiceService
                 ->keyBy('id');
 
             $costTotal = '0.0000';
+            $functionalCostTotal = '0.0000';
             $profitTotal = '0.0000';
+            $itemFunctionalCosts = [];
 
             foreach ($items as $item) {
                 $variant = $variants->get($item->product_variant_id);
@@ -66,32 +73,55 @@ class SalesInvoiceService
                     throw new DomainException("The variant for {$item->product_name} is unavailable.");
                 }
 
-                $unitCost = $variant->effectiveCost();
-                $lineCost = bcmul($unitCost, $item->quantity, 4);
-                $lineProfit = bcsub($item->line_total, $lineCost, 4);
+                if (! $variant->track_inventory || ! $variant->product->track_inventory) {
+                    throw new DomainException('بيع صنف غير متتبع يتطلب سياسة تكلفة معتمدة؛ أوقف الترحيل.');
+                }
 
-                $item->update([
-                    'unit_cost_snapshot' => $unitCost,
-                    'line_cost' => $lineCost,
-                    'line_profit' => $lineProfit,
-                ]);
-
-                if ($variant->track_inventory && $variant->product->track_inventory) {
-                    $this->inventory->adjust(
+                $saleKey = Uuid::uuid5(Uuid::NAMESPACE_DNS, "sales-issue:{$lockedInvoice->id}:{$item->id}")->toString();
+                if (StockMovement::query()->where('idempotency_key', $saleKey)->exists()) {
+                    throw new DomainException('توجد حركة بيع سابقة لمسودة الفاتورة؛ راجعها قبل إعادة الاعتماد.');
+                }
+                $movement = ! $usesStorefrontReservation
+                    ? $this->inventory->adjust(
                         $variant,
                         $lockedInvoice->warehouse,
                         bcmul($item->quantity, '-1', 4),
                         InventoryMovementType::Sale,
                         $lockedInvoice,
                         $actor,
+                        idempotencyKey: $saleKey,
+                    )
+                    : $this->inventory->commitReservation(
+                        $variant,
+                        $lockedInvoice->warehouse,
+                        (string) $item->quantity,
+                        $lockedInvoice,
+                        $actor,
+                        $saleKey,
                     );
-                }
+                $functionalLineCost = $this->valuation->consumeSale($movement);
+                $itemFunctionalCosts[$item->id] = $functionalLineCost;
+                $functionalCostTotal = bcadd($functionalCostTotal, $functionalLineCost, 4);
+            }
 
+            $journalEntry = $this->accounting->recognize($lockedInvoice, $actor, $recognitionDate, $functionalCostTotal);
+            $receivableLine = $journalEntry->lines->firstWhere('transaction_currency_code', strtoupper($lockedInvoice->currency));
+            $rate = $receivableLine?->exchange_rate_snapshot;
+            $allocatedTransactionCost = '0.0000';
+            foreach ($items->values() as $index => $item) {
+                $lineCost = $index === $items->count() - 1
+                    ? bcsub($this->transactionCost($functionalCostTotal, $rate, $lockedInvoice), $allocatedTransactionCost, 4)
+                    : $this->transactionCost($itemFunctionalCosts[$item->id], $rate, $lockedInvoice);
+                $allocatedTransactionCost = bcadd($allocatedTransactionCost, $lineCost, 4);
+                $lineProfit = bcsub((string) $item->line_total, $lineCost, 4);
+                $item->update([
+                    'unit_cost_snapshot' => bcdiv($lineCost, (string) $item->quantity, 4),
+                    'line_cost' => $lineCost,
+                    'line_profit' => $lineProfit,
+                ]);
                 $costTotal = bcadd($costTotal, $lineCost, 4);
                 $profitTotal = bcadd($profitTotal, $lineProfit, 4);
             }
-
-            $journalEntry = $this->accounting->recognize($lockedInvoice, $actor, $recognitionDate);
             $lockedInvoice->update([
                 'status' => DocumentStatus::Posted,
                 'presentation_snapshot' => $this->presentation->captureSales($lockedInvoice),
@@ -109,8 +139,28 @@ class SalesInvoiceService
                 'recognition_journal_entry_id' => $journalEntry->id,
             ], request: request());
 
+            $this->advances->apply($lockedInvoice, $actor);
+
             return $lockedInvoice->refresh()->load(['items', 'customer', 'warehouse']);
         }, attempts: 3);
+    }
+
+    private function transactionCost(string $functionalCost, ?string $rate, SalesInvoice $invoice): string
+    {
+        if ($rate === null) {
+            return $functionalCost;
+        }
+
+        if (bccomp($rate, '0', 12) <= 0) {
+            throw new DomainException('لقطة سعر صرف فاتورة البيع غير صالحة لتثبيت التكلفة.');
+        }
+
+        $normalized = bcdiv($functionalCost, $rate, 8);
+        $transaction = $invoice->currency === 'SYP' && $invoice->syp_denomination?->value === 'old'
+            ? bcmul($normalized, CurrencyConversionService::SYP_OLD_TO_NEW_RATIO, 8)
+            : $normalized;
+
+        return bcadd($transaction, '0.00005', 4);
     }
 
     public function cancel(SalesInvoice $invoice, User $actor, string $reason): SalesInvoice
@@ -150,7 +200,8 @@ class SalesInvoiceService
 
                 foreach ($items as $item) {
                     if ($item->variant?->track_inventory && $item->variant->product->track_inventory) {
-                        $this->inventory->adjust(
+                        $sale = StockMovement::query()->where('idempotency_key', Uuid::uuid5(Uuid::NAMESPACE_DNS, "sales-issue:{$lockedInvoice->id}:{$item->id}")->toString())->firstOrFail();
+                        $reversalMovement = $this->inventory->adjust(
                             $item->variant,
                             $lockedInvoice->warehouse,
                             $item->quantity,
@@ -160,6 +211,7 @@ class SalesInvoiceService
                             'Invoice cancellation: '.$reason,
                             Uuid::uuid5(Uuid::NAMESPACE_DNS, "sales-cancel:{$lockedInvoice->id}:{$item->id}")->toString(),
                         );
+                        $this->valuation->restoreCancelledSale($sale, $reversalMovement);
                     }
                 }
             }

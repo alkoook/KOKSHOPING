@@ -1,9 +1,15 @@
 <?php
 
+use App\Enums\AccountType;
+use App\Enums\FundOwnership;
 use App\Enums\InventoryMovementType;
+use App\Enums\NormalBalance;
 use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Enums\TreasuryAccountType;
 use App\Livewire\Storefront\Checkout;
+use App\Models\Account;
 use App\Models\Customer;
 use App\Models\InventoryLevel;
 use App\Models\Order;
@@ -12,6 +18,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Setting;
 use App\Models\StockMovement;
+use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\OrderService;
@@ -40,7 +47,7 @@ function checkoutStock(string $quantity = '10.0000'): array
 function checkoutCustomerData(string $phone = '0944 123 456'): array
 {
     return [
-        'name' => 'عميل المتجر',
+        'name' => 'عميل المتجر التجريبي',
         'phone' => $phone,
         'alternative_phone' => null,
         'region' => 'دمشق',
@@ -114,16 +121,16 @@ test('checkout cannot oversell and a failed transaction leaves inventory and ord
         ->and($level->reserved_quantity)->toBe('0.0000');
 });
 
-test('confirming a storefront order commits the reservation once to the stock ledger', function () {
+test('confirming a storefront order preserves its reservation until customer delivery', function () {
     [$variant, $level] = checkoutStock('10.0000');
     $order = app(StorefrontOrderService::class)->place([$variant->id => 3], checkoutCustomerData(), (string) Str::uuid());
     $actor = User::factory()->create();
 
     app(OrderService::class)->transition($order, OrderStatus::Confirmed, $actor);
 
-    expect($level->refresh()->quantity)->toBe('7.0000')
-        ->and($level->reserved_quantity)->toBe('0.0000')
-        ->and(StockMovement::query()->where('type', InventoryMovementType::Sale)->count())->toBe(1);
+    expect($level->refresh()->quantity)->toBe('10.0000')
+        ->and($level->reserved_quantity)->toBe('3.0000')
+        ->and(StockMovement::query()->where('type', InventoryMovementType::Sale)->count())->toBe(0);
 });
 
 test('cancelling a pending storefront order releases its reservation without changing stock', function () {
@@ -143,8 +150,34 @@ test('checkout form validates required guest data without requiring authenticati
 
     Livewire::test(Checkout::class)
         ->call('submit')
-        ->assertHasErrors(['name', 'phone', 'region', 'city', 'area', 'address', 'paymentReference']);
+        ->assertHasErrors(['name', 'phone', 'address', 'shippingMethodId', 'shippingAreaId', 'paymentReference']);
 
     expect(auth()->check())->toBeFalse()
         ->and(Order::query()->count())->toBe(0);
+});
+
+test('COD checkout reserves stock without creating a Sham Cash attempt', function () {
+    [$variant, $level] = checkoutStock();
+    $actor = User::factory()->create();
+    $ledger = Account::query()->create([
+        'code' => 'TEST-COURIER', 'name' => 'Test courier custody',
+        'type' => AccountType::Asset, 'normal_balance' => NormalBalance::Debit,
+        'is_active' => true, 'is_control_account' => true, 'allows_posting' => false,
+    ]);
+    TreasuryAccount::query()->create([
+        'name' => 'Test courier', 'type' => TreasuryAccountType::Courier,
+        'fund_ownership' => FundOwnership::Platform, 'currency_code' => 'USD',
+        'ledger_account_id' => $ledger->id, 'is_active' => true, 'created_by' => $actor->id,
+    ]);
+    $customerData = checkoutCustomerData();
+    $customerData['payment_method'] = PaymentMethod::CashOnDelivery->value;
+    unset($customerData['payment_reference']);
+
+    $order = app(StorefrontOrderService::class)->place([$variant->id => 2], $customerData, (string) Str::uuid());
+
+    expect($order->payment_method)->toBe(PaymentMethod::CashOnDelivery)
+        ->and($order->payment_status)->toBe(PaymentStatus::Unpaid)
+        ->and($order->paymentAttempts()->count())->toBe(0)
+        ->and($level->fresh()->quantity)->toBe('10.0000')
+        ->and($level->fresh()->reserved_quantity)->toBe('2.0000');
 });

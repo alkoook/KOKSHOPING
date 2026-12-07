@@ -16,6 +16,7 @@ use App\Models\Product;
 use App\Models\ProductAttributeValue;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Models\ShippingMethod;
 use App\Models\Supplier;
 use App\Models\Tag;
 use App\Models\Unit;
@@ -88,6 +89,9 @@ class Form extends Component
     /** @var list<int|string> */
     public array $selectedTagIds = [];
 
+    /** @var list<int|string> */
+    public array $freeShippingMethodIds = [];
+
     public ?TemporaryUploadedFile $newImage = null;
 
     public ?TemporaryUploadedFile $primaryImage = null;
@@ -116,7 +120,7 @@ class Form extends Component
             return;
         }
 
-        $product->load(['variants.supplierAvailability.supplier', 'variants.supplierAvailability.verifier', 'attributeValues.attribute', 'tags:id']);
+        $product->load(['variants.supplierAvailability.supplier', 'variants.supplierAvailability.verifier', 'attributeValues.attribute', 'tags:id', 'freeShippingMethods:id']);
         $defaultVariant = $product->variants->firstWhere('option_signature', 'default') ?? $product->variants->first();
         $this->productId = $product->id;
         $this->name = $product->name;
@@ -140,6 +144,7 @@ class Form extends Component
         $this->isFeatured = $product->is_featured;
         $this->publishAt = $product->published_at?->format('Y-m-d\TH:i') ?? '';
         $this->selectedTagIds = $product->tags->pluck('id')->all();
+        $this->freeShippingMethodIds = $product->freeShippingMethods->pluck('id')->all();
 
         foreach ($product->variants as $variant) {
             $this->variantBarcodes[$variant->id] = $variant->barcode ?? '';
@@ -195,7 +200,7 @@ class Form extends Component
             }
         }
 
-        $validated = $this->validate($rules);
+        $validated = $this->validate($rules, $this->arabicValidationMessages(), $this->arabicValidationAttributes());
 
         if ($product !== null) {
             try {
@@ -244,6 +249,7 @@ class Form extends Component
 
             $this->syncAttributeValues($savedProduct, $categoryAttributes);
             $savedProduct->tags()->sync($validated['selectedTagIds']);
+            $savedProduct->freeShippingMethods()->sync($validated['freeShippingMethodIds']);
             $audit->record($product ? 'product.updated' : 'product.created', $savedProduct, auth()->user(), $oldValues, $savedProduct->only(['category_id', 'brand_id', 'name', 'slug', 'type', 'status', 'cost', 'price', 'track_inventory', 'fulfillment_mode', 'is_featured']), request: request());
 
             return $savedProduct;
@@ -445,7 +451,7 @@ class Form extends Component
             'variantPrice' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
             'variantOptionIds' => ['required', 'array', 'min:1'],
             'variantOptionIds.*' => ['integer', 'distinct', 'exists:attribute_options,id'],
-        ]);
+        ], $this->arabicValidationMessages(), $this->arabicValidationAttributes());
         $product = Product::query()->findOrFail($this->productId);
         $options = AttributeOption::query()->with('attribute')->whereIn('id', $validated['variantOptionIds'])->get();
 
@@ -577,6 +583,7 @@ class Form extends Component
             'fulfillmentModes' => FulfillmentMode::cases(),
             'suppliers' => Supplier::query()->where('status', 'active')->orderBy('name')->get(['id', 'name']),
             'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->get(['code', 'name']),
+            'shippingMethods' => ShippingMethod::query()->orderBy('name')->get(['id', 'name', 'is_active']),
         ])->layout('layouts.app', ['title' => $this->productId ? 'تعديل المنتج' : 'منتج جديد']);
     }
 
@@ -599,6 +606,46 @@ class Form extends Component
             'publishAt' => ['nullable', 'required_if:status,'.ProductStatus::Scheduled->value, 'date', 'after:now'],
             'selectedTagIds' => ['array', 'max:50'],
             'selectedTagIds.*' => ['integer', 'distinct', Rule::exists('tags', 'id')->where('is_active', true)],
+            'freeShippingMethodIds' => ['array'],
+            'freeShippingMethodIds.*' => ['integer', 'distinct', Rule::exists('shipping_methods', 'id')],
+        ];
+    }
+
+    /** @return array<string, string> */
+    private function arabicValidationMessages(): array
+    {
+        return [
+            'required' => 'حقل :attribute مطلوب.',
+            'required_if' => 'حقل :attribute مطلوب.',
+            'string' => 'يجب أن يكون :attribute نصاً.',
+            'numeric' => 'يجب أن يكون :attribute رقماً.',
+            'integer' => 'يجب أن يكون :attribute عدداً صحيحاً.',
+            'min' => 'قيمة :attribute أقل من الحد المسموح.',
+            'max' => 'قيمة :attribute تتجاوز الحد المسموح.',
+            'decimal' => 'صيغة :attribute العشرية غير صحيحة.',
+            'unique' => ':attribute مستخدم مسبقاً.',
+            'exists' => ':attribute المحدد غير موجود.',
+            'enum' => 'الخيار المحدد لـ :attribute غير صالح.',
+            'array' => 'قيمة :attribute غير صالحة.',
+            'distinct' => 'لا تكرر :attribute.',
+            'date' => 'تاريخ :attribute غير صالح.',
+            'after' => 'يجب أن يكون :attribute في موعد لاحق.',
+            'gte' => 'يجب ألا يقل :attribute عن سعر البيع.',
+        ];
+    }
+
+    /** @return array<string, string> */
+    private function arabicValidationAttributes(): array
+    {
+        return [
+            'name' => 'اسم المنتج', 'slug' => 'الرابط المختصر', 'sku' => 'رمز المنتج',
+            'categoryId' => 'التصنيف', 'brandId' => 'العلامة التجارية', 'unitId' => 'الوحدة',
+            'type' => 'النوع', 'status' => 'الحالة', 'cost' => 'التكلفة', 'price' => 'سعر البيع',
+            'compareAtPrice' => 'سعر المقارنة', 'publishAt' => 'موعد النشر',
+            'fulfillmentMode' => 'طريقة تلبية الطلب', 'variantName' => 'اسم الخيار',
+            'variantSku' => 'رمز الخيار', 'variantBarcode' => 'الباركود',
+            'variantCost' => 'تكلفة الخيار', 'variantPrice' => 'سعر الخيار',
+            'variantOptionIds' => 'خيارات المنتج', 'freeShippingMethodIds' => 'طرق الشحن المجاني',
         ];
     }
 

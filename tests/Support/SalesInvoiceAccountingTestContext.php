@@ -17,7 +17,7 @@ use Spatie\Permission\Models\Permission;
 
 final class SalesInvoiceAccountingTestContext
 {
-    /** @return array{receivables:Account,revenue:Account,shipping:Account} */
+    /** @return array{receivables:Account,revenue:Account,shipping:Account,inventory:Account,cogs:Account} */
     public static function configure(User $actor, bool $shipping = false): array
     {
         $permissions = [
@@ -43,17 +43,21 @@ final class SalesInvoiceAccountingTestContext
         $configuration->activate($actor);
 
         $receivables = self::account('T-1200', AccountType::Asset, NormalBalance::Debit, true);
+        $inventory = self::account('T-1300', AccountType::Asset, NormalBalance::Debit, true);
+        $cogs = self::account('T-5100', AccountType::Expense, NormalBalance::Debit);
         $revenue = self::account('T-4100', AccountType::Revenue, NormalBalance::Credit);
         $shippingRevenue = self::account('T-4200', AccountType::Revenue, NormalBalance::Credit);
         app(AccountingControlAccountService::class)->configure(ControlAccountPurpose::Receivables, $receivables, $actor);
+        app(AccountingControlAccountService::class)->configure(ControlAccountPurpose::InventoryAsset, $inventory, $actor);
         $mappings = app(AccountingAccountMappingService::class);
         $mappings->configure(FinancialAccountPurpose::ProductSalesRevenue->value, $revenue->id, $actor);
+        $mappings->configure(FinancialAccountPurpose::CostOfGoodsSold->value, $cogs->id, $actor);
 
         if ($shipping) {
             $mappings->configure(FinancialAccountPurpose::ShippingRevenue->value, $shippingRevenue->id, $actor);
         }
 
-        return ['receivables' => $receivables, 'revenue' => $revenue, 'shipping' => $shippingRevenue];
+        return ['receivables' => $receivables, 'revenue' => $revenue, 'shipping' => $shippingRevenue, 'inventory' => $inventory, 'cogs' => $cogs];
     }
 
     private static function account(string $code, AccountType $type, NormalBalance $normalBalance, bool $control = false): Account

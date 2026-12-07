@@ -1,16 +1,13 @@
 <?php
 
-use App\Enums\AccountType;
+use App\Enums\ControlAccountPurpose;
 use App\Enums\DocumentStatus;
 use App\Enums\ExchangeRateType;
-use App\Enums\FinancialPeriodStatus;
-use App\Enums\NormalBalance;
-use App\Enums\OpenItemType;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SypDenomination;
 use App\Enums\TreasuryMovementType;
-use App\Models\Account;
+use App\Livewire\Admin\SalesInvoices\Show;
 use App\Models\Customer;
 use App\Models\ExchangeRate;
 use App\Models\InventoryLevel;
@@ -23,12 +20,15 @@ use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
 use App\Models\SettlementPayment;
 use App\Models\Supplier;
-use App\Models\TreasuryAccount;
 use App\Models\TreasuryMovement;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\AccountingConfigurationService;
 use App\Services\AccountingControlAccountService;
+use App\Services\AccountingPostingService;
+use App\Services\AuditService;
+use App\Services\CurrencyConversionService;
+use App\Services\DocumentNumberService;
 use App\Services\ExchangeRateService;
 use App\Services\InvoiceCreationService;
 use App\Services\PaymentAllocationService;
@@ -42,14 +42,12 @@ use Spatie\Permission\Models\Permission;
 use Tests\Support\PaymentIntegrationTestContext;
 use Tests\Support\SalesInvoiceAccountingTestContext;
 
-use function Pest\Laravel\mock;
-
 function integratedPaymentSale(User $actor, ?Customer $customer = null, string $amount = '100.0000', string $currency = 'USD', ?SypDenomination $denomination = null): SalesInvoice
 {
     $customer ??= Customer::factory()->create();
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create(['cost' => '10.0000', 'price' => $amount]);
-    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000']);
+    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => '50.0000', 'valuation_currency_code' => 'USD']);
     $invoice = app(InvoiceCreationService::class)->createSale(
         $customer,
         $warehouse,
@@ -228,7 +226,7 @@ it('records a realized FX loss when a SYP receivable is collected at a lower fun
     expect($payment->settlementPayment->exchange_rate_snapshot)->toBe('0.009000000000')
         ->and($allocation->realized_fx_loss)->toBe('0.1000')
         ->and($allocation->realized_fx_gain)->toBe('0.0000')
-        ->and($allocation->journalEntry->lines()->where('account_id', app(AccountingControlAccountService::class)->account(\App\Enums\ControlAccountPurpose::RealizedFxLoss)->id)->value('debit'))->toBe('0.1000');
+        ->and($allocation->journalEntry->lines()->where('account_id', app(AccountingControlAccountService::class)->account(ControlAccountPurpose::RealizedFxLoss)->id)->value('debit'))->toBe('0.1000');
 });
 
 it('records customer and supplier advances as operational payments linked to unapplied settlements', function () {
@@ -309,13 +307,13 @@ it('rolls back settlement, treasury, journals, allocation and invoice projection
     $context = PaymentIntegrationTestContext::configure($actor);
     $invoice = integratedPaymentSale($actor);
     $dependencies = [
-        app(\App\Services\AccountingPostingService::class),
-        app(\App\Services\AccountingConfigurationService::class),
+        app(AccountingPostingService::class),
+        app(AccountingConfigurationService::class),
         app(AccountingControlAccountService::class),
-        app(\App\Services\CurrencyConversionService::class),
+        app(CurrencyConversionService::class),
         app(ExchangeRateService::class),
-        app(\App\Services\DocumentNumberService::class),
-        app(\App\Services\AuditService::class),
+        app(DocumentNumberService::class),
+        app(AuditService::class),
     ];
     $allocationService = Mockery::mock(PaymentAllocationService::class, $dependencies)->makePartial();
     $allocationService->shouldReceive('allocate')->once()->andThrow(new DomainException('forced allocation failure'));
@@ -343,7 +341,7 @@ it('routes the invoice payment form through the integrated settlement workflow',
     $invoice = integratedPaymentSale($actor);
 
     Livewire::actingAs($actor)
-        ->test(\App\Livewire\Admin\SalesInvoices\Show::class, ['invoice' => $invoice])
+        ->test(Show::class, ['invoice' => $invoice])
         ->set('paymentAmount', '20.0000')
         ->set('treasuryAccountId', (string) $context['usd_cash']->id)
         ->set('paymentDate', today()->setTime(10, 0)->format('Y-m-d\\TH:i'))

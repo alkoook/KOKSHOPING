@@ -7,6 +7,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\SypDenomination;
 use App\Models\PaymentAllocation;
 use App\Models\PurchaseInvoice;
+use App\Models\PurchaseReturn;
 use App\Models\TreasuryAccount;
 use App\Services\InvoicePresentationService;
 use App\Services\PaymentService;
@@ -46,6 +47,20 @@ class Show extends Component
 
     public string $returnKey = '';
 
+    public string $reimbursementReturnId = '';
+
+    public string $reimbursementAmount = '';
+
+    public string $reimbursementTreasuryAmount = '';
+
+    public string $reimbursementReference = '';
+
+    public string $reimbursementMethod = 'bank_transfer';
+
+    public string $reimbursementKey = '';
+
+    public bool $reimbursementConfirmed = false;
+
     public string $cancellationReason = '';
 
     public bool $goodsReceivedAndControlTransferred = false;
@@ -60,6 +75,7 @@ class Show extends Component
             ->value('id') ?? '');
         $this->paymentKey = (string) Str::uuid();
         $this->returnKey = (string) Str::uuid();
+        $this->reimbursementKey = (string) Str::uuid();
     }
 
     public function post(PurchaseInvoiceService $service): void
@@ -117,20 +133,44 @@ class Show extends Component
     {
         abort_unless(auth()->user()->can('purchases.return'), 403);
         $validated = $this->validate([
-            'returnReason' => ['required', 'string', 'max:1000'],
-            'returnQuantities' => ['required', 'array'],
-            'returnQuantities.*' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
+            'returnReason' => ['required', 'string', 'min:5', 'max:1000'],
             'returnKey' => ['required', 'uuid'],
+            'returnQuantities' => ['required', 'array'],
+            'returnQuantities.*' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
         ]);
 
         try {
-            $return = $service->postPurchaseReturn($this->invoice(), $validated['returnQuantities'], auth()->user(), $validated['returnReason'], $validated['returnKey']);
+            $service->postPurchaseReturn($this->invoice(), $validated['returnQuantities'], auth()->user(), $validated['returnReason'], $validated['returnKey']);
             $this->reset(['returnReason', 'returnQuantities']);
             $this->returnKey = (string) Str::uuid();
-            session()->flash('success', "تم اعتماد مرتجع الشراء {$return->return_number} وخصم المخزون.");
-            $this->dispatch('kok-toast', type: 'success', message: "تم اعتماد مرتجع الشراء {$return->return_number} وخصم المخزون.");
+            $this->dispatch('kok-toast', type: 'success', message: 'تم ترحيل الإشعار المدين وتصحيح ذمة المورد والمخزون.');
         } catch (DomainException $exception) {
             $this->addError('returnQuantities', $exception->getMessage());
+        }
+    }
+
+    public function receiveReimbursement(ReturnService $service): void
+    {
+        abort_unless(auth()->user()->can('purchases.return') && auth()->user()->can('accounting.treasury.manage'), 403);
+        $validated = $this->validate([
+            'reimbursementReturnId' => ['required', 'integer', Rule::exists('purchase_returns', 'id')->where('purchase_invoice_id', $this->invoiceId)],
+            'reimbursementAmount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
+            'reimbursementTreasuryAmount' => ['nullable', 'numeric', 'gt:0', 'decimal:0,4'],
+            'reimbursementReference' => ['required', 'string', 'min:4', 'max:255'],
+            'reimbursementMethod' => ['required', Rule::in(['cash', 'bank_transfer', 'wallet', 'sham_cash'])],
+            'reimbursementConfirmed' => ['accepted'],
+            'reimbursementKey' => ['required', 'uuid'],
+            'treasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
+            'paymentDate' => ['required', 'date'],
+        ]);
+        try {
+            $service->reimbursePurchaseReturn(PurchaseReturn::query()->findOrFail($validated['reimbursementReturnId']), TreasuryAccount::query()->findOrFail($validated['treasuryAccountId']),
+                $validated['reimbursementAmount'], PaymentMethod::from($validated['reimbursementMethod']), auth()->user(), $validated['paymentDate'], $validated['reimbursementReference'], $validated['reimbursementKey'], true, $validated['reimbursementTreasuryAmount'] ?: null);
+            $this->reset(['reimbursementAmount', 'reimbursementTreasuryAmount', 'reimbursementReference', 'reimbursementConfirmed']);
+            $this->reimbursementKey = (string) Str::uuid();
+            $this->dispatch('kok-toast', type: 'success', message: 'تم توثيق تعويض المورد وقبضه الفعلي في الخزينة.');
+        } catch (DomainException $exception) {
+            $this->addError('reimbursementAmount', $exception->getMessage());
         }
     }
 

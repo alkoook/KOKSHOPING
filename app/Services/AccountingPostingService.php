@@ -3,17 +3,22 @@
 namespace App\Services;
 
 use App\Enums\FinancialPeriodStatus;
+use App\Enums\InventoryMovementType;
 use App\Enums\JournalEntryStatus;
 use App\Enums\SypDenomination;
 use App\Models\Account;
 use App\Models\Currency;
 use App\Models\ExchangeRate;
 use App\Models\FinancialPeriod;
+use App\Models\InventoryInspection;
 use App\Models\JournalEntry;
-use App\Models\PurchaseInvoice;
 use App\Models\PaymentAllocation;
-use App\Models\SettlementPayment;
+use App\Models\PurchaseInvoice;
+use App\Models\PurchaseReturn;
 use App\Models\SalesInvoice;
+use App\Models\SalesReturn;
+use App\Models\SettlementPayment;
+use App\Models\StockMovement;
 use App\Models\TreasuryMovement;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -496,6 +501,26 @@ class AccountingPostingService
 
     private function canPostSystemControlSource(Model $source, string $postingType, User $actor): bool
     {
+        if ($source instanceof FinancialPeriod && str_starts_with($postingType, 'period.fx_revaluation.')) {
+            return $actor->can('accounting.periods.manage') && $actor->can('accounting.periods.override');
+        }
+        if ($source instanceof SalesReturn && $postingType === 'sales_return.credit_note') {
+            return $actor->can('sales.refund');
+        }
+
+        if ($source instanceof PurchaseReturn && $postingType === 'purchase_return.debit_note') {
+            return $actor->can('purchases.return');
+        }
+
+        if ($source instanceof InventoryInspection && in_array($postingType, ['inventory_inspection.release', 'inventory_inspection.write_off'], true)) {
+            return $actor->can('inventory.adjust') && $actor->can('sales.refund');
+        }
+
+        if ($source instanceof StockMovement && $postingType === 'inventory.write_off'
+            && in_array($source->type, [InventoryMovementType::Damage, InventoryMovementType::Loss], true)) {
+            return $actor->can('inventory.adjust') && $actor->can('accounting.control-accounts.post');
+        }
+
         if ($source instanceof SettlementPayment && $postingType === 'settlement.payment') {
             return $source->direction->value === 'receipt'
                 ? $actor->can('sales.create') || $actor->can('accounting.payments.manage')

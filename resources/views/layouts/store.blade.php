@@ -1,14 +1,10 @@
 @php
-    $brandLogoUrl = $storefrontSettings['brand.primary_logo_url'] ?? null;
-    $brandDarkLogoUrl = $storefrontSettings['brand.dark_logo_url'] ?? null;
-    $brandIconUrl = $storefrontSettings['brand.icon_url'] ?? null;
-    $brandFaviconUrl = $storefrontSettings['brand.favicon_url'] ?? null;
     $brandOgImageUrl = $storefrontSettings['brand.og_image_url'] ?? null;
-    $pageTitle = $title ?? ($storefrontSettings['storefront.seo_title'] ?? $brandDisplayName);
+    $storefrontBrandName = $brandDisplayName === 'KOKSHOPING' ? 'KOKILO — كوكيلو' : $brandDisplayName;
+    $pageTitle = str_replace('KOKSHOPING', 'KOKILO', $title ?? ($storefrontSettings['storefront.seo_title'] ?? $storefrontBrandName));
     $pageDescription = filled($metaDescription ?? null)
         ? $metaDescription
         : ($storefrontSettings['storefront.seo_description'] ?? $storefrontSettings['brand.description'] ?? '');
-    $brandLogoMarkup = $brandLogoUrl ?: ($brandIconUrl ?: $brandDarkLogoUrl);
     $metaPixelId = $storefrontSettings['storefront.meta_pixel_id'] ?? null;
 @endphp
 <!DOCTYPE html>
@@ -16,7 +12,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#FFF8F0">
+    <meta name="theme-color" content="#F7F4EC">
     <title>{{ $pageTitle }}</title>
     <meta name="description" content="{{ $pageDescription }}">
     <meta name="robots" content="{{ $robots ?? 'index,follow' }}">
@@ -25,10 +21,11 @@
     <meta property="og:description" content="{{ $pageDescription }}">
     <meta property="og:url" content="{{ $canonicalUrl ?? url()->current() }}">
     <meta property="og:type" content="website">
-    <meta property="og:site_name" content="{{ $brandDisplayName }}">
+    <meta property="og:site_name" content="{{ $storefrontBrandName }}">
     <meta name="twitter:card" content="{{ $brandOgImageUrl ? 'summary_large_image' : 'summary' }}">
     @if($brandOgImageUrl)<meta property="og:image" content="{{ $brandOgImageUrl }}">@endif
-    @if($brandFaviconUrl)<link rel="icon" type="image/png" href="{{ $brandFaviconUrl }}">@endif
+    <link rel="icon" href="{{ asset('images/branding/KOKILO-Brand-Assets/favicon.ico') }}" sizes="any">
+    <link rel="apple-touch-icon" href="{{ asset('images/branding/KOKILO-Brand-Assets/kok-icon-192.png') }}">
     <style>
         .storefront-body {
             --kok-brand-primary: {{ $brandColors['primary'] }};
@@ -37,26 +34,27 @@
             --kok-brand-light: {{ $brandColors['light_indigo'] }};
             --kok-brand-white: {{ $brandColors['white'] }};
             --kok-brand-primary-dark: {{ strtoupper($brandColors['primary']) === '#4F46E5' ? '#8B8BFF' : 'color-mix(in oklab, '.$brandColors['primary'].' 42%, white)' }};
-            --kok-accent: var(--kok-brand-primary);
-            --kok-accent-strong: var(--kok-brand-blue);
-            --kok-info: var(--kok-brand-blue);
-            --kok-cyan: var(--kok-brand-blue);
         }
     </style>
     <script>
         (() => {
             const key = 'kokshopping-store-theme';
-            const normalize = value => value === 'dark' ? 'crimson' : (value === 'crimson' || value === 'lime' ? value : 'light');
+            const normalize = value => ({ dark: 'midnight', crimson: 'midnight', lime: 'eclipse', royal: 'eclipse', light: 'moonlight' })[value] ?? (['moonlight', 'midnight', 'eclipse'].includes(value) ? value : 'moonlight');
             const read = () => {
-                try { return normalize(localStorage.getItem(key) ?? localStorage.getItem('kokshopping-theme')); }
-                catch { return 'light'; }
+                try {
+                    const stored = localStorage.getItem(key);
+                    const theme = normalize(stored ?? localStorage.getItem('kokshopping-theme'));
+                    if (stored !== theme) localStorage.setItem(key, theme);
+                    return theme;
+                }
+                catch { return 'moonlight'; }
             };
             const apply = mode => {
                 const theme = normalize(mode);
                 document.documentElement.dataset.storeTheme = theme;
-                document.documentElement.classList.toggle('dark', theme !== 'light');
-                document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
-                document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f4f2ed' : (theme === 'crimson' ? '#0B0B0D' : '#0D0E11'));
+                document.documentElement.classList.toggle('dark', theme === 'midnight');
+                document.documentElement.style.colorScheme = theme === 'midnight' ? 'dark' : 'light';
+                document.querySelector('meta[name="theme-color"]')?.setAttribute('content', { moonlight: '#F7F4EC', midnight: '#130926', eclipse: '#130926' }[theme]);
                 window.dispatchEvent(new CustomEvent('kokshopping:store-theme-changed', { detail: { mode: theme } }));
                 return theme;
             };
@@ -78,6 +76,10 @@
             apply(read());
         })();
     </script>
+    <script>
+        try { if (sessionStorage.getItem('kokilo-intro-seen')) document.documentElement.classList.add('store-intro-seen'); } catch {}
+        window.addEventListener('load', () => { try { sessionStorage.setItem('kokilo-intro-seen', '1'); } catch {} }, { once: true });
+    </script>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
     @if(is_string($metaPixelId) && preg_match('/^\d{10,20}$/D', $metaPixelId) === 1)
@@ -95,6 +97,7 @@
     @endif
 </head>
 <body class="storefront-body" x-data="{ menuOpen: false, searchOpen: false, searchFocused: false, categoriesOpen: false, toastVisible: false, toastTimer: null, drawerSwipeStart: null, drawerDragX: 0, drawerDragging: false, init() { try { if (sessionStorage.getItem('kok-store-menu-restore-focus') === '1') { sessionStorage.removeItem('kok-store-menu-restore-focus'); this.$nextTick(() => requestAnimationFrame(() => this.$refs.menuTrigger?.focus())) } } catch {} }, openMenu() { this.menuOpen = true; this.$nextTick(() => this.$refs.drawerClose?.focus()) }, closeMenu() { this.menuOpen = false; this.drawerDragX = 0; this.$nextTick(() => this.$refs.menuTrigger?.focus()) }, navigateFromMenu() { this.menuOpen = false; try { sessionStorage.setItem('kok-store-menu-restore-focus', '1') } catch {}; document.addEventListener('livewire:navigated', () => { try { sessionStorage.removeItem('kok-store-menu-restore-focus') } catch {}; this.$nextTick(() => requestAnimationFrame(() => this.$refs.menuTrigger?.focus())) }, { once: true }) }, startDrawerSwipe(event) { this.drawerSwipeStart = { x: event.clientX, y: event.clientY, time: performance.now() }; this.drawerDragX = 0 }, moveDrawerSwipe(event) { if (! this.drawerSwipeStart) return; const dx = event.clientX - this.drawerSwipeStart.x; const dy = event.clientY - this.drawerSwipeStart.y; if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) { this.drawerSwipeStart = null; return } if (dx > 0) { this.drawerDragging = true; this.drawerDragX = dx } }, endDrawerSwipe(event) { if (! this.drawerSwipeStart) return; const dx = event.clientX - this.drawerSwipeStart.x; const elapsed = Math.max(performance.now() - this.drawerSwipeStart.time, 1); const shouldClose = dx > 80 || (dx > 0 && dx / elapsed > .45); this.drawerSwipeStart = null; this.drawerDragging = false; this.drawerDragX = 0; if (shouldClose) this.closeMenu() }, openSearch() { this.searchOpen = true; this.$nextTick(() => this.$refs.mobileSearchInput?.focus()) }, closeSearch() { this.searchOpen = false; this.$nextTick(() => this.$refs.searchTrigger?.focus()) } }" x-bind:class="{ 'store-menu-open': menuOpen, 'store-search-open': searchOpen }" x-on:resize.window="if (window.innerWidth >= 1024 && menuOpen) closeMenu()" x-on:cart-updated.window="toastVisible = false; clearTimeout(toastTimer); $nextTick(() => { toastVisible = true; toastTimer = setTimeout(() => toastVisible = false, 2800) })" x-on:keydown.escape.window="if (menuOpen) closeMenu(); if (searchOpen) closeSearch(); searchFocused = false; categoriesOpen = false">
+    <div class="store-intro" aria-hidden="true"><img src="{{ asset('images/branding/KOKILO-Brand-Assets/kok-icon-512.png') }}" alt="" width="112" height="112"></div>
     <div class="store-aurora" aria-hidden="true"></div>
     <a href="#store-content" class="store-skip-link">انتقل إلى المحتوى</a>
 
@@ -105,14 +108,7 @@
             </button>
 
             <a href="{{ route('storefront.home') }}" wire:navigate class="store-brand" aria-label="الصفحة الرئيسية">
-                @if($brandLogoUrl && $brandDarkLogoUrl)
-                    <span class="store-brand-logo store-brand-logo--themed"><img src="{{ $brandLogoUrl }}" alt="" class="store-brand-image store-brand-image--light"><img src="{{ $brandDarkLogoUrl }}" alt="" class="store-brand-image store-brand-image--dark"></span>
-                @elseif($brandLogoMarkup)
-                    <img src="{{ $brandLogoMarkup }}" alt="" class="store-brand-image">
-                @else
-                    <span class="store-brand-mark">K</span>
-                @endif
-                <span class="store-brand-word">{{ $brandDisplayName }}</span>
+                <x-storefront.brand />
             </a>
 
             <form action="{{ route('storefront.search') }}" method="GET" class="store-search-wrap hidden lg:flex" role="search" x-on:focusin="searchFocused = true" x-on:click.outside="searchFocused = false">
@@ -143,19 +139,19 @@
 
         <button type="button" class="store-mobile-search-trigger lg:hidden" x-ref="searchTrigger" x-on:click="openSearch()" aria-label="فتح البحث" aria-controls="store-search-overlay" x-bind:aria-expanded="searchOpen"><x-storefront.icon name="search" /><span>بحث</span></button>
 
-        <div class="store-category-bar">
+        <div class="store-category-bar" x-on:click.outside="categoriesOpen = false">
             <nav class="store-shell store-category-nav" aria-label="أقسام المتجر">
-                <button type="button" class="store-all-categories" x-on:click="categoriesOpen = !categoriesOpen" x-bind:aria-expanded="categoriesOpen"><x-storefront.icon name="grid" /> كل الأقسام <x-storefront.icon name="chevron-down" /></button>
-                <a href="{{ route('storefront.home') }}" wire:navigate class="store-category-link" @if(request()->routeIs('storefront.home')) aria-current="page" @endif>الرئيسية</a>
+                <button type="button" class="store-all-categories" x-on:click="categoriesOpen = !categoriesOpen" x-bind:aria-expanded="categoriesOpen" aria-controls="store-categories-popover"><x-storefront.icon name="grid" /> كل الأقسام <x-storefront.icon name="chevron-down" /></button>
+                <a href="{{ route('storefront.home') }}" wire:navigate x-on:click="categoriesOpen = false" class="store-category-link" @if(request()->routeIs('storefront.home')) aria-current="page" @endif>الرئيسية</a>
                 @foreach($navigationCategories->take(7) as $navigationCategory)
-                    <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate class="store-category-link" @if(in_array($navigationCategory->id, $activeCategoryIds, true)) aria-current="{{ $navigationCategory->id === ($activeCategoryIds[0] ?? null) ? 'page' : 'location' }}" @endif>{{ $navigationCategory->name }}</a>
+                    <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate x-on:click="categoriesOpen = false" class="store-category-link" @if(in_array($navigationCategory->id, $activeCategoryIds, true)) aria-current="{{ $navigationCategory->id === ($activeCategoryIds[0] ?? null) ? 'page' : 'location' }}" @endif>{{ $navigationCategory->name }}</a>
                 @endforeach
-                <a href="{{ route('storefront.offers') }}" wire:navigate class="store-category-link store-category-offers" @if(request()->routeIs('storefront.offers')) aria-current="page" @endif>العروض</a>
+                <a href="{{ route('storefront.offers') }}" wire:navigate x-on:click="categoriesOpen = false" class="store-category-link store-category-offers" @if(request()->routeIs('storefront.offers')) aria-current="page" @endif>العروض</a>
             </nav>
-            <div x-cloak x-show="categoriesOpen" x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="-translate-y-2 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" x-transition:leave="transition-[opacity,transform] duration-150 ease-in" x-transition:leave-start="translate-y-0 opacity-100" x-transition:leave-end="-translate-y-1 opacity-0" x-on:click.outside="categoriesOpen = false" class="store-categories-popover">
+            <div x-cloak x-show="categoriesOpen" x-transition:enter="transition-transform duration-200 ease-out" x-transition:enter-start="-translate-y-2" x-transition:enter-end="translate-y-0" x-transition:leave="transition-transform duration-150 ease-in" x-transition:leave-start="translate-y-0" x-transition:leave-end="-translate-y-1" class="store-categories-popover" id="store-categories-popover" x-bind:aria-hidden="!categoriesOpen" x-bind:inert="!categoriesOpen">
                 <div class="store-shell store-categories-grid">
                     @foreach($navigationCategories as $navigationCategory)
-                        <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate @if(in_array($navigationCategory->id, $activeCategoryIds, true)) aria-current="{{ $navigationCategory->id === ($activeCategoryIds[0] ?? null) ? 'page' : 'location' }}" @endif><span>{{ str_pad((string) $loop->iteration, 2, '0', STR_PAD_LEFT) }}</span><strong>{{ $navigationCategory->name }}</strong><x-storefront.icon name="arrow" /></a>
+                        <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate x-on:click="categoriesOpen = false" @if(in_array($navigationCategory->id, $activeCategoryIds, true)) aria-current="{{ $navigationCategory->id === ($activeCategoryIds[0] ?? null) ? 'page' : 'location' }}" @endif><span>{{ str_pad((string) $loop->iteration, 2, '0', STR_PAD_LEFT) }}</span><strong>{{ $navigationCategory->name }}</strong><x-storefront.icon name="arrow" /></a>
                     @endforeach
                 </div>
             </div>
@@ -168,14 +164,7 @@
             <aside x-show="menuOpen" x-trap.noscroll="menuOpen" x-bind:style="drawerDragX ? `--drawer-drag-x: ${drawerDragX}px` : null" x-bind:class="{ 'is-dragging': drawerDragging }" x-transition:enter="transition-transform duration-[280ms] ease-out" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0" x-transition:leave="transition-transform duration-[220ms] ease-in" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full" class="store-drawer-panel">
                 <div class="store-drawer-head">
                     <span class="store-brand">
-                        @if($brandLogoUrl && $brandDarkLogoUrl)
-                            <span class="store-brand-logo store-brand-logo--themed"><img src="{{ $brandLogoUrl }}" alt="" class="store-brand-image store-brand-image--light"><img src="{{ $brandDarkLogoUrl }}" alt="" class="store-brand-image store-brand-image--dark"></span>
-                        @elseif($brandLogoMarkup)
-                            <img src="{{ $brandLogoMarkup }}" alt="" class="store-brand-image">
-                        @else
-                            <span class="store-brand-mark">K</span>
-                        @endif
-                        <span class="store-brand-word">{{ $brandDisplayName }}</span>
+                        <x-storefront.brand />
                     </span>
                     <button type="button" x-ref="drawerClose" class="store-icon-btn" x-on:click="closeMenu()" aria-label="إغلاق القائمة"><x-storefront.icon name="close" /></button>
                 </div>
@@ -210,7 +199,7 @@
 
     <template x-teleport="body">
     <div x-cloak x-show="searchOpen" x-on:click.self="closeSearch()" x-on:keydown.escape.window="closeSearch(); setTimeout(() => document.querySelector('.store-mobile-search-trigger')?.focus(), 100)" class="store-search-overlay" id="store-search-overlay" role="dialog" aria-modal="true" aria-label="بحث المتجر" x-trap.noscroll="searchOpen" x-init="$watch('searchOpen', value => { if (value) $nextTick(() => $refs.mobileSearchInput?.focus()) })">
-        <div class="store-search-overlay-head"><span class="store-brand-word">{{ $brandDisplayName }}</span><button type="button" class="store-icon-btn" x-on:click="closeSearch()" aria-label="إغلاق البحث"><x-storefront.icon name="close" /></button></div>
+        <div class="store-search-overlay-head"><x-storefront.brand /><button type="button" class="store-icon-btn" x-on:click="closeSearch()" aria-label="إغلاق البحث"><x-storefront.icon name="close" /></button></div>
         <form action="{{ route('storefront.search') }}" method="GET" class="store-search-overlay-form" role="search">
             <x-storefront.icon name="search" />
             <label class="sr-only" for="store-mobile-search-input">عبارة البحث</label>
@@ -234,14 +223,8 @@
         <div class="store-shell store-footer-grid">
             <section class="store-footer-brand">
                 <div class="store-brand">
-                    @if($brandLogoUrl && $brandDarkLogoUrl)
-                        <span class="store-brand-logo store-brand-logo--themed"><img src="{{ $brandLogoUrl }}" alt="" class="store-brand-image store-brand-image--light"><img src="{{ $brandDarkLogoUrl }}" alt="" class="store-brand-image store-brand-image--dark"></span>
-                    @elseif($brandLogoMarkup)
-                        <img src="{{ $brandLogoMarkup }}" alt="" class="store-brand-image">
-                    @else
-                        <span class="store-brand-mark">K</span>
-                    @endif
-                    <strong class="store-brand-word">{{ $brandDisplayName }}</strong>
+                    <x-storefront.brand monogram />
+                    <x-storefront.brand />
                 </div>
                 @if(filled($storefrontSettings['brand.slogan.ar'] ?? null))<p>{{ $storefrontSettings['brand.slogan.ar'] }}</p>@endif
                 <p>{{ filled($storefrontSettings['storefront.footer_text'] ?? null) ? $storefrontSettings['storefront.footer_text'] : ($storefrontSettings['brand.description'] ?? '') }}</p>
@@ -260,7 +243,7 @@
                 @if(auth()->check())<a href="{{ route('admin.dashboard') }}">لوحة الإدارة</a>@else<a href="{{ route('login') }}">دخول الإدارة</a>@endif
             </div></section>
         </div>
-        <div class="store-shell store-footer-bottom"><span>© {{ now()->year }} {{ $brandDisplayName }}</span><a href="{{ route('storefront.tracking') }}" wire:navigate>تتبّع طلبك <x-storefront.icon name="arrow" /></a></div>
+        <div class="store-shell store-footer-bottom"><span>© {{ now()->year }} {{ $storefrontBrandName }}</span><a href="{{ route('storefront.tracking') }}" wire:navigate>تتبّع طلبك <x-storefront.icon name="arrow" /></a></div>
     </footer>
     @unless(request()->routeIs('storefront.checkout'))
         <nav class="store-bottom-nav" aria-label="تنقل المتجر" x-data="{ hidden: false, lastY: window.scrollY }" x-on:scroll.window="if (Math.abs(window.scrollY - lastY) > 8) { hidden = window.scrollY > lastY && window.scrollY > 120; lastY = window.scrollY }" x-bind:class="{ 'is-hidden': hidden }">

@@ -249,6 +249,33 @@ test('controlled cash exchange realizes the difference from actual treasury carr
     expect($treasury->reconcile($context['usd_cash'])['ledger_matches_functional_balance'])->toBeTrue();
 });
 
+test('treasury administration exposes authorized currency exchange and read-only reconciliation', function () {
+    $context = phase2bContext();
+    $treasury = app(TreasuryService::class);
+    $rate = phase2bRate('SYP', 'USD', '0.010000000000', $context['actor']);
+    $treasury->deposit($context['usd_cash'], '100.0000', '2026-05-10', $context['accounts']['capital'], $context['actor'], (string) Str::uuid());
+
+    Livewire::actingAs($context['actor'])->test(TreasuryIndex::class)
+        ->set('movementType', 'exchange')
+        ->set('sourceId', (string) $context['usd_cash']->id)
+        ->set('destinationId', (string) $context['syp_cash']->id)
+        ->set('amount', '10.0000')
+        ->set('destinationAmount', '1000.0000')
+        ->set('exchangeRateId', (string) $rate->id)
+        ->set('movementDate', '2026-05-11')
+        ->set('description', 'صرف موثق من الدولار إلى الليرة')
+        ->call('recordMovement')
+        ->assertHasNoErrors()
+        ->set('reconciliationAccountId', (string) $context['syp_cash']->id)
+        ->call('reconcile')
+        ->assertHasNoErrors()
+        ->assertSee('مطابق');
+
+    expect($context['usd_cash']->fresh()->balance)->toBe('90.0000')
+        ->and($context['syp_cash']->fresh()->balance)->toBe('1000.0000')
+        ->and($treasury->reconcile($context['syp_cash']->fresh())['ledger_matches_functional_balance'])->toBeTrue();
+});
+
 test('unapplied payments reverse safely and third-party funds cannot settle platform receivables', function () {
     $context = phase2bContext();
     $customer = Customer::factory()->create();

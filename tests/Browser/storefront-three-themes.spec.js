@@ -8,9 +8,9 @@ test('storefront exposes three visible theme controls and persists explicit choi
 
     const controls = page.locator('.store-header-actions .store-theme-control .store-theme-option');
     await expect(controls).toHaveCount(3);
-    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'light');
+    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'moonlight');
 
-    for (const [label, mode] of [['داكن قرمزي', 'crimson'], ['داكن ليموني', 'lime'], ['فاتح', 'light']]) {
+    for (const [label, mode] of [['سحر الليل', 'midnight'], ['كسوف اللافندر', 'eclipse'], ['ضوء القمر', 'moonlight']]) {
         const control = page.locator('.store-header-actions .store-theme-control').getByRole('button', { name: label });
         await control.click();
         await expect(control).toHaveAttribute('aria-pressed', 'true');
@@ -26,22 +26,26 @@ test('storefront exposes three visible theme controls and persists explicit choi
 
     await page.evaluate(() => { localStorage.removeItem('kokshopping-store-theme'); localStorage.setItem('kokshopping-theme', 'dark'); });
     await page.reload();
-    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'crimson');
+    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'midnight');
+    await page.evaluate(() => { localStorage.setItem('kokshopping-store-theme', 'royal'); });
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'eclipse');
+    expect(await page.evaluate(key => localStorage.getItem(key), themeKey)).toBe('eclipse');
     await page.evaluate(() => { localStorage.removeItem('kokshopping-store-theme'); localStorage.setItem('kokshopping-theme', 'system'); });
     await page.reload();
-    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'light');
+    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'moonlight');
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('[aria-controls="store-mobile-menu"]').first().click();
-    await page.locator('.store-drawer-footer .store-theme-control').getByRole('button', { name: 'داكن ليموني' }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'lime');
+    await page.locator('.store-drawer-footer .store-theme-control').getByRole('button', { name: 'كسوف اللافندر' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'eclipse');
     await page.keyboard.press('Escape');
     await page.locator('.store-bottom-nav a[href$="/track"]').click();
-    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'lime');
+    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'eclipse');
     await page.goto('/');
     await page.goto('/track');
     await page.goBack();
-    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'lime');
+    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'eclipse');
 });
 
 test('category navigation identifies the current category after direct visits and navigation', async ({ page }) => {
@@ -56,11 +60,54 @@ test('category navigation identifies the current category after direct visits an
     await expect(page.locator('.store-category-nav .store-category-link[aria-current]')).toHaveText('الرئيسية');
 });
 
+test('all categories menu stays above content and navigates cleanly in each storefront theme', async ({ page }) => {
+    test.setTimeout(120_000);
+
+    for (const theme of ['moonlight', 'midnight', 'eclipse']) {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto('/');
+        await page.evaluate(mode => window.KokStoreTheme.setMode(mode), theme);
+        const trigger = page.locator('.store-all-categories');
+        await trigger.click();
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        const menu = page.locator('#store-categories-popover');
+        await expect(menu).toBeVisible();
+        await expect(page.locator('.store-intro')).toBeHidden();
+        await page.screenshot({ path: `storage/app/playwright/categories-menu-${theme}-1440.png` });
+        expect(await menu.evaluate(element => {
+            const bounds = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 16));
+        })).toBe(true);
+
+        const destination = await menu.locator('a').first().getAttribute('href');
+        await menu.locator('a').first().click();
+        await expect(page).toHaveURL(new URL(destination, page.url()).href);
+        await expect(menu).toBeHidden();
+        const activeLink = page.locator('.store-category-nav .store-category-link[aria-current="page"]');
+        await expect(activeLink).toHaveCount(1);
+        expect(await activeLink.evaluate(element => getComputedStyle(element).textDecorationLine)).toBe('none');
+        expect(await page.locator('.store-catalog-toolbar').evaluate(element => parseFloat(getComputedStyle(element).paddingInlineStart))).toBeGreaterThan(0);
+        expect(await page.locator('.store-filter-panel').evaluate(element => parseFloat(getComputedStyle(element).paddingInlineStart))).toBeGreaterThan(0);
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator('[aria-controls="store-mobile-menu"]').first().click();
+        const drawerCategories = page.locator('.store-drawer-category-list');
+        if (await page.locator('.store-drawer-accordion-trigger').getAttribute('aria-expanded') === 'false') {
+            await page.locator('.store-drawer-accordion-trigger').click();
+        }
+        await expect(drawerCategories.locator('a').first()).toBeVisible();
+        await expect(page.locator('.store-intro')).toBeHidden();
+        await page.screenshot({ path: `storage/app/playwright/categories-menu-${theme}-390.png` });
+        await drawerCategories.locator('a').first().click();
+        await expect(page.locator('#store-mobile-menu')).toBeHidden();
+    }
+});
+
 test('all storefront themes avoid horizontal overflow at intermediate breakpoints', async ({ page }) => {
     test.setTimeout(120_000);
     for (const width of [360, 768, 1024]) {
         await page.setViewportSize({ width, height: 900 });
-        for (const mode of ['light', 'crimson', 'lime']) {
+        for (const mode of ['moonlight', 'midnight', 'eclipse']) {
             await page.goto('/');
             await page.evaluate(selected => window.KokStoreTheme.setMode(selected), mode);
             for (const route of ['/', '/categories/home', '/cart']) {

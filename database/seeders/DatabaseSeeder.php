@@ -17,6 +17,9 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RolePermissionSeeder::class,
             ReferenceDataSeeder::class,
+            StoreSettingsSeeder::class,
+            KokiloAccountingSeeder::class,
+
         ]);
 
         if (app()->environment(['local', 'testing'])) {

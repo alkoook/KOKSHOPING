@@ -269,14 +269,17 @@ test('storefront renders configured branding, metadata, colors, and contact info
 
     $this->get(route('storefront.home'))
         ->assertSee('متجر كوك')
-        ->assertSee('brand/store-logo.png')
-        ->assertSee('brand/store-favicon.png')
+        ->assertSee('images/branding/KOKILO-Brand-Assets/kokilo-logo-purple.png')
+        ->assertSee('images/branding/KOKILO-Brand-Assets/favicon.ico')
         ->assertSee('og:image', false)
         ->assertSee('تسوق موثوق لكل يوم')
         ->assertSee('--kok-brand-primary: #4F46E5;', false)
         ->assertSee('hello@example.test')
         ->assertSee('wa.me/963944123456')
         ->assertSee('من 9 صباحاً حتى 5 مساءً');
+
+    expect(Setting::query()->where('key', 'brand.asset.primary_logo_path')->value('value'))->toBe('brand/store-logo.png')
+        ->and(Setting::query()->where('key', 'brand.asset.favicon_path')->value('value'))->toBe('brand/store-favicon.png');
 });
 
 test('brand uploads reject SVG files and unauthorized users cannot remove assets', function () {

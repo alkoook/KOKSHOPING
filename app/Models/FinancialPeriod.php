@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'starts_on', 'ends_on', 'status', 'closed_by', 'closed_at'])]
+#[Fillable(['name', 'starts_on', 'ends_on', 'status', 'closed_by', 'closed_at', 'revalued_at', 'revalued_by', 'revaluation_journal_entry_id', 'revaluation_rate_version_id'])]
 class FinancialPeriod extends Model
 {
     protected function casts(): array
@@ -18,6 +18,7 @@ class FinancialPeriod extends Model
             'ends_on' => 'date',
             'status' => FinancialPeriodStatus::class,
             'closed_at' => 'datetime',
+            'revalued_at' => 'datetime',
         ];
     }
 

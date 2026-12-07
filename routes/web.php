@@ -29,6 +29,7 @@ use App\Livewire\Admin\SalesInvoices\Form as SalesInvoiceForm;
 use App\Livewire\Admin\SalesInvoices\Index as SalesInvoicesIndex;
 use App\Livewire\Admin\SalesInvoices\Show as SalesInvoiceShow;
 use App\Livewire\Admin\Settings\Index as SettingsIndex;
+use App\Livewire\Admin\Shipping\Index as ShippingIndex;
 use App\Livewire\Admin\Suppliers\Index as SuppliersIndex;
 use App\Livewire\Admin\Suppliers\Show as SupplierShow;
 use App\Livewire\Admin\Treasury\Index as TreasuryIndex;
@@ -106,5 +107,6 @@ Route::prefix('admin')->middleware(['auth', 'user.active'])->name('admin.')->gro
     Route::livewire('/audit-logs', AuditLogsIndex::class)->middleware('permission:audit.view')->name('audit.index');
     Route::livewire('/users', UsersIndex::class)->middleware('permission:users.manage')->name('users.index');
     Route::livewire('/settings', SettingsIndex::class)->middleware('permission:settings.manage')->name('settings.index');
+    Route::livewire('/shipping', ShippingIndex::class)->middleware('permission:settings.manage')->name('shipping.index');
     Route::get('/settings/invoice-assets/{asset}', [InvoiceDocumentAssetController::class, 'settings'])->middleware('permission:settings.manage')->name('settings.invoice-assets');
 });

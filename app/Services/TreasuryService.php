@@ -11,10 +11,14 @@ use App\Enums\TreasuryMovementType;
 use App\Models\Account;
 use App\Models\AccountingControlAccount;
 use App\Models\ExchangeRate;
+use App\Models\Payment;
+use App\Models\PurchaseReturn;
+use App\Models\SalesReturn;
 use App\Models\TreasuryAccount;
 use App\Models\TreasuryMovement;
 use App\Models\User;
 use DomainException;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -69,8 +73,12 @@ class TreasuryService
         ?ExchangeRate $exchangeRate = null,
         ?SypDenomination $denomination = null,
         ?string $description = null,
+        ?Model $source = null,
+        ?string $offsetFunctionalAmount = null,
+        ?string $offsetCurrencyCode = null,
+        ?string $offsetOriginalAmount = null,
     ): TreasuryMovement {
-        return $this->cashMovement($treasuryAccount, TreasuryMovementType::Deposit, 'in', $amount, $date, $offsetAccount, $actor, $idempotencyKey, $exchangeRate, $denomination, $description);
+        return $this->cashMovement($treasuryAccount, TreasuryMovementType::Deposit, 'in', $amount, $date, $offsetAccount, $actor, $idempotencyKey, $exchangeRate, $denomination, $description, $source, $offsetFunctionalAmount, $offsetCurrencyCode, $offsetOriginalAmount);
     }
 
     public function withdraw(
@@ -82,8 +90,12 @@ class TreasuryService
         string $idempotencyKey,
         ?SypDenomination $denomination = null,
         ?string $description = null,
+        ?Model $source = null,
+        ?string $offsetFunctionalAmount = null,
+        ?string $offsetCurrencyCode = null,
+        ?string $offsetOriginalAmount = null,
     ): TreasuryMovement {
-        return $this->cashMovement($treasuryAccount, TreasuryMovementType::Withdrawal, 'out', $amount, $date, $offsetAccount, $actor, $idempotencyKey, null, $denomination, $description);
+        return $this->cashMovement($treasuryAccount, TreasuryMovementType::Withdrawal, 'out', $amount, $date, $offsetAccount, $actor, $idempotencyKey, null, $denomination, $description, $source, $offsetFunctionalAmount, $offsetCurrencyCode, $offsetOriginalAmount);
     }
 
     /** @return array{out:TreasuryMovement,in:TreasuryMovement} */
@@ -248,11 +260,19 @@ class TreasuryService
     /** @return array{balance_matches_movements:bool,functional_balance_matches_movements:bool,ledger_matches_functional_balance:bool,ledger_balance:string} */
     public function reconcile(TreasuryAccount $account): array
     {
+        $account = TreasuryAccount::query()->findOrFail($account->id);
         $movementBalance = TreasuryMovement::query()->where('treasury_account_id', $account->id)
             ->selectRaw("COALESCE(SUM(CASE WHEN direction = 'in' THEN normalized_amount ELSE -normalized_amount END), 0) AS total")
             ->value('total');
         $movementFunctional = TreasuryMovement::query()->where('treasury_account_id', $account->id)
             ->selectRaw("COALESCE(SUM(CASE WHEN direction = 'in' THEN functional_amount ELSE -functional_amount END), 0) AS total")
+            ->value('total');
+        $revaluationFunctional = DB::table('journal_entry_lines')
+            ->join('journal_entries', 'journal_entries.id', '=', 'journal_entry_lines.journal_entry_id')
+            ->where('journal_entry_lines.account_id', $account->ledger_account_id)
+            ->where('journal_entries.status', 'posted')
+            ->where('journal_entries.posting_type', 'like', 'period.fx_revaluation.%')
+            ->selectRaw('COALESCE(SUM(journal_entry_lines.debit - journal_entry_lines.credit), 0) AS total')
             ->value('total');
         $ledgerBalance = DB::table('journal_entry_lines')
             ->join('journal_entries', 'journal_entries.id', '=', 'journal_entry_lines.journal_entry_id')
@@ -263,20 +283,24 @@ class TreasuryService
 
         return [
             'balance_matches_movements' => bccomp((string) $movementBalance, $account->balance, 4) === 0,
-            'functional_balance_matches_movements' => bccomp((string) $movementFunctional, $account->functional_balance, 4) === 0,
+            'functional_balance_matches_movements' => bccomp(bcadd((string) $movementFunctional, (string) $revaluationFunctional, 4), $account->functional_balance, 4) === 0,
             'ledger_matches_functional_balance' => bccomp((string) $ledgerBalance, $account->functional_balance, 4) === 0,
             'ledger_balance' => bcadd((string) $ledgerBalance, '0', 4),
         ];
     }
 
-    private function cashMovement(TreasuryAccount $account, TreasuryMovementType $type, string $direction, string $amount, string $date, Account $offsetAccount, User $actor, string $idempotencyKey, ?ExchangeRate $rate, ?SypDenomination $denomination, ?string $description): TreasuryMovement
+    private function cashMovement(TreasuryAccount $account, TreasuryMovementType $type, string $direction, string $amount, string $date, Account $offsetAccount, User $actor, string $idempotencyKey, ?ExchangeRate $rate, ?SypDenomination $denomination, ?string $description, ?Model $source = null, ?string $offsetFunctionalAmount = null, ?string $offsetCurrencyCode = null, ?string $offsetOriginalAmount = null): TreasuryMovement
     {
         $this->authorize($actor, 'accounting.treasury.manage');
 
-        return DB::transaction(function () use ($account, $type, $direction, $amount, $date, $offsetAccount, $actor, $idempotencyKey, $rate, $denomination, $description): TreasuryMovement {
+        return DB::transaction(function () use ($account, $type, $direction, $amount, $date, $offsetAccount, $actor, $idempotencyKey, $rate, $denomination, $description, $source, $offsetFunctionalAmount, $offsetCurrencyCode, $offsetOriginalAmount): TreasuryMovement {
             $existing = $this->existingMovement($idempotencyKey, $type, $account, $amount, $date);
 
             if ($existing !== null) {
+                if ($source !== null && ($existing->source_type !== $source->getMorphClass() || (string) $existing->source_id !== (string) $source->getKey())) {
+                    throw new DomainException('مفتاح الحركة مستخدم لمستند مختلف.');
+                }
+
                 return $existing;
             }
 
@@ -292,13 +316,58 @@ class TreasuryService
             }
 
             if ($locked->fund_ownership === FundOwnership::ThirdParty) {
+                if ($offsetFunctionalAmount !== null) {
+                    throw new DomainException('لا يمكن تسوية التزام مرتجع من خزينة أموال الغير.');
+                }
                 $offsetAccount = $this->controls->account(ControlAccountPurpose::ThirdPartyFunds);
             }
 
+            $offsetRate = $rate;
+            $offsetCurrency = $locked->currency_code;
+            $offsetAmount = $amount;
+            $fxDifference = '0.0000';
+            if ($offsetFunctionalAmount !== null) {
+                $expectedPurpose = match ($source instanceof Payment ? $source->payable_type : null) {
+                    (new SalesReturn)->getMorphClass() => ControlAccountPurpose::CustomerRefundsPayable,
+                    (new PurchaseReturn)->getMorphClass() => ControlAccountPurpose::SupplierAdvances,
+                    default => null,
+                };
+                if (! $source instanceof Payment || $expectedPurpose === null || $offsetAccount->id !== $this->controls->account($expectedPurpose)->id
+                    || ($direction === 'out') !== ($expectedPurpose === ControlAccountPurpose::CustomerRefundsPayable)) {
+                    throw new DomainException('تسوية فرق صرف المرتجع محصورة بدفعة مرتجع موثقة.');
+                }
+                $historical = $this->conversion->amount($offsetFunctionalAmount);
+                $offsetCurrency = $offsetCurrencyCode ?? $locked->currency_code;
+                $offsetAmount = $this->conversion->amount($offsetOriginalAmount ?? $amount);
+                if (bccomp($historical, '0', 4) <= 0) {
+                    throw new DomainException('قيمة التزام المرتجع التاريخية غير صالحة.');
+                }
+                $functionalCurrency = $this->configuration->activateForPosting($actor)->functional_currency_code;
+                if ($offsetCurrency === $functionalCurrency) {
+                    if (bccomp($historical, $offsetAmount, 4) !== 0) {
+                        throw new DomainException('قيمة التسوية الوظيفية لا تطابق مبلغ المستند.');
+                    }
+                    $offsetRate = null;
+                } else {
+                    $offsetRate = $this->exchangeRates->recordDerivedCarryingRate($offsetCurrency, $functionalCurrency, $this->conversion->impliedRate($historical, $offsetAmount), $date, 'Return liability historical carrying rate', $actor);
+                }
+                $fxDifference = $direction === 'out' ? bcsub($historical, $functional, 4) : bcsub($functional, $historical, 4);
+            }
+
             $movement = $this->draftMovement($locked, $type, $direction, $amount, $normalized, $date, $actor, $idempotencyKey, $denomination, $description);
+            if ($source !== null) {
+                $movement->update(['source_type' => $source->getMorphClass(), 'source_id' => $source->getKey()]);
+            }
             $treasuryLine = $this->journalLine($locked->ledger_account_id, $locked->currency_code, $amount, $direction === 'in', $rate, $denomination);
-            $offsetLine = $this->journalLine($offsetAccount->id, $locked->currency_code, $amount, $direction !== 'in', $rate, $denomination);
-            $entry = $this->posting->post($movement, 'treasury.'.$type->value, $date, $description ?: 'Treasury '.$type->value, [$treasuryLine, $offsetLine], $actor, $idempotencyKey, allowControlAccountPosting: true);
+            $offsetLine = $this->journalLine($offsetAccount->id, $offsetCurrency, $offsetAmount, $direction !== 'in', $offsetRate,
+                $offsetFunctionalAmount === null ? $denomination : ($offsetCurrency === 'SYP' ? SypDenomination::New : null));
+            $lines = [$treasuryLine, $offsetLine];
+            if (bccomp($fxDifference, '0', 4) > 0) {
+                $this->appendFxLine($lines, $fxDifference, '0.0000');
+            } elseif (bccomp($fxDifference, '0', 4) < 0) {
+                $this->appendFxLine($lines, '0.0000', bcmul($fxDifference, '-1', 4));
+            }
+            $entry = $this->posting->post($movement, 'treasury.'.$type->value, $date, $description ?: 'Treasury '.$type->value, $lines, $actor, $idempotencyKey, allowControlAccountPosting: true);
             $this->applyBalance($locked, $direction, $normalized, $functional);
             $this->finalizeMovement($movement, $entry->id, $functional, $locked, $rate);
             $this->audit->record('treasury.'.$type->value, $movement, $actor, newValues: ['amount' => $amount, 'currency' => $locked->currency_code], request: request());

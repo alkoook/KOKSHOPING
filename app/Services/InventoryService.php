@@ -15,7 +15,7 @@ use Ramsey\Uuid\Uuid;
 
 class InventoryService
 {
-    public function __construct(private AuditService $audit, private AdminNotificationService $notifications) {}
+    public function __construct(private AuditService $audit, private AdminNotificationService $notifications, private CurrencyConversionService $conversion) {}
 
     public function adjust(
         ProductVariant $variant,
@@ -32,6 +32,14 @@ class InventoryService
                 $existing = StockMovement::query()->where('idempotency_key', $idempotencyKey)->first();
 
                 if ($existing !== null) {
+                    if ($existing->warehouse_id !== $warehouse->id || $existing->product_variant_id !== $variant->id
+                        || $existing->type !== $type || bccomp((string) $existing->quantity_change, $quantityChange, 4) !== 0
+                        || $existing->reference_type !== $reference?->getMorphClass()
+                        || (string) ($existing->reference_id ?? '') !== (string) ($reference?->getKey() ?? '')
+                        || ($notes !== null && $existing->notes !== $notes)) {
+                        throw new DomainException('مفتاح حركة المخزون مستخدم لمعطيات مختلفة.');
+                    }
+
                     return $existing;
                 }
             }
@@ -54,6 +62,11 @@ class InventoryService
 
             $quantityBefore = $level->quantity;
             $quantityAfter = bcadd($quantityBefore, $quantityChange, 4);
+
+            if (in_array($type, [InventoryMovementType::Adjustment, InventoryMovementType::Damage, InventoryMovementType::Loss], true)
+                && $level->valuation_quantity !== null) {
+                throw new DomainException('تسوية مخزون مقوّم تتطلب قيد فرق قيمة معتمداً؛ أوقف الحركة حتى اعتماد المسار المحاسبي.');
+            }
 
             if ($variant->track_inventory && bccomp($quantityAfter, '0', 4) < 0) {
                 throw new DomainException("Insufficient inventory for SKU {$variant->sku}.");
@@ -215,24 +228,68 @@ class InventoryService
             $destinationLevel = $levels->get($destination->id);
             $sourceAfter = bcsub($sourceLevel->quantity, $quantity, 4);
 
-            if ($variant->track_inventory && bccomp($sourceAfter, '0', 4) < 0) {
+            if (($variant->track_inventory || $sourceLevel->valuation_quantity !== null) && bccomp($sourceAfter, '0', 4) < 0) {
                 throw new DomainException("Insufficient inventory for SKU {$variant->sku}.");
             }
 
             $destinationAfter = bcadd($destinationLevel->quantity, $quantity, 4);
             $sourceBefore = $sourceLevel->quantity;
             $destinationBefore = $destinationLevel->quantity;
-            $sourceLevel->update(['quantity' => $sourceAfter]);
-            $destinationLevel->update(['quantity' => $destinationAfter]);
+            $transferValue = null;
+            $sourceValueBefore = null;
+            $destinationValueBefore = null;
+            $sourceUpdate = ['quantity' => $sourceAfter];
+            $destinationUpdate = ['quantity' => $destinationAfter];
+
+            if ($sourceLevel->valuation_quantity !== null) {
+                if ($sourceLevel->valuation_value === null || $sourceLevel->valuation_currency_code === null
+                    || bccomp((string) $sourceLevel->valuation_value, '0', 4) < 0
+                    || bccomp((string) $sourceLevel->valuation_quantity, (string) $sourceBefore, 4) !== 0
+                    || ($destinationLevel->valuation_quantity === null && bccomp((string) $destinationBefore, '0', 4) !== 0)
+                    || ($destinationLevel->valuation_quantity === null && $destinationLevel->valuation_value !== null)
+                    || ($destinationLevel->valuation_quantity !== null
+                        && ($destinationLevel->valuation_value === null
+                            || bccomp((string) $destinationLevel->valuation_quantity, (string) $destinationBefore, 4) !== 0
+                            || $destinationLevel->valuation_currency_code !== $sourceLevel->valuation_currency_code))) {
+                    throw new DomainException('رصيد المصدر أو الوجهة غير مقوّم بما يسمح بنقل التكلفة بأمان.');
+                }
+
+                $sourceValueBefore = (string) $sourceLevel->valuation_value;
+                $destinationValueBefore = (string) ($destinationLevel->valuation_value ?? '0.0000');
+                $transferValue = bccomp($quantity, (string) $sourceBefore, 4) === 0
+                    ? $sourceValueBefore
+                    : $this->conversion->proportion($quantity, (string) $sourceBefore, $sourceValueBefore);
+                $sourceUpdate += ['valuation_quantity' => $sourceAfter, 'valuation_value' => bcsub($sourceValueBefore, $transferValue, 4)];
+                $destinationUpdate += [
+                    'valuation_quantity' => $destinationAfter,
+                    'valuation_value' => bcadd($destinationValueBefore, $transferValue, 4),
+                    'valuation_currency_code' => $sourceLevel->valuation_currency_code,
+                ];
+            } elseif ($destinationLevel->valuation_quantity !== null) {
+                throw new DomainException('لا يمكن خلط مخزون غير مقوّم برصيد مقوّم في الوجهة.');
+            }
+
+            $sourceLevel->update($sourceUpdate);
+            $destinationLevel->update($destinationUpdate);
             $out = StockMovement::query()->create([
                 'warehouse_id' => $source->id, 'product_variant_id' => $variant->id, 'type' => InventoryMovementType::TransferOut,
                 'quantity_change' => bcmul($quantity, '-1', 4), 'quantity_before' => $sourceBefore, 'quantity_after' => $sourceAfter,
                 'idempotency_key' => $outKey, 'created_by' => $actor->id, 'notes' => $notes, 'occurred_at' => $now,
+                'functional_value_change' => $transferValue === null ? null : bcmul($transferValue, '-1', 4),
+                'functional_value_before' => $sourceValueBefore,
+                'functional_value_after' => $sourceUpdate['valuation_value'] ?? null,
+                'unit_cost_snapshot' => $transferValue === null ? null : bcdiv($transferValue, $quantity, 12),
+                'valuation_currency_code' => $transferValue === null ? null : $sourceLevel->valuation_currency_code,
             ]);
             $in = StockMovement::query()->create([
                 'warehouse_id' => $destination->id, 'product_variant_id' => $variant->id, 'type' => InventoryMovementType::TransferIn,
                 'quantity_change' => $quantity, 'quantity_before' => $destinationBefore, 'quantity_after' => $destinationAfter,
                 'idempotency_key' => $inKey, 'created_by' => $actor->id, 'notes' => $notes, 'occurred_at' => $now,
+                'functional_value_change' => $transferValue,
+                'functional_value_before' => $destinationValueBefore,
+                'functional_value_after' => $destinationUpdate['valuation_value'] ?? null,
+                'unit_cost_snapshot' => $transferValue === null ? null : bcdiv($transferValue, $quantity, 12),
+                'valuation_currency_code' => $transferValue === null ? null : $sourceLevel->valuation_currency_code,
             ]);
             $this->audit->record('inventory.transferred', $out, $actor, oldValues: ['source' => $sourceBefore, 'destination' => $destinationBefore], newValues: ['source' => $sourceAfter, 'destination' => $destinationAfter], context: ['destination_warehouse_id' => $destination->id, 'quantity' => $quantity], request: request());
 

@@ -44,15 +44,32 @@ class Index extends Component
 
     public string $amount = '';
 
+    public string $destinationAmount = '';
+
     public string $movementDate = '';
 
     public string $denomination = 'new';
+
+    public string $destinationDenomination = 'new';
 
     public string $exchangeRateId = '';
 
     public string $description = '';
 
     public string $requestKey = '';
+
+    public string $reconciliationAccountId = '';
+
+    /** @var array<string, mixed> */
+    public array $reconciliation = [];
+
+    public function reconcile(TreasuryService $treasury): void
+    {
+        abort_unless(auth()->user()?->can('accounting.treasury.manage'), 403);
+        $validated = $this->validate(['reconciliationAccountId' => ['required', 'integer', 'exists:treasury_accounts,id']]);
+        $account = TreasuryAccount::query()->findOrFail($validated['reconciliationAccountId']);
+        $this->reconciliation = $treasury->reconcile($account);
+    }
 
     public function mount(): void
     {
@@ -85,13 +102,15 @@ class Index extends Component
     {
         abort_unless(auth()->user()?->can('accounting.treasury.manage'), 403);
         $data = $this->validate([
-            'movementType' => ['required', 'in:deposit,withdrawal,transfer'],
+            'movementType' => ['required', 'in:deposit,withdrawal,transfer,exchange'],
             'sourceId' => ['required', 'integer', 'exists:treasury_accounts,id'],
             'destinationId' => ['nullable', 'integer', 'different:sourceId', 'exists:treasury_accounts,id'],
             'offsetAccountId' => ['nullable', 'integer', 'exists:accounts,id'],
             'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
+            'destinationAmount' => [Rule::requiredIf(fn (): bool => $this->movementType === 'exchange'), 'nullable', 'numeric', 'gt:0', 'decimal:0,4'],
             'movementDate' => ['required', 'date'],
             'denomination' => ['required', Rule::enum(SypDenomination::class)],
+            'destinationDenomination' => ['required', Rule::enum(SypDenomination::class)],
             'exchangeRateId' => ['nullable', 'integer', 'exists:exchange_rates,id'],
             'description' => ['required', 'string', 'min:5', 'max:255'],
             'requestKey' => ['required', 'uuid'],
@@ -101,14 +120,24 @@ class Index extends Component
             $source = TreasuryAccount::query()->findOrFail($data['sourceId']);
             $denomination = $source->currency_code === 'SYP' ? SypDenomination::from($data['denomination']) : null;
 
-            if ($data['movementType'] === 'transfer') {
+            if (in_array($data['movementType'], ['transfer', 'exchange'], true)) {
                 if (empty($data['destinationId'])) {
                     $this->addError('destinationId', 'حدد حساب الخزينة المستلم للتحويل.');
 
                     return;
                 }
 
-                $treasury->transfer($source, TreasuryAccount::query()->findOrFail($data['destinationId']), $data['amount'], $data['movementDate'], auth()->user(), $data['requestKey'], $data['description']);
+                $destination = TreasuryAccount::query()->findOrFail($data['destinationId']);
+                if ($data['movementType'] === 'transfer') {
+                    $treasury->transfer($source, $destination, $data['amount'], $data['movementDate'], auth()->user(), $data['requestKey'], $data['description']);
+                } else {
+                    $rate = empty($data['exchangeRateId']) ? null : ExchangeRate::query()->findOrFail($data['exchangeRateId']);
+                    $treasury->exchange(
+                        $source, $destination, $data['amount'], $data['destinationAmount'], $data['movementDate'],
+                        auth()->user(), $data['requestKey'], $rate, $denomination,
+                        $destination->currency_code === 'SYP' ? SypDenomination::from($data['destinationDenomination']) : null,
+                    );
+                }
             } else {
                 if (empty($data['offsetAccountId'])) {
                     $this->addError('offsetAccountId', 'حدد الحساب المقابل للحركة ولا تفترض مصدر الأموال أو وجهتها.');
@@ -126,7 +155,7 @@ class Index extends Component
                 }
             }
 
-            $this->reset(['amount', 'description', 'exchangeRateId']);
+            $this->reset(['amount', 'destinationAmount', 'description', 'exchangeRateId']);
             $this->requestKey = (string) Str::uuid();
             $this->dispatch('kok-toast', type: 'success', message: 'تم ترحيل حركة الخزينة وقيدها المحاسبي بنجاح.');
         } catch (DomainException $exception) {

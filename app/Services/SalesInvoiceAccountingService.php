@@ -88,7 +88,7 @@ class SalesInvoiceAccountingService
         }
     }
 
-    public function recognize(SalesInvoice $invoice, User $actor, string $recognitionDate): JournalEntry
+    public function recognize(SalesInvoice $invoice, User $actor, string $recognitionDate, string $functionalCostTotal): JournalEntry
     {
         $status = $this->readinessFor($invoice, $actor, $recognitionDate);
         if ($status['status'] !== AccountingReadinessStatus::Ready->value) {
@@ -120,6 +120,13 @@ class SalesInvoiceAccountingService
         if (bccomp((string) $invoice->tax_total, '0', 4) > 0) {
             $taxPayable = $this->controls->account(ControlAccountPurpose::SalesTaxPayable);
             $this->appendLine($lines, $taxPayable->id, $currencyCode, (string) $invoice->tax_total, false, $denomination, $exchangeRate?->id);
+        }
+
+        if (bccomp($functionalCostTotal, '0', 4) > 0) {
+            $costOfGoodsSold = $this->financialAccount(FinancialAccountPurpose::CostOfGoodsSold);
+            $inventoryAsset = $this->controls->account(ControlAccountPurpose::InventoryAsset);
+            $lines[] = ['account_id' => $costOfGoodsSold->id, 'debit' => $functionalCostTotal];
+            $lines[] = ['account_id' => $inventoryAsset->id, 'credit' => $functionalCostTotal];
         }
 
         $entry = $this->posting->postAdministrativeSalesInvoice(

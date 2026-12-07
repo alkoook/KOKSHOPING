@@ -108,13 +108,61 @@
         @endif
 
         @can('sales.refund')
-            <form wire:submit="createReturn" class="kok-card p-5 print:hidden">
-                <h2 class="font-black">مرتجع أصناف</h2><p class="mb-4 text-xs text-[var(--kok-muted)]">يعيد الكمية للمخزون. لا يُنفّذ رد نقدي حتى يتوفر مسار إشعار دائن واسترداد معتمد.</p>
-                <div class="overflow-x-auto"><table class="kok-table"><thead><tr><th>الصنف</th><th>المباع</th><th>كمية المرتجع الآن</th></tr></thead><tbody>@foreach($invoice->items as $item)<tr><td>{{ $item->product_name }}</td><td dir="ltr">{{ $item->quantity }}</td><td><input wire:model="returnQuantities.{{ $item->id }}" inputmode="decimal" dir="ltr" class="kok-input w-40" placeholder="0"></td></tr>@endforeach</tbody></table></div>
-                @error('returnQuantities')<p class="mt-3 text-sm text-red-600">{{ $message }}</p>@enderror
-                <label class="kok-field mt-4"><span class="kok-label">سبب المرتجع *</span><input wire:model="returnReason" class="kok-input">@error('returnReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
-                <button class="kok-btn kok-btn-danger mt-4" wire:confirm="اعتماد المرتجع وإعادة المخزون؟" wire:loading.attr="disabled">اعتماد المرتجع</button>
-            </form>
+            <section class="kok-card p-5 print:hidden">
+                <h2 class="font-black">إنشاء مرتجع وإشعار دائن</h2>
+                <p class="mt-2 text-sm text-[var(--kok-muted)]">حدد الكمية بعد الاستلام والفحص. الصالح للبيع فقط يعود للمخزون المتاح؛ المعزول والتالف لا يعودان للبيع.</p>
+                <form wire:submit="createReturn" class="mt-4 grid gap-4">
+                    @foreach($invoice->items as $item)
+                        <div class="grid gap-3 rounded-xl border border-[var(--kok-border)] p-3 sm:grid-cols-[minmax(0,1fr)_8rem_11rem] sm:items-center" wire:key="sale-return-line-{{ $item->id }}">
+                            <span class="min-w-0 text-sm font-semibold">{{ $item->product_name }} <small dir="ltr">{{ $item->sku }}</small> · المبيع {{ $item->quantity }}</span>
+                            <label class="text-xs">الكمية<input class="kok-input mt-1 w-full" type="number" min="0" max="{{ $item->quantity }}" step="0.0001" wire:model="returnQuantities.{{ $item->id }}"></label>
+                            <label class="text-xs">نتيجة الفحص<select class="kok-input mt-1 w-full" wire:model="returnDispositions.{{ $item->id }}"><option value="sellable">صالح للبيع</option><option value="quarantined">قيد الحجر والفحص</option><option value="damaged">تالف</option></select></label>
+                        </div>
+                    @endforeach
+                    <label class="text-sm">سبب المرتجع<input class="kok-input mt-1 w-full" type="text" wire:model="returnReason" maxlength="1000" required></label>
+                    @error('returnReason')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                    @error('returnQuantities')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                    <button class="kok-btn kok-btn-primary justify-self-start" wire:loading.attr="disabled">ترحيل المرتجع والإشعار الدائن</button>
+                </form>
+            </section>
+            @can('inventory.adjust')
+                @if($quarantinedItems->isNotEmpty())
+                    <section class="kok-card p-5 print:hidden">
+                        <h2 class="font-black">فحص المخزون المعزول</h2>
+                        <p class="mt-2 text-sm text-[var(--kok-muted)]">لا تصبح الكمية متاحة للبيع إلا بعد إطلاقها بفحص موثق. الشطب ينقل قيمتها التاريخية إلى خسائر المخزون.</p>
+                        <form wire:submit="inspectReturn" class="mt-4 grid gap-3 sm:grid-cols-2">
+                            <label class="text-sm sm:col-span-2">بند الحجر<select class="kok-input mt-1 w-full" wire:model="inspectionItemId" required><option value="">اختر بنداً</option>@foreach($quarantinedItems as $item)<option value="{{ $item->id }}">{{ $item->invoiceItem?->product_name ?? 'صنف تاريخي #'.$item->product_variant_id }} · متبقٍ {{ bcsub((string)$item->quantity, (string)$item->inspections->sum('quantity'), 4) }}</option>@endforeach</select></label>
+                            <label class="text-sm">الكمية<input class="kok-input mt-1 w-full" type="number" min="0.0001" step="0.0001" wire:model="inspectionQuantity" required></label>
+                            <label class="text-sm">نتيجة الفحص<select class="kok-input mt-1 w-full" wire:model="inspectionOutcome"><option value="release">إطلاق للبيع</option><option value="write_off">شطب لتلف أو فقد</option></select></label>
+                            <label class="text-sm sm:col-span-2">السبب الموثق<input class="kok-input mt-1 w-full" wire:model="inspectionReason" maxlength="1000" required></label>
+                            @error('inspectionQuantity')<p class="text-sm text-red-600 sm:col-span-2">{{ $message }}</p>@enderror
+                            <button class="kok-btn kok-btn-primary sm:col-span-2" wire:loading.attr="disabled">ترحيل نتيجة الفحص</button>
+                        </form>
+                    </section>
+                @endif
+            @endcan
+            @can('accounting.treasury.manage')
+                @if($invoice->returns->contains(fn ($return) => bccomp((string) $return->refund_liability, (string) $return->refund_total, 4) > 0))
+                    <section class="kok-card p-5 print:hidden">
+                        <h2 class="font-black">رد مستحق للعميل</h2>
+                        <p class="mt-2 text-sm text-[var(--kok-muted)]">سجّل الرد بعد تسليم النقد أو تأكيد التحويل الخارجي فقط.</p>
+                        <form wire:submit="refund" class="mt-4 grid gap-3 sm:grid-cols-2">
+                            <p class="text-xs text-[var(--kok-muted)] sm:col-span-2">مبلغ الإشعار بعملة الفاتورة: {{ $invoice->currency }}. عند اختيار خزينة بعملة مختلفة، أدخل أيضاً المبلغ الفعلي بعملة الخزينة؛ يجب مطابقته بسعر الصرف المحاسبي بتاريخ الرد.</p>
+                            <label class="text-sm">المبلغ الفعلي بعملة الخزينة المختارة<input class="kok-input mt-1 w-full" type="number" min="0.0001" step="0.0001" wire:model="refundTreasuryAmount" placeholder="مطلوب عند اختلاف العملة"></label>
+                            @error('refundTreasuryAmount')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                            <label class="text-sm">الإشعار الدائن<select class="kok-input mt-1 w-full" wire:model="selectedReturnId" required><option value="">اختر المرتجع</option>@foreach($invoice->returns as $return)@if(bccomp((string) $return->refund_liability, (string) $return->refund_total, 4) > 0)<option value="{{ $return->id }}">{{ $return->return_number }} · المتبقي {{ bcsub((string) $return->refund_liability, (string) $return->refund_total, 4) }}</option>@endif @endforeach</select></label>
+                            <label class="text-sm">المبلغ<input class="kok-input mt-1 w-full" type="number" min="0.0001" step="0.0001" wire:model="refundAmount" required></label>
+                            <label class="text-sm">الخزينة<select class="kok-input mt-1 w-full" wire:model="treasuryAccountId" required>@foreach($treasuryAccounts as $account)<option value="{{ $account->id }}">{{ $account->name }} · {{ $account->currency_code }}</option>@endforeach</select></label>
+                            <label class="text-sm">طريقة الرد<select class="kok-input mt-1 w-full" wire:model="paymentMethod">@foreach($methods as $method)@if(in_array($method, [\App\Enums\PaymentMethod::Cash, \App\Enums\PaymentMethod::BankTransfer, \App\Enums\PaymentMethod::Wallet, \App\Enums\PaymentMethod::ShamCash], true))<option value="{{ $method->value }}">{{ $method->label() }}</option>@endif @endforeach</select></label>
+                            <label class="text-sm">مرجع الدفع الفعلي<input class="kok-input mt-1 w-full" type="text" wire:model="refundReference" required></label>
+                            <label class="text-sm">تاريخ الرد<input class="kok-input mt-1 w-full" type="datetime-local" wire:model="paymentDate" required></label>
+                            <label class="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" wire:model="refundConfirmed" required> أؤكد خروج المبلغ فعلياً من الخزينة أو نجاح التحويل</label>
+                            @error('refundAmount')<p class="text-sm text-red-600 sm:col-span-2">{{ $message }}</p>@enderror
+                            <button class="kok-btn kok-btn-primary sm:col-span-2" wire:loading.attr="disabled">تسجيل الرد النقدي والقيد</button>
+                        </form>
+                    </section>
+                @endif
+            @endcan
         @endcan
     @endif
 

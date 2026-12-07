@@ -9,9 +9,9 @@ use App\Models\InventoryLevel;
 use App\Models\Payment;
 use App\Models\ProductVariant;
 use App\Models\SalesReturn;
+use App\Models\SettlementPayment;
 use App\Models\User;
 use App\Models\Warehouse;
-use App\Services\TreasuryService;
 use App\Services\InvoiceCreationService;
 use App\Services\PaymentService;
 use App\Services\ReturnService;
@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
 use Tests\Support\PaymentIntegrationTestContext;
 use Tests\Support\SalesInvoiceAccountingTestContext;
 
-test('a complete sales workflow preserves stock money and historical values', function () {
+test('a paid sale preserves stock money and blocks unaccounted return and refund paths', function () {
     $user = User::factory()->create();
     $paymentContext = PaymentIntegrationTestContext::configure($user);
     $customer = Customer::factory()->create();
@@ -30,6 +30,9 @@ test('a complete sales workflow preserves stock money and historical values', fu
         'warehouse_id' => $warehouse->id,
         'product_variant_id' => $variant->id,
         'quantity' => '10.0000',
+        'valuation_quantity' => '10.0000',
+        'valuation_value' => '80.0000',
+        'valuation_currency_code' => 'USD',
     ]);
 
     $invoice = app(InvoiceCreationService::class)->createSale(
@@ -80,18 +83,16 @@ test('a complete sales workflow preserves stock money and historical values', fu
         ->and($invoice->fresh()->paid_total)->toBe('40.0000')
         ->and($invoice->fresh()->payment_status)->toBe(PaymentStatus::Paid);
 
-    $return = app(ReturnService::class)->postSaleReturn(
+    expect(fn () => app(ReturnService::class)->postSaleReturn(
         $invoice,
         [$invoice->items->first()->id => '1.0000'],
         $user,
         'Customer return',
         (string) Str::uuid(),
-    );
+    ))->toThrow(DomainException::class);
 
-    expect($return->status)->toBe(DocumentStatus::Posted)
-        ->and($return->total)->toBe('20.0000')
-        ->and(InventoryLevel::query()->firstOrFail()->quantity)->toBe('9.0000')
-        ->and(SalesReturn::query()->count())->toBe(1)
+    expect(InventoryLevel::query()->firstOrFail()->quantity)->toBe('8.0000')
+        ->and(SalesReturn::query()->count())->toBe(0)
         ->and($invoice->fresh()->refunded_total)->toBe('0.0000');
 
     expect(fn () => app(PaymentService::class)->refundSale(
@@ -106,7 +107,7 @@ test('a complete sales workflow preserves stock money and historical values', fu
     expect($invoice->fresh()->refunded_total)->toBe('0.0000')
         ->and($invoice->fresh()->payment_status)->toBe(PaymentStatus::Paid)
         ->and(Payment::query()->where('direction', 'outgoing')->count())->toBe(0)
-        ->and($variant->stockMovements()->where('type', InventoryMovementType::SaleReturn)->count())->toBe(1);
+        ->and($variant->stockMovements()->where('type', InventoryMovementType::SaleReturn)->count())->toBe(0);
 });
 
 test('overpayments and excessive return quantities are rejected atomically', function () {
@@ -114,7 +115,7 @@ test('overpayments and excessive return quantities are rejected atomically', fun
     $paymentContext = PaymentIntegrationTestContext::configure($user);
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create();
-    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000']);
+    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
     $invoice = app(InvoiceCreationService::class)->createSale(
         Customer::factory()->create(),
         $warehouse,
@@ -131,7 +132,7 @@ test('overpayments and excessive return quantities are rejected atomically', fun
         ->toThrow(DomainException::class);
 
     expect(Payment::query()->count())->toBe(0)
-        ->and(\App\Models\SettlementPayment::query()->count())->toBe(0)
+        ->and(SettlementPayment::query()->count())->toBe(0)
         ->and(SalesReturn::query()->count())->toBe(0)
         ->and(InventoryLevel::query()->firstOrFail()->quantity)->toBe('4.0000');
 });
@@ -141,7 +142,7 @@ test('cancelling an unpaid posted sale reverses stock exactly once', function ()
     SalesInvoiceAccountingTestContext::configure($user);
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create();
-    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000']);
+    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
     $invoice = app(InvoiceCreationService::class)->createSale(
         Customer::factory()->create(),
         $warehouse,
@@ -170,7 +171,7 @@ test('document discounts are allocated deterministically before profit is frozen
     $second = ProductVariant::factory()->create(['cost' => '8.0000']);
 
     foreach ([$first, $second] as $variant) {
-        InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000']);
+        InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
     }
 
     $invoice = app(InvoiceCreationService::class)->createSale(

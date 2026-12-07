@@ -2,10 +2,16 @@
 
 namespace App\Livewire\Admin\Orders;
 
+use App\Enums\FundOwnership;
 use App\Enums\PaymentAttemptStatus;
+use App\Enums\TreasuryAccountType;
 use App\Models\Currency;
 use App\Models\Order;
 use App\Models\Supplier;
+use App\Models\TreasuryAccount;
+use App\Services\CodCollectionService;
+use App\Services\OrderService;
+use App\Services\StorefrontAdvanceRefundService;
 use App\Services\StorefrontPaymentService;
 use App\Services\SupplierFulfillmentService;
 use DomainException;
@@ -22,6 +28,69 @@ class Show extends Component
     public Order $order;
 
     public string $rejectionReason = '';
+
+    public string $inspectionNotes = '';
+
+    public string $codReceiptReference = '';
+
+    public string $courierTreasuryAccountId = '';
+
+    public string $refundTransferReference = '';
+
+    public bool $refundTransferConfirmed = false;
+
+    public function confirmAdvanceRefund(StorefrontAdvanceRefundService $refunds): void
+    {
+        abort_unless(auth()->user()->can('orders.update') && auth()->user()->can('accounting.payments.manage') && auth()->user()->can('accounting.treasury.manage'), 403);
+        $validated = $this->validate([
+            'refundTransferReference' => ['required', 'string', 'min:4', 'max:255'],
+            'refundTransferConfirmed' => ['accepted'],
+        ]);
+
+        try {
+            $refunds->confirmExternalRefund($this->order, auth()->user(), $validated['refundTransferReference'], $this->refundTransferConfirmed);
+            $this->order->refresh();
+            $this->dispatch('kok-toast', type: 'success', message: 'سُجل استرداد المقدم بعد تأكيد التحويل الخارجي.');
+        } catch (DomainException $exception) {
+            $this->addError('refundTransferReference', $exception->getMessage());
+        }
+    }
+
+    public function collectCod(CodCollectionService $collections): void
+    {
+        abort_unless(auth()->user()->can('orders.update'), 403);
+        $validated = $this->validate([
+            'courierTreasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
+            'codReceiptReference' => ['required', 'string', 'min:4', 'max:255'],
+        ]);
+
+        try {
+            $collections->collect(
+                $this->order,
+                TreasuryAccount::query()->findOrFail((int) $validated['courierTreasuryAccountId']),
+                auth()->user(),
+                $validated['codReceiptReference'],
+            );
+            $this->order->refresh();
+            $this->dispatch('kok-toast', type: 'success', message: 'سُجل التحصيل في عهدة المندوب. سَوِّ المبلغ عند استلامه فعلياً.');
+        } catch (DomainException $exception) {
+            $this->addError('codReceiptReference', $exception->getMessage());
+        }
+    }
+
+    public function confirmFailedShipmentReceipt(OrderService $orders): void
+    {
+        abort_unless(auth()->user()->can('orders.update'), 403);
+        $validated = $this->validate(['inspectionNotes' => ['required', 'string', 'min:10', 'max:1000']]);
+
+        try {
+            $this->order = $orders->confirmFailedShipmentReceipt($this->order, auth()->user(), 'sellable', $validated['inspectionNotes']);
+            $this->reset('inspectionNotes');
+            $this->dispatch('kok-toast', type: 'success', message: 'تم اعتماد الاستلام والفحص وتحرير الحجز.');
+        } catch (DomainException $exception) {
+            $this->addError('inspectionNotes', $exception->getMessage());
+        }
+    }
 
     /** @var array<int, array<string, mixed>> */
     public array $procurementInputs = [];
@@ -124,6 +193,7 @@ class Show extends Component
             'items.supplierProcurements.supplier',
             'items.supplierProcurements.recorder',
             'paymentAttempts.verifier',
+            'salesInvoice',
             'payments.creator',
             'statusHistory.actor',
         ]);
@@ -136,6 +206,12 @@ class Show extends Component
             'pendingPaymentAttempts' => $this->order->paymentAttempts->where('status', PaymentAttemptStatus::PendingVerification),
             'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->get(['code', 'name']),
             'suppliers' => Supplier::query()->where('status', 'active')->orderBy('name')->get(['id', 'name']),
+            'courierAccounts' => TreasuryAccount::query()
+                ->where('type', TreasuryAccountType::Courier)
+                ->where('fund_ownership', FundOwnership::Platform)
+                ->where('currency_code', $this->order->currency)
+                ->where('is_active', true)
+                ->orderBy('name')->get(['id', 'name', 'currency_code']),
         ])->layout('layouts.app', ['title' => $this->order->order_number]);
     }
 }

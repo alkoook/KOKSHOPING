@@ -2,7 +2,12 @@
 
 namespace App\Livewire\Storefront;
 
+use App\Enums\FundOwnership;
+use App\Enums\TreasuryAccountType;
+use App\Models\ShippingMethod;
+use App\Models\TreasuryAccount;
 use App\Services\PhoneNormalizer;
+use App\Services\ShippingQuoteService;
 use App\Services\StorefrontCart;
 use App\Services\StorefrontOrderService;
 use App\Services\StorefrontSettings;
@@ -18,23 +23,22 @@ class Checkout extends Component
 
     public string $phone = '';
 
-    public string $alternativePhone = '';
-
-    public string $region = '';
-
-    public string $city = '';
-
-    public string $area = '';
-
     public string $address = '';
 
-    public string $landmark = '';
+    public ?int $shippingMethodId = null;
 
-    public string $notes = '';
+    public ?int $shippingAreaId = null;
 
     public string $paymentReference = '';
 
+    public string $paymentMethod = 'sham_cash';
+
     public string $idempotencyKey = '';
+
+    public function updatedShippingMethodId(): void
+    {
+        $this->shippingAreaId = null;
+    }
 
     public function mount(StorefrontCart $cart): void
     {
@@ -53,27 +57,33 @@ class Checkout extends Component
         PhoneNormalizer $phones,
     ): mixed {
         $validated = $this->validate([
-            'name' => ['required', 'string', 'min:3', 'max:120'],
+            'name' => ['required', 'string', 'max:120', 'regex:/^\s*\S+\s+\S+\s+\S+(?:\s+\S+)*\s*$/u'],
             'phone' => ['required', 'string', 'max:40'],
-            'alternativePhone' => ['nullable', 'string', 'max:40'],
-            'region' => ['required', 'string', 'max:120'],
-            'city' => ['required', 'string', 'max:120'],
-            'area' => ['required', 'string', 'max:120'],
             'address' => ['required', 'string', 'min:8', 'max:500'],
-            'landmark' => ['nullable', 'string', 'max:255'],
-            'notes' => ['nullable', 'string', 'max:1000'],
-            'paymentReference' => ['required', 'string', 'min:4', 'max:120'],
+            'shippingMethodId' => ['required', 'integer'],
+            'shippingAreaId' => ['required', 'integer'],
+            'paymentReference' => ['required_if:paymentMethod,sham_cash', 'nullable', 'string', 'min:4', 'max:120'],
+            'paymentMethod' => ['required', 'in:sham_cash,cash_on_delivery'],
             'idempotencyKey' => ['required', 'uuid'],
+        ], [
+            'name.required' => 'أدخل الاسم الثلاثي الكامل.',
+            'name.regex' => 'يجب أن يتكون الاسم من ثلاثة أجزاء على الأقل.',
+            'phone.required' => 'أدخل رقم الموبايل.',
+            'address.required' => 'أدخل عنوان التوصيل التفصيلي.',
+            'address.min' => 'أدخل عنواناً تفصيلياً من 8 أحرف على الأقل.',
+            'shippingMethodId.required' => 'اختر طريقة الشحن.',
+            'shippingAreaId.required' => 'اختر منطقة التوصيل.',
+            'paymentReference.required_if' => 'أدخل مرجع تحويل شام كاش.',
+            'paymentMethod.in' => 'طريقة الدفع غير متاحة.',
+            'integer' => 'الخيار المحدد غير صالح.',
+            'string' => 'قيمة الحقل غير صالحة.',
+            'max' => 'قيمة الحقل تتجاوز الحد المسموح.',
+            'min' => 'قيمة الحقل أقل من الحد المطلوب.',
+            'uuid' => 'تعذر التحقق من محاولة الطلب. أعد تحميل الصفحة.',
         ]);
 
         if (! $phones->isValid($validated['phone'])) {
             $this->addError('phone', 'يرجى إدخال رقم هاتف صحيح مع رمز الدولة أو الرقم المحلي.');
-
-            return null;
-        }
-
-        if ($validated['alternativePhone'] !== '' && ! $phones->isValid($validated['alternativePhone'])) {
-            $this->addError('alternativePhone', 'رقم الهاتف البديل غير صحيح.');
 
             return null;
         }
@@ -92,14 +102,11 @@ class Checkout extends Component
             $order = $orders->place($cart->raw(), [
                 'name' => $validated['name'],
                 'phone' => $validated['phone'],
-                'alternative_phone' => $validated['alternativePhone'] ?: null,
-                'region' => $validated['region'],
-                'city' => $validated['city'],
-                'area' => $validated['area'],
                 'address' => $validated['address'],
-                'landmark' => $validated['landmark'] ?: null,
-                'notes' => $validated['notes'] ?: null,
-                'payment_reference' => $validated['paymentReference'],
+                'shipping_method_id' => $validated['shippingMethodId'],
+                'shipping_area_id' => $validated['shippingAreaId'],
+                'payment_reference' => $validated['paymentReference'] ?? null,
+                'payment_method' => $validated['paymentMethod'],
             ], $validated['idempotencyKey']);
         } catch (DomainException $exception) {
             $this->addError('checkout', $exception->getMessage());
@@ -113,13 +120,36 @@ class Checkout extends Component
         return $this->redirectRoute('storefront.orders.success', ['token' => $order->tracking_token], navigate: true);
     }
 
-    public function render(StorefrontCart $cart, StorefrontSettings $settings): View
+    public function render(StorefrontCart $cart, StorefrontSettings $settings, ShippingQuoteService $shipping): View
     {
+        $methods = ShippingMethod::query()->where('is_active', true)
+            ->whereHas('areas', fn ($query) => $query->where('is_active', true)->where('currency_code', $settings->get('currency.default', 'USD') ?: 'USD'))
+            ->with(['areas' => fn ($query) => $query->where('is_active', true)->where('currency_code', $settings->get('currency.default', 'USD') ?: 'USD')->orderBy('name')])
+            ->orderBy('name')->get();
+        $totals = $cart->totals();
+        $shippingFee = null;
+        if ($this->shippingMethodId !== null && $this->shippingAreaId !== null) {
+            try {
+                $shippingFee = $shipping->quote($cart->raw(), $this->shippingMethodId, $this->shippingAreaId)['fee'];
+                $totals['grand_total'] = bcadd($totals['subtotal'], $shippingFee, 4);
+            } catch (DomainException) {
+                $shippingFee = null;
+            }
+        }
+
         return view('livewire.storefront.checkout', [
             'items' => $cart->items(),
-            'totals' => $cart->totals(),
+            'totals' => $totals,
+            'shippingMethods' => $methods,
+            'shippingFee' => $shippingFee,
             'shamCashDestination' => $settings->get('storefront.sham_cash_destination'),
             'shamCashInstructions' => $settings->get('storefront.sham_cash_instructions'),
+            'codAvailable' => TreasuryAccount::query()
+                ->where('type', TreasuryAccountType::Courier)
+                ->where('fund_ownership', FundOwnership::Platform)
+                ->where('currency_code', $settings->get('currency.default', 'USD') ?: 'USD')
+                ->where('is_active', true)
+                ->exists(),
         ])->layout('layouts.store', ['title' => 'إتمام الطلب']);
     }
 }

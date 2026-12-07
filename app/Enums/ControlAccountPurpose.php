@@ -12,6 +12,7 @@ enum ControlAccountPurpose: string
     case RealizedFxLoss = 'realized_fx_loss';
     case ThirdPartyFunds = 'third_party_funds';
     case InventoryAsset = 'inventory_asset';
+    case QuarantinedInventory = 'quarantined_inventory';
     case GoodsReceivedNotInvoiced = 'goods_received_not_invoiced';
     case CustomerRefundsPayable = 'customer_refunds_payable';
     case SalesTaxPayable = 'sales_tax_payable';
@@ -28,6 +29,7 @@ enum ControlAccountPurpose: string
             self::RealizedFxLoss => 'خسائر فروق الصرف المحققة',
             self::ThirdPartyFunds => 'أموال الغير',
             self::InventoryAsset => 'أصل المخزون',
+            self::QuarantinedInventory => 'مخزون مرتجعات قيد الفحص',
             self::GoodsReceivedNotInvoiced => 'بضاعة مستلمة غير مفوترة',
             self::CustomerRefundsPayable => 'مبالغ مستردة مستحقة للعملاء',
             self::SalesTaxPayable => 'ضرائب مبيعات مستحقة (تتطلب اعتماداً)',
@@ -38,7 +40,7 @@ enum ControlAccountPurpose: string
     public function accountType(): AccountType
     {
         return match ($this) {
-            self::Receivables, self::SupplierAdvances, self::InventoryAsset, self::RecoverablePurchaseTax => AccountType::Asset,
+            self::Receivables, self::SupplierAdvances, self::InventoryAsset, self::QuarantinedInventory, self::RecoverablePurchaseTax => AccountType::Asset,
             self::Payables, self::CustomerAdvances, self::ThirdPartyFunds,
             self::GoodsReceivedNotInvoiced, self::CustomerRefundsPayable, self::SalesTaxPayable => AccountType::Liability,
             self::RealizedFxGain => AccountType::Revenue,
@@ -49,7 +51,7 @@ enum ControlAccountPurpose: string
     public function normalBalance(): NormalBalance
     {
         return match ($this) {
-            self::Receivables, self::SupplierAdvances, self::InventoryAsset, self::RecoverablePurchaseTax,
+            self::Receivables, self::SupplierAdvances, self::InventoryAsset, self::QuarantinedInventory, self::RecoverablePurchaseTax,
             self::RealizedFxLoss => NormalBalance::Debit,
             self::Payables, self::CustomerAdvances, self::ThirdPartyFunds, self::GoodsReceivedNotInvoiced,
             self::CustomerRefundsPayable, self::SalesTaxPayable, self::RealizedFxGain => NormalBalance::Credit,
@@ -58,7 +60,7 @@ enum ControlAccountPurpose: string
 
     public function isRequired(): bool
     {
-        return ! $this->isOptionalUntilApproval() && $this !== self::GoodsReceivedNotInvoiced;
+        return ! $this->isOptionalUntilApproval() && ! in_array($this, [self::GoodsReceivedNotInvoiced, self::QuarantinedInventory], true);
     }
 
     public function isOptionalUntilApproval(): bool

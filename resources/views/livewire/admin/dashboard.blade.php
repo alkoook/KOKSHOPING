@@ -42,9 +42,38 @@
 
         <article class="kok-card overflow-hidden">
             <div class="border-b p-5"><h2 class="font-black">مخزون يحتاج الانتباه</h2><p class="text-xs text-[var(--kok-muted)]">الكميات التي بلغت حد إعادة الطلب</p></div>
-            @forelse ($lowStock as $level)
-                <div class="grid grid-cols-[1fr_auto] items-center gap-4 border-b px-5 py-3 last:border-0"><div class="min-w-0"><p class="truncate text-sm font-bold">{{ $level->variant->product->name }}</p><p class="text-xs text-[var(--kok-muted)]">{{ $level->variant->sku }} · {{ $level->warehouse->name }}</p></div><span class="kok-badge border-rose-500/30 text-rose-600">{{ $level->quantity }}</span></div>
-            @empty <x-empty-state title="المخزون ضمن الحدود" description="لا توجد كميات عند حد إعادة الطلب حاليًا."/> @endforelse
+@forelse ($lowStock as $level)
+    <div class="grid grid-cols-[1fr_auto] items-center gap-4 border-b px-5 py-3 last:border-0">
+        <div class="min-w-0">
+            <p class="truncate text-sm font-bold">
+                {{ $level->variant?->product?->name ?? 'منتج غير متاح' }}
+            </p>
+
+            <p class="text-xs text-[var(--kok-muted)]">
+                {{ $level->variant?->sku ?? 'رمز غير متاح' }}
+                ·
+                {{ $level->warehouse?->name ?? 'مستودع غير متاح' }}
+            </p>
+
+            @if (!$level->variant?->product || !$level->warehouse)
+                <p class="mt-1 text-xs text-rose-500">
+                    سجل مخزني يحتاج إلى مراجعة
+                </p>
+            @elseif ($level->variant->trashed() || $level->variant->product->trashed())
+                <p class="mt-1 text-xs text-amber-700 dark:text-amber-300">منتج أو نوع مؤرشف — الرصيد محفوظ للمراجعة</p>
+            @endif
+        </div>
+
+        <span class="kok-badge border-rose-500/30 text-rose-600">
+            {{ $level->quantity }}
+        </span>
+    </div>
+@empty
+    <x-empty-state
+        title="المخزون ضمن الحدود"
+        description="لا توجد كميات عند حد إعادة الطلب حاليًا."
+    />
+@endforelse
         </article>
     </section>
 

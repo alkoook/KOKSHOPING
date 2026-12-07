@@ -10,6 +10,8 @@ use App\Models\InventoryLevel;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\ShippingArea;
+use App\Models\ShippingMethod;
 use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\SupplierAvailability;
@@ -50,10 +52,23 @@ function supplierCommerceFixture(string $quantity = '3.0000', string $mode = 'su
 
 function supplierCheckoutData(): array
 {
+    $shippingMethod = ShippingMethod::query()->create([
+        'name' => 'توصيل الاختبار',
+        'is_active' => true,
+    ]);
+    $shippingArea = ShippingArea::query()->create([
+        'shipping_method_id' => $shippingMethod->id,
+        'name' => 'منطقة الاختبار',
+        'price' => '5.0000',
+        'currency_code' => 'USD',
+        'is_active' => true,
+    ]);
+
     return [
-        'name' => 'Test Customer', 'phone' => '+963944123456', 'alternative_phone' => null,
+        'name' => 'Test Customer Name', 'phone' => '+963944123456', 'alternative_phone' => null,
         'region' => 'Damascus', 'city' => 'Damascus', 'area' => 'Mazzeh', 'address' => 'Testing street number 12',
         'landmark' => null, 'notes' => null, 'payment_reference' => 'SC-TEST-1234',
+        'shipping_method_id' => $shippingMethod->id, 'shipping_area_id' => $shippingArea->id,
     ];
 }
 

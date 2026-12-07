@@ -74,6 +74,9 @@ class Index extends Component
             ->groupBy('invoice_date')->selectRaw('invoice_date, SUM(grand_total) total, SUM(profit_total) profit, COUNT(*) documents')->orderBy('invoice_date')->limit(366)->get();
         $paymentSummary = Payment::query()->where('currency', $currency)->where('status', 'completed')->whereBetween('paid_at', [$from, $to])
             ->groupBy('direction', 'method')->selectRaw('direction, method, SUM(amount) total, COUNT(*) transactions')->orderBy('direction')->orderBy('method')->get();
+        $salesPaymentTotals = Payment::query()->where('currency', $currency)->where('status', 'completed')
+            ->where('payable_type', (new SalesInvoice)->getMorphClass())->whereBetween('paid_at', [$from, $to])
+            ->groupBy('direction')->selectRaw('direction, SUM(amount) total')->pluck('total', 'direction');
         $topCustomers = DB::table('sales_invoices as invoices')->leftJoin('customers', 'customers.id', '=', 'invoices.customer_id')
             ->where('invoices.status', DocumentStatus::Posted->value)->where('invoices.currency', $currency)->whereBetween('invoices.invoice_date', [$from->toDateString(), $to->toDateString()])
             ->groupBy('invoices.customer_id', 'customers.name')->selectRaw("COALESCE(customers.name, 'Direct sale') customer_name, SUM(invoices.grand_total) total, COUNT(*) documents")->orderByDesc('total')->limit(10)->get();
@@ -82,11 +85,18 @@ class Index extends Component
             ->groupBy('invoices.supplier_id', 'suppliers.name')->selectRaw('suppliers.name supplier_name, SUM(invoices.grand_total) total, COUNT(*) documents')->orderByDesc('total')->limit(10)->get();
         $stock = DB::table('inventory_levels as levels')->join('product_variants as variants', 'variants.id', '=', 'levels.product_variant_id')->join('products', 'products.id', '=', 'variants.product_id')
             ->selectRaw('COALESCE(SUM(levels.quantity), 0) units, SUM(CASE WHEN levels.quantity <= levels.reorder_point THEN 1 ELSE 0 END) low_levels')->first();
-        $movements = StockMovement::query()->with(['variant.product:id,name', 'warehouse:id,name', 'creator:id,name'])
+        $movements = StockMovement::query()->with([
+            'variant' => fn ($query) => $query->withTrashed()->select('id', 'product_id', 'sku', 'deleted_at'),
+            'variant.product' => fn ($query) => $query->withTrashed()->select('id', 'name', 'deleted_at'),
+            'warehouse:id,name', 'creator:id,name',
+        ])
             ->whereBetween('occurred_at', [$from, $to])->when($this->movementType !== '', fn ($query) => $query->where('type', $this->movementType))
             ->latest('occurred_at')->latest('id')->paginate(20);
 
         $accountingReports = app(AccountingReportService::class);
+        $cashMovements = $accountingReports->cashMovements($from->toDateString(), $to->toDateString());
+        $classifiedCashFlow = $accountingReports->classifiedCashFlow($from->toDateString(), $to->toDateString());
+        $currentAging = $accountingReports->agingAsOf($to->toDateString());
         $trialBalance = $accountingReports->trialBalance($from->toDateString(), $to->toDateString(), $financialCurrency);
         $incomeStatement = $accountingReports->incomeStatement($trialBalance);
         $asOfTrialBalance = $accountingReports->trialBalance('1900-01-01', $to->toDateString(), $financialCurrency);
@@ -98,7 +108,7 @@ class Index extends Component
             ? $accountingReports->ledger((int) $this->accountId, $from->toDateString(), $to->toDateString(), $financialCurrency)
             : null;
 
-        return view('livewire.admin.reports.index', compact('sales', 'purchases', 'expenses', 'dailySales', 'paymentSummary', 'topCustomers', 'topSuppliers', 'stock', 'movements', 'trialBalance', 'ledger', 'incomeStatement', 'balanceSheet', 'inventoryBookValue', 'financialCurrency', 'financialConfigured'))
+        return view('livewire.admin.reports.index', compact('sales', 'purchases', 'expenses', 'dailySales', 'paymentSummary', 'salesPaymentTotals', 'topCustomers', 'topSuppliers', 'stock', 'movements', 'trialBalance', 'ledger', 'incomeStatement', 'balanceSheet', 'inventoryBookValue', 'financialCurrency', 'financialConfigured', 'cashMovements', 'classifiedCashFlow', 'currentAging'))
             ->layout('layouts.app', ['title' => 'التقارير']);
     }
 }

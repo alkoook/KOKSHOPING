@@ -141,18 +141,41 @@ test('readiness identifies missing accounting FX rate and unapproved tax treatme
 
 test('financial period creation and transitions are transactionally audited and rejected transitions remain recorded', function () {
     $actor = accountingFoundationActor(['accounting.periods.manage']);
+    AccountingConfiguration::query()->create(['singleton_key' => 1, 'functional_currency_code' => 'USD']);
     $service = app(FinancialPeriodService::class);
     $period = $service->create('FY 2026', '2026-01-01', '2026-12-31', $actor);
     $service->changeStatus($period, FinancialPeriodStatus::SoftClosed, $actor, 'Month-end review');
     $service->changeStatus($period->fresh(), FinancialPeriodStatus::Closed, $actor, 'Final close');
 
     expect(fn () => $service->changeStatus($period->fresh(), FinancialPeriodStatus::Open, $actor, 'Correction'))
-        ->toThrow(DomainException::class, 'transition is not allowed');
+        ->toThrow(DomainException::class, 'explicit permission');
 
     $this->assertDatabaseHas('audit_logs', ['event' => 'financial_period.created', 'subject_id' => $period->id]);
     $this->assertDatabaseHas('audit_logs', ['event' => 'financial_period.status_changed', 'subject_id' => $period->id]);
     $this->assertDatabaseHas('audit_logs', ['event' => 'financial_period.status_change_rejected', 'subject_id' => $period->id]);
     expect($period->fresh()->status)->toBe(FinancialPeriodStatus::Closed);
+});
+
+test('closed financial period can be reopened only with separate permission and an audited reason', function () {
+    $actor = accountingFoundationActor(['accounting.periods.manage']);
+    AccountingConfiguration::query()->create(['singleton_key' => 1, 'functional_currency_code' => 'USD']);
+    $service = app(FinancialPeriodService::class);
+    $period = $service->create('FY 2027', '2027-01-01', '2027-12-31', $actor);
+    $service->changeStatus($period, FinancialPeriodStatus::Closed, $actor, 'Final close');
+
+    expect(fn () => $service->changeStatus($period->fresh(), FinancialPeriodStatus::Open, $actor, 'Correction needed'))
+        ->toThrow(DomainException::class, 'permission');
+    expect($period->fresh()->status)->toBe(FinancialPeriodStatus::Closed);
+
+    Permission::findOrCreate('accounting.periods.reopen', 'web');
+    $actor->givePermissionTo('accounting.periods.reopen');
+    expect(fn () => $service->changeStatus($period->fresh(), FinancialPeriodStatus::Open, $actor, 'short'))
+        ->toThrow(DomainException::class, 'documented reason');
+
+    $reopened = $service->changeStatus($period->fresh(), FinancialPeriodStatus::Open, $actor, 'Correction of verified journal mismatch');
+
+    expect($reopened->status)->toBe(FinancialPeriodStatus::Open);
+    $this->assertDatabaseHas('audit_logs', ['event' => 'financial_period.reopened', 'subject_id' => $period->id]);
 });
 
 test('account mapping administration route rejects users without accounting permissions', function () {

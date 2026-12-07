@@ -212,8 +212,8 @@ class PaymentAllocationService
             $paymentAmount = $this->conversion->amount($paymentAmount);
             $documentAmount = $this->conversion->amount($documentAmount);
             $this->validateAllocation($lockedPayment, $lockedItem, $paymentAmount, $documentAmount, $settlementRate, $allocatedOn);
-            $paymentFunctional = $this->carryingAmount($paymentAmount, $lockedPayment->normalized_amount, $lockedPayment->functional_amount);
-            $documentFunctional = $this->carryingAmount($documentAmount, $lockedItem->normalized_amount, $lockedItem->functional_amount);
+            $paymentFunctional = $this->carryingAmount($paymentAmount, $lockedPayment->unapplied_amount, $lockedPayment->unapplied_functional_amount);
+            $documentFunctional = $this->carryingAmount($documentAmount, $lockedItem->outstanding_amount, $lockedItem->outstanding_functional_amount);
             $gain = '0.0000';
             $loss = '0.0000';
             $difference = $lockedItem->type === OpenItemType::Receivable

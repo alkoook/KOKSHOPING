@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\ControlAccountPurpose;
 use App\Enums\DocumentStatus;
 use App\Enums\InventoryMovementType;
 use App\Models\InventoryLevel;
@@ -24,6 +25,9 @@ class PurchaseInvoiceService
         private AuditService $audit,
         private InvoicePresentationService $presentation,
         private PurchaseInvoiceAccountingService $accounting,
+        private InventoryValuationService $valuation,
+        private AccountingControlAccountService $controls,
+        private CurrencyConversionService $conversion,
     ) {}
 
     public function post(PurchaseInvoice $invoice, User $actor, bool $goodsReceivedAndControlTransferred = false): PurchaseInvoice
@@ -75,6 +79,7 @@ class PurchaseInvoiceService
             $lockedInvoice->setRelation('items', $items);
             $this->accounting->assertReadyForPosting($lockedInvoice, $actor, $goodsReceivedAndControlTransferred, $recognitionDate);
             $costSnapshot = [];
+            $receiptMovements = [];
             $invoiceMovements = StockMovement::query()
                 ->where('reference_type', $lockedInvoice->getMorphClass())
                 ->where('reference_id', $lockedInvoice->id)
@@ -115,7 +120,7 @@ class PurchaseInvoiceService
                         throw new DomainException('مفتاح استلام المخزون مستخدم مسبقاً؛ راجع سجل الحركة قبل إعادة المحاولة.');
                     }
 
-                    $this->inventory->adjust(
+                    $receiptMovements[$item->id] = $this->inventory->adjust(
                         $variant,
                         $lockedInvoice->warehouse,
                         $item->quantity,
@@ -129,6 +134,25 @@ class PurchaseInvoiceService
 
             $lockedInvoice->setRelation('items', $items);
             $journalEntry = $this->accounting->recognize($lockedInvoice, $actor, $recognitionDate);
+            $inventoryAccountId = $this->controls->account(ControlAccountPurpose::InventoryAsset)->id;
+            $inventoryDebit = $journalEntry->lines->firstWhere('account_id', $inventoryAccountId);
+            if ($inventoryDebit === null) {
+                throw new DomainException('قيد الشراء لا يحتوي قيمة أصل المخزون؛ أوقف الترحيل للمطابقة.');
+            }
+            $functionalValue = (string) $inventoryDebit->debit;
+            $netValue = $items->reduce(fn (string $sum, PurchaseInvoiceItem $item): string => bcadd($sum, (string) $item->line_total, 4), '0.0000');
+            $allocatedValue = '0.0000';
+
+            foreach ($items->values() as $index => $item) {
+                if (! isset($receiptMovements[$item->id])) {
+                    throw new DomainException('حركة استلام أحد البنود مفقودة؛ أوقف الترحيل للمطابقة.');
+                }
+                $itemValue = $index === $items->count() - 1
+                    ? bcsub($functionalValue, $allocatedValue, 4)
+                    : $this->conversion->proportion((string) $item->line_total, $netValue, $functionalValue);
+                $this->valuation->receivePurchase($receiptMovements[$item->id], $itemValue, $journalEntry->functional_currency_code);
+                $allocatedValue = bcadd($allocatedValue, $itemValue, 4);
+            }
 
             $lockedInvoice->update([
                 'status' => DocumentStatus::Posted,
@@ -210,7 +234,8 @@ class PurchaseInvoiceService
 
                 foreach ($items as $item) {
                     if ($item->variant->track_inventory && $item->variant->product->track_inventory) {
-                        $this->inventory->adjust(
+                        $receipt = StockMovement::query()->where('idempotency_key', Uuid::uuid5(Uuid::NAMESPACE_DNS, "purchase-receipt:{$lockedInvoice->id}:{$item->id}")->toString())->firstOrFail();
+                        $reversalMovement = $this->inventory->adjust(
                             $item->variant,
                             $lockedInvoice->warehouse,
                             bcmul($item->quantity, '-1', 4),
@@ -220,6 +245,7 @@ class PurchaseInvoiceService
                             'Invoice cancellation: '.$reason,
                             Uuid::uuid5(Uuid::NAMESPACE_DNS, "purchase-cancel:{$lockedInvoice->id}:{$item->id}")->toString(),
                         );
+                        $this->valuation->reversePurchaseReceipt($receipt, $reversalMovement);
                     }
                 }
 

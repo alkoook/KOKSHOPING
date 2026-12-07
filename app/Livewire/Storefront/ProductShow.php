@@ -150,6 +150,7 @@ class ProductShow extends Component
             'brand:id,name,slug',
             'unit:id,name,symbol',
             'tags:id,name,slug',
+            'freeShippingMethods' => fn ($query) => $query->where('is_active', true)->orderBy('name'),
             'images',
             'attributeValues.attribute',
             'attributeValues.option',

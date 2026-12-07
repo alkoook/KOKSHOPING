@@ -35,6 +35,9 @@ function accountingInvoice(User $actor, string $currency = 'USD', ?SypDenominati
         'warehouse_id' => $warehouse->id,
         'product_variant_id' => $variant->id,
         'quantity' => '10.0000',
+        'valuation_quantity' => '10.0000',
+        'valuation_value' => '40.0000',
+        'valuation_currency_code' => 'USD',
     ]);
     $invoice = SalesInvoice::factory()->for($customer)->for($warehouse)->for($actor, 'creator')->create(array_merge([
         'currency' => $currency,
@@ -85,11 +88,13 @@ test('administrative sales posting recognizes a single balanced journal and rece
         ->and($item->recognition_journal_entry_id)->toBe($entry->id)
         ->and($item->original_amount)->toBe('20.0000')
         ->and($entry->entry_date->toDateString())->toBe(today()->toDateString())
-        ->and(bccomp((string) $entry->lines()->sum('debit'), '20.0000', 4))->toBe(0)
-        ->and(bccomp((string) $entry->lines()->sum('credit'), '20.0000', 4))->toBe(0)
+        ->and(bccomp((string) $entry->lines()->sum('debit'), '28.0000', 4))->toBe(0)
+        ->and(bccomp((string) $entry->lines()->sum('credit'), '28.0000', 4))->toBe(0)
         ->and($entry->lines()->where('account_id', $accounts['receivables']->id)->count())->toBe(1)
         ->and($entry->lines()->where('account_id', $accounts['revenue']->id)->value('credit'))->toBe('20.0000')
-        ->and($entry->lines()->count())->toBe(2)
+        ->and($entry->lines()->count())->toBe(4)
+        ->and($entry->lines()->where('account_id', $accounts['cogs']->id)->value('debit'))->toBe('8.0000')
+        ->and($entry->lines()->where('account_id', $accounts['inventory']->id)->value('credit'))->toBe('8.0000')
         ->and($invoice->items()->first()->variant->stockMovements()->where('type', 'sale')->count())->toBe(1);
 });
 
@@ -258,8 +263,8 @@ test('cancellation creates one immutable journal reversal and returns stock atom
 
     expect($invoice->fresh()->status)->toBe(DocumentStatus::Cancelled)
         ->and($variant->stockMovements()->where('type', 'sale_return')->count())->toBe(1)
-        ->and(bccomp((string) $reversal->lines()->sum('debit'), '20.0000', 4))->toBe(0)
-        ->and(bccomp((string) $reversal->lines()->sum('credit'), '20.0000', 4))->toBe(0)
+        ->and(bccomp((string) $reversal->lines()->sum('debit'), '28.0000', 4))->toBe(0)
+        ->and(bccomp((string) $reversal->lines()->sum('credit'), '28.0000', 4))->toBe(0)
         ->and(OpenItem::query()->where('source_id', $invoice->id)->value('status'))->toBe('cancelled');
 
     expect(fn () => $service->cancel($invoice, $actor, 'إلغاء مكرر'))->toThrow(DomainException::class);

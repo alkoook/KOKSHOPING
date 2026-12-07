@@ -176,4 +176,9 @@ class Product extends Model
     {
         return $this->belongsToMany(Tag::class);
     }
+
+    public function freeShippingMethods(): BelongsToMany
+    {
+        return $this->belongsToMany(ShippingMethod::class, 'product_free_shipping_methods');
+    }
 }

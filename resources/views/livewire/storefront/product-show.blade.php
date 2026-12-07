@@ -61,6 +61,7 @@
 
             <div class="store-purchase-notes">
                 <p><x-storefront.icon name="package" /><span><strong>متابعة الطلب</strong><small>يمكنك متابعة حالة طلبك بعد إتمام الشراء.</small></span></p>
+                @if($product->freeShippingMethods->isNotEmpty())<p><x-storefront.icon name="package" /><span><strong>منتج مؤهل للشحن المجاني</strong><small>عبر {{ $product->freeShippingMethods->pluck('name')->join('، ') }} إذا كانت جميع منتجات السلة مؤهلة، أو تحقق حدّ القطع.</small></span></p>@endif
             </div>
 
             <dl class="store-product-meta"><div><dt>رمز الصنف</dt><dd dir="ltr">{{ $this->currentVariant?->sku ?? $product->sku_base }}</dd></div>@if($product->unit)<div><dt>وحدة البيع</dt><dd>{{ $product->unit->name }}</dd></div>@endif</dl>

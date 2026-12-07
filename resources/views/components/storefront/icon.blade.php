@@ -20,6 +20,9 @@
         @case('moon')
             <path d="M20.4 15.4A8 8 0 0 1 8.6 3.6 8.5 8.5 0 1 0 20.4 15.4Z" />
             @break
+        @case('eclipse')
+            <circle cx="12" cy="12" r="8" /><path d="M15.4 4.8a8 8 0 0 0 0 14.4" /><path d="M20.8 3.2v2.4M19.6 4.4H22" />
+            @break
         @case('monitor')
             <rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" />
             @break

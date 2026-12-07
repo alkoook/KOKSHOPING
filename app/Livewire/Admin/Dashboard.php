@@ -42,7 +42,11 @@ class Dashboard extends Component
         $previous = $this->periodSummary($previousFrom, $previousTo, $validated['currency']);
 
         $lowStock = InventoryLevel::query()
-            ->with(['variant.product', 'warehouse'])
+            ->with([
+                'variant' => fn ($query) => $query->withTrashed()->select('id', 'product_id', 'sku', 'deleted_at'),
+                'variant.product' => fn ($query) => $query->withTrashed()->select('id', 'name', 'deleted_at'),
+                'warehouse:id,name',
+            ])
             ->whereColumn('quantity', '<=', 'reorder_point')
             ->orderBy('quantity')
             ->limit(8)

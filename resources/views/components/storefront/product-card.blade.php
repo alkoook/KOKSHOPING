@@ -18,6 +18,7 @@
         @endif
         @if($product->compare_at_price && bccomp($product->compare_at_price, $price, 4) > 0)<span class="store-product-badge">سعر مخفّض</span>@endif
         @unless($product->hasAvailableStock())<span class="store-product-soldout">{{ $product->variants->first()?->storefrontAvailabilityLabel() ?? 'غير متوفر حالياً' }}</span>@endunless
+        <span class="store-product-discover" aria-hidden="true"><x-storefront.icon name="arrow" /> اكتشف التفاصيل</span>
     </a>
     <div class="store-product-body">
         <div class="min-w-0">

@@ -10,15 +10,15 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SettlementDirection;
 use App\Enums\SypDenomination;
+use App\Models\Customer;
 use App\Models\ExchangeRate;
 use App\Models\OpenItem;
-use App\Models\PaymentAllocation;
 use App\Models\Payment;
+use App\Models\PaymentAllocation;
 use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
 use App\Models\SettlementPayment;
 use App\Models\Supplier;
-use App\Models\Customer;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -126,9 +126,8 @@ class PaymentService
                     throw new DomainException('The invoice has no linked customer or supplier.');
                 }
 
-                if (($lockedInvoice instanceof SalesInvoice && ($lockedInvoice->refunded_total > 0 || $lockedInvoice->returns()->exists()))
-                    || ($lockedInvoice instanceof PurchaseInvoice && $lockedInvoice->returns()->exists())) {
-                    throw new DomainException('Invoices with existing returns or refund history require the approved credit-note workflow before settlement.');
+                if ($lockedInvoice->returns()->whereNull('journal_entry_id')->exists()) {
+                    throw new DomainException('Historical returns without accounting notes must be reconciled before settlement.');
                 }
 
                 $openItem = OpenItem::query()
@@ -247,7 +246,9 @@ class PaymentService
                     'created_by' => $actor->id,
                     'notes' => $notes,
                 ]);
-                $paymentStatus = bccomp($newPaidTotal, (string) $lockedInvoice->grand_total, 4) === 0
+                $returnedTotal = (string) $lockedInvoice->returns()->where('status', DocumentStatus::Posted->value)->sum('total');
+                $netInvoiceTotal = bcsub((string) $lockedInvoice->grand_total, $returnedTotal, 4);
+                $paymentStatus = bccomp($newPaidTotal, $netInvoiceTotal, 4) >= 0
                     ? PaymentStatus::Paid
                     : PaymentStatus::PartiallyPaid;
                 $lockedInvoice->update(['paid_total' => $newPaidTotal, 'payment_status' => $paymentStatus]);
@@ -318,37 +319,37 @@ class PaymentService
 
         try {
             return DB::transaction(function () use ($party, $account, $amount, $method, $actor, $paidAt, $paidOn, $idempotencyKey, $denomination, $reference, $notes, $direction, $rate, $currency): Payment {
-            if (SettlementPayment::query()->where('idempotency_key', $idempotencyKey)->exists()) {
-                throw new DomainException('A settlement with this key exists without its operational payment link; reconcile it before retrying.');
-            }
+                if (SettlementPayment::query()->where('idempotency_key', $idempotencyKey)->exists()) {
+                    throw new DomainException('A settlement with this key exists without its operational payment link; reconcile it before retrying.');
+                }
 
-            $settlement = $this->allocations->recordPayment($direction, $party, $account, $amount, $paidOn, $actor, $idempotencyKey, $rate, $denomination, $reference);
-            $payment = Payment::query()->create([
-                'payable_type' => $party->getMorphClass(),
-                'payable_id' => $party->getKey(),
-                'payment_number' => $this->numbers->next('payment', 'PAY'),
-                'direction' => $direction === SettlementDirection::Receipt ? 'incoming' : 'outgoing',
-                'method' => $method,
-                'status' => PaymentStatus::Completed,
-                'currency' => $currency,
-                'amount' => $settlement->original_amount,
-                'reference' => $reference,
-                'idempotency_key' => $idempotencyKey,
-                'settlement_payment_id' => $settlement->id,
-                'paid_at' => CarbonImmutable::parse($paidAt),
-                'created_by' => $actor->id,
-                'notes' => $notes,
-            ]);
-            $this->audit->record('payment.advance_recorded', $payment, $actor, newValues: [
-                'settlement_payment_id' => $settlement->id,
-                'party_type' => $party->getMorphClass(),
-                'party_id' => $party->getKey(),
-                'amount' => $settlement->original_amount,
-                'currency' => $currency,
-                'unapplied_amount' => $settlement->unapplied_amount,
-            ], request: request());
+                $settlement = $this->allocations->recordPayment($direction, $party, $account, $amount, $paidOn, $actor, $idempotencyKey, $rate, $denomination, $reference);
+                $payment = Payment::query()->create([
+                    'payable_type' => $party->getMorphClass(),
+                    'payable_id' => $party->getKey(),
+                    'payment_number' => $this->numbers->next('payment', 'PAY'),
+                    'direction' => $direction === SettlementDirection::Receipt ? 'incoming' : 'outgoing',
+                    'method' => $method,
+                    'status' => PaymentStatus::Completed,
+                    'currency' => $currency,
+                    'amount' => $settlement->original_amount,
+                    'reference' => $reference,
+                    'idempotency_key' => $idempotencyKey,
+                    'settlement_payment_id' => $settlement->id,
+                    'paid_at' => CarbonImmutable::parse($paidAt),
+                    'created_by' => $actor->id,
+                    'notes' => $notes,
+                ]);
+                $this->audit->record('payment.advance_recorded', $payment, $actor, newValues: [
+                    'settlement_payment_id' => $settlement->id,
+                    'party_type' => $party->getMorphClass(),
+                    'party_id' => $party->getKey(),
+                    'amount' => $settlement->original_amount,
+                    'currency' => $currency,
+                    'unapplied_amount' => $settlement->unapplied_amount,
+                ], request: request());
 
-            return $payment->load('settlementPayment.treasuryAccount');
+                return $payment->load('settlementPayment.treasuryAccount');
             }, attempts: 3);
         } catch (QueryException $exception) {
             $existing = Payment::query()->with('settlementPayment.treasuryAccount')
@@ -368,7 +369,7 @@ class PaymentService
     }
 
     /**
-     * @param list<array{open_item:OpenItem,payment_amount:string,document_amount:string,idempotency_key:string,settlement_rate?:ExchangeRate|null}> $allocations
+     * @param  list<array{open_item:OpenItem,payment_amount:string,document_amount:string,idempotency_key:string,settlement_rate?:ExchangeRate|null}>  $allocations
      * @return list<PaymentAllocation>
      */
     public function allocateAdvance(SettlementPayment $payment, array $allocations, string $allocatedOn, User $actor): array
@@ -548,16 +549,26 @@ class PaymentService
     {
         $currencyCode = strtoupper($invoice->currency);
         $outstandingInInvoiceCurrency = $this->originalInvoiceAmount($currencyCode, (string) $openItem->outstanding_amount, $openItem->syp_denomination);
-        $expectedPaid = bcsub((string) $invoice->grand_total, $outstandingInInvoiceCurrency, 4);
+        $returnedTotal = '0.0000';
+        $returnCredit = '0.0000';
+        foreach ($invoice->returns()->where('status', DocumentStatus::Posted->value)->get() as $return) {
+            if ($return->journal_entry_id === null) {
+                throw new DomainException('A posted return lacks its accounting note.');
+            }
+            $returnedTotal = bcadd($returnedTotal, (string) $return->total, 4);
+            $returnCredit = bcadd($returnCredit, $this->originalInvoiceAmount($currencyCode,
+                (string) ($invoice instanceof SalesInvoice ? $return->refund_liability : $return->reimbursement_due), $openItem->syp_denomination), 4);
+        }
+        $netInvoiceTotal = bcsub((string) $invoice->grand_total, $returnedTotal, 4);
+        $expectedPaid = bcadd(bcsub($netInvoiceTotal, $outstandingInInvoiceCurrency, 4), $returnCredit, 4);
 
-        if (bccomp($expectedPaid, (string) $invoice->paid_total, 4) !== 0
-            || ($invoice instanceof SalesInvoice && bccomp((string) $invoice->refunded_total, '0', 4) !== 0)) {
+        if (bccomp($expectedPaid, (string) $invoice->paid_total, 4) !== 0) {
             throw new DomainException('Operational paid/refunded totals do not reconcile to the accounting open item; reconcile legacy history before payment.');
         }
 
         $expectedStatus = bccomp($expectedPaid, '0', 4) === 0
             ? PaymentStatus::Unpaid
-            : (bccomp($expectedPaid, (string) $invoice->grand_total, 4) === 0 ? PaymentStatus::Paid : PaymentStatus::PartiallyPaid);
+            : (bccomp($expectedPaid, $netInvoiceTotal, 4) >= 0 ? PaymentStatus::Paid : PaymentStatus::PartiallyPaid);
 
         if ($invoice->payment_status !== $expectedStatus) {
             throw new DomainException('The invoice payment status does not reconcile to its accounting open item.');

@@ -3,14 +3,189 @@
 namespace App\Services;
 
 use App\Enums\AccountType;
+use App\Enums\ControlAccountPurpose;
+use App\Enums\DocumentStatus;
 use App\Enums\JournalEntryStatus;
+use App\Enums\OpenItemType;
+use App\Enums\TreasuryMovementType;
 use App\Models\Account;
+use App\Models\AccountingControlAccount;
 use App\Models\JournalEntryLine;
+use App\Models\OpenItem;
+use App\Models\PurchaseInvoice;
+use App\Models\PurchaseReturn;
+use App\Models\SalesInvoice;
+use App\Models\SalesReturn;
+use App\Models\TreasuryMovement;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 
 class AccountingReportService
 {
+    /** @return array<string, array{receipts:string,disbursements:string,net:string}> */
+    public function classifiedCashFlow(string $from, string $to): array
+    {
+        $result = [];
+        foreach (['operating', 'investing', 'financing', 'unclassified'] as $category) {
+            $result[$category] = ['receipts' => '0.0000', 'disbursements' => '0.0000', 'net' => '0.0000'];
+        }
+        $operatingControls = AccountingControlAccount::query()->whereIn('purpose', [
+            ControlAccountPurpose::Receivables->value, ControlAccountPurpose::Payables->value,
+            ControlAccountPurpose::CustomerAdvances->value, ControlAccountPurpose::SupplierAdvances->value,
+            ControlAccountPurpose::CustomerRefundsPayable->value, ControlAccountPurpose::InventoryAsset->value,
+        ])->pluck('account_id')->all();
+        $fxControls = AccountingControlAccount::query()->whereIn('purpose', [ControlAccountPurpose::RealizedFxGain->value, ControlAccountPurpose::RealizedFxLoss->value])->pluck('account_id')->all();
+        TreasuryMovement::query()->where('status', 'posted')->whereBetween('occurred_on', [$from, $to])
+            ->whereIn('type', [TreasuryMovementType::Deposit, TreasuryMovementType::Withdrawal, TreasuryMovementType::PaymentReceipt, TreasuryMovementType::PaymentDisbursement, TreasuryMovementType::Reversal])
+            ->whereHas('treasuryAccount', fn ($query) => $query->where('fund_ownership', 'platform'))
+            ->with(['treasuryAccount:id,ledger_account_id', 'journalEntry.lines.account:id,type'])
+            ->orderBy('id')->chunkById(500, function ($movements) use (&$result, $operatingControls, $fxControls): void {
+                foreach ($movements as $movement) {
+                    $otherLines = $movement->journalEntry?->lines->reject(fn ($line): bool => $line->account_id === $movement->treasuryAccount->ledger_account_id) ?? collect();
+                    $counterparts = $otherLines->reject(fn ($line): bool => in_array($line->account_id, $fxControls, true));
+                    $counterpart = $counterparts->count() === 1 ? $counterparts->first() : null;
+                    $category = match (true) {
+                        in_array($movement->type, [TreasuryMovementType::PaymentReceipt, TreasuryMovementType::PaymentDisbursement], true) => 'operating',
+                        $counterpart === null => 'unclassified',
+                        in_array($counterpart->account_id, $operatingControls, true) => 'operating',
+                        in_array($counterpart->account?->type, [AccountType::Revenue, AccountType::Expense], true) => 'operating',
+                        $counterpart->account?->type === AccountType::Equity => 'financing',
+                        $counterpart->account?->type === AccountType::Asset => 'investing',
+                        default => 'unclassified',
+                    };
+                    $field = $movement->direction === 'in' ? 'receipts' : 'disbursements';
+                    $result[$category][$field] = bcadd($result[$category][$field], (string) $movement->functional_amount, 4);
+                }
+            });
+        foreach ($result as &$row) {
+            $row['net'] = bcsub($row['receipts'], $row['disbursements'], 4);
+        }
+        unset($row);
+
+        return $result;
+    }
+
+    /** @return array<string, array{currency:string,receipts:string,disbursements:string,net:string,functional_receipts:string,functional_disbursements:string,functional_net:string}> */
+    public function cashMovements(string $from, string $to): array
+    {
+        $movements = TreasuryMovement::query()
+            ->join('treasury_accounts as accounts', 'accounts.id', '=', 'treasury_movements.treasury_account_id')
+            ->where('treasury_movements.status', 'posted')
+            ->where('accounts.fund_ownership', 'platform')
+            ->whereBetween('treasury_movements.occurred_on', [$from, $to])
+            ->whereIn('treasury_movements.type', [
+                TreasuryMovementType::Deposit->value,
+                TreasuryMovementType::Withdrawal->value,
+                TreasuryMovementType::PaymentReceipt->value,
+                TreasuryMovementType::PaymentDisbursement->value,
+                TreasuryMovementType::Reversal->value,
+            ])
+            ->selectRaw('accounts.currency_code, treasury_movements.direction, SUM(treasury_movements.normalized_amount) original_total, SUM(treasury_movements.functional_amount) functional_total')
+            ->groupBy('accounts.currency_code', 'treasury_movements.direction')
+            ->orderBy('accounts.currency_code')
+            ->get();
+
+        $result = [];
+        foreach ($movements as $movement) {
+            $currency = $movement->currency_code;
+            $result[$currency] ??= [
+                'currency' => $currency, 'receipts' => '0.0000', 'disbursements' => '0.0000',
+                'net' => '0.0000', 'functional_receipts' => '0.0000',
+                'functional_disbursements' => '0.0000', 'functional_net' => '0.0000',
+            ];
+            $isReceipt = $movement->direction === 'in';
+            $result[$currency][$isReceipt ? 'receipts' : 'disbursements'] = bcadd((string) $movement->original_total, '0', 4);
+            $result[$currency][$isReceipt ? 'functional_receipts' : 'functional_disbursements'] = bcadd((string) $movement->functional_total, '0', 4);
+        }
+        foreach ($result as &$row) {
+            $row['net'] = bcsub($row['receipts'], $row['disbursements'], 4);
+            $row['functional_net'] = bcsub($row['functional_receipts'], $row['functional_disbursements'], 4);
+        }
+        unset($row);
+
+        return $result;
+    }
+
+    /** @return array<string, array{type:string,currency:string,not_due:string,days_1_30:string,days_31_60:string,days_61_90:string,days_over_90:string,total:string}> */
+    public function currentAging(): array
+    {
+        return $this->agingAsOf(CarbonImmutable::today()->toDateString());
+    }
+
+    /** @return array<string, array{type:string,currency:string,not_due:string,days_1_30:string,days_31_60:string,days_61_90:string,days_over_90:string,total:string}> */
+    public function agingAsOf(string $date): array
+    {
+        $asOf = CarbonImmutable::createFromFormat('!Y-m-d', $date);
+        if ($asOf === false || $asOf->toDateString() !== $date) {
+            throw new \DomainException('تاريخ أعمار الذمم غير صالح.');
+        }
+        $result = [];
+        OpenItem::query()->whereIn('type', [OpenItemType::Receivable->value, OpenItemType::Payable->value])
+            ->whereNotNull('recognition_journal_entry_id')
+            ->whereDate('recognized_on', '<=', $asOf->toDateString())
+            ->with([
+                'allocations' => fn ($query) => $query->where('status', 'posted')->whereDate('allocated_on', '<=', $date),
+                'recognitionJournalEntry.reversal',
+            ])
+            ->select(['id', 'type', 'source_type', 'source_id', 'currency_code', 'normalized_amount', 'due_date', 'recognition_journal_entry_id'])
+            ->chunkById(500, function ($items) use (&$result, $asOf): void {
+                $saleType = (new SalesInvoice)->getMorphClass();
+                $purchaseType = (new PurchaseInvoice)->getMorphClass();
+                $saleIds = $items->where('source_type', $saleType)->pluck('source_id')->all();
+                $purchaseIds = $items->where('source_type', $purchaseType)->pluck('source_id')->all();
+                $saleCredits = SalesReturn::query()->whereIn('sales_invoice_id', $saleIds)
+                    ->where('status', DocumentStatus::Posted)->whereDate('return_date', '<=', $asOf->toDateString())
+                    ->get()->groupBy('sales_invoice_id');
+                $purchaseDebits = PurchaseReturn::query()->whereIn('purchase_invoice_id', $purchaseIds)
+                    ->where('status', DocumentStatus::Posted)->whereDate('return_date', '<=', $asOf->toDateString())
+                    ->get()->groupBy('purchase_invoice_id');
+                foreach ($items as $item) {
+                    $reversal = $item->recognitionJournalEntry?->reversal;
+                    if ($reversal?->status === JournalEntryStatus::Posted && $reversal->entry_date->toDateString() <= $asOf->toDateString()) {
+                        continue;
+                    }
+                    $remaining = (string) $item->normalized_amount;
+                    foreach ($item->allocations as $allocation) {
+                        $remaining = bcsub($remaining, (string) $allocation->document_amount, 4);
+                    }
+                    $notes = $item->source_type === $saleType ? $saleCredits->get($item->source_id, collect())
+                        : ($item->source_type === $purchaseType ? $purchaseDebits->get($item->source_id, collect()) : collect());
+                    foreach ($notes as $note) {
+                        $offset = $note instanceof SalesReturn
+                            ? bcsub((string) $note->total, (string) $note->refund_liability, 4)
+                            : bcsub((string) $note->total, (string) $note->reimbursement_due, 4);
+                        $remaining = bcsub($remaining, $offset, 4);
+                    }
+                    if (bccomp($remaining, '0', 4) <= 0) {
+                        continue;
+                    }
+                    $type = $item->type->value;
+                    $key = $type.':'.$item->currency_code;
+                    $result[$key] ??= [
+                        'type' => $type, 'currency' => $item->currency_code,
+                        'not_due' => '0.0000', 'days_1_30' => '0.0000',
+                        'days_31_60' => '0.0000', 'days_61_90' => '0.0000',
+                        'days_over_90' => '0.0000', 'total' => '0.0000',
+                    ];
+                    $days = $item->due_date === null || $item->due_date->isAfter($asOf)
+                        ? 0 : $item->due_date->diffInDays($asOf);
+                    $bucket = match (true) {
+                        $days <= 0 => 'not_due',
+                        $days <= 30 => 'days_1_30',
+                        $days <= 60 => 'days_31_60',
+                        $days <= 90 => 'days_61_90',
+                        default => 'days_over_90',
+                    };
+                    $result[$key][$bucket] = bcadd($result[$key][$bucket], $remaining, 4);
+                    $result[$key]['total'] = bcadd($result[$key]['total'], $remaining, 4);
+                }
+            });
+        ksort($result);
+
+        return $result;
+    }
+
     /** @return array{accounts:Collection, period_debit:string, period_credit:string, closing_debit:string, closing_credit:string} */
     public function trialBalance(string $from, string $to, string $functionalCurrency): array
     {

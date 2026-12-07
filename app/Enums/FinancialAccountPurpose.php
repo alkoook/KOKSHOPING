@@ -12,6 +12,8 @@ enum FinancialAccountPurpose: string
     case PurchaseRelatedExpenses = 'purchase_related_expenses';
     case PaymentProcessingExpenses = 'payment_processing_expenses';
     case InventoryLossesAndAdjustments = 'inventory_losses_and_adjustments';
+    case UnrealizedFxGain = 'unrealized_fx_gain';
+    case UnrealizedFxLoss = 'unrealized_fx_loss';
 
     public function label(): string
     {
@@ -24,15 +26,17 @@ enum FinancialAccountPurpose: string
             self::PurchaseRelatedExpenses => 'مصاريف الشراء المؤهلة للرسملة',
             self::PaymentProcessingExpenses => 'رسوم معالجة الدفع',
             self::InventoryLossesAndAdjustments => 'خسائر وتسويات المخزون',
+            self::UnrealizedFxGain => 'أرباح إعادة تقييم العملة غير المحققة',
+            self::UnrealizedFxLoss => 'خسائر إعادة تقييم العملة غير المحققة',
         };
     }
 
     public function accountType(): AccountType
     {
         return match ($this) {
-            self::ProductSalesRevenue, self::ShippingRevenue, self::SalesReturnsAndAllowances => AccountType::Revenue,
+            self::ProductSalesRevenue, self::ShippingRevenue, self::SalesReturnsAndAllowances, self::UnrealizedFxGain => AccountType::Revenue,
             self::CostOfGoodsSold, self::OperatingExpenses, self::PurchaseRelatedExpenses,
-            self::PaymentProcessingExpenses, self::InventoryLossesAndAdjustments => AccountType::Expense,
+            self::PaymentProcessingExpenses, self::InventoryLossesAndAdjustments, self::UnrealizedFxLoss => AccountType::Expense,
         };
     }
 
@@ -40,9 +44,9 @@ enum FinancialAccountPurpose: string
     {
         return match ($this) {
             self::SalesReturnsAndAllowances => NormalBalance::Debit,
-            self::ProductSalesRevenue, self::ShippingRevenue => NormalBalance::Credit,
+            self::ProductSalesRevenue, self::ShippingRevenue, self::UnrealizedFxGain => NormalBalance::Credit,
             self::CostOfGoodsSold, self::OperatingExpenses, self::PurchaseRelatedExpenses,
-            self::PaymentProcessingExpenses, self::InventoryLossesAndAdjustments => NormalBalance::Debit,
+            self::PaymentProcessingExpenses, self::InventoryLossesAndAdjustments, self::UnrealizedFxLoss => NormalBalance::Debit,
         };
     }
 

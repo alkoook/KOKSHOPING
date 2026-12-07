@@ -3,10 +3,12 @@
 namespace App\Services;
 
 use App\Enums\DocumentStatus;
+use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\SypDenomination;
 use App\Models\Currency;
 use App\Models\Customer;
+use App\Models\Order;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
@@ -20,6 +22,64 @@ use Illuminate\Support\Facades\DB;
 class InvoiceCreationService
 {
     public function __construct(private DocumentNumberService $numbers, private AuditService $audit, private AdminNotificationService $notifications) {}
+
+    public function createFromDeliveredOrder(Order $order, User $actor): SalesInvoice
+    {
+        if (! $actor->can('sales.create')) {
+            throw new DomainException('لا تملك صلاحية إنشاء فاتورة بيع للطلب.');
+        }
+
+        return DB::transaction(function () use ($order, $actor): SalesInvoice {
+            $lockedOrder = Order::query()->with(['items', 'customer', 'warehouse'])->lockForUpdate()->findOrFail($order->id);
+            $existing = SalesInvoice::query()->where('order_id', $lockedOrder->id)->lockForUpdate()->first();
+
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            if ($lockedOrder->status !== OrderStatus::Delivered
+                || $lockedOrder->customer === null || $lockedOrder->warehouse === null || $lockedOrder->items->isEmpty()) {
+                throw new DomainException('لا يمكن تحويل الطلب قبل التسليم المؤكد وتوفر العميل والمستودع والبنود.');
+            }
+
+            $invoice = SalesInvoice::query()->create([
+                'invoice_number' => $this->numbers->next('sales', 'SI'),
+                'order_id' => $lockedOrder->id,
+                'customer_id' => $lockedOrder->customer_id,
+                'warehouse_id' => $lockedOrder->source_warehouse_id,
+                'invoice_date' => today()->toDateString(),
+                'status' => DocumentStatus::Draft,
+                'payment_status' => PaymentStatus::Unpaid,
+                'currency' => strtoupper($lockedOrder->currency),
+                'syp_denomination' => strtoupper($lockedOrder->currency) === 'SYP' ? SypDenomination::New : null,
+                'subtotal' => $lockedOrder->subtotal,
+                'discount_total' => $lockedOrder->discount_total,
+                'tax_total' => $lockedOrder->tax_total,
+                'shipping_total' => $lockedOrder->shipping_total,
+                'grand_total' => $lockedOrder->grand_total,
+                'notes' => $lockedOrder->notes,
+                'created_by' => $actor->id,
+            ]);
+
+            foreach ($lockedOrder->items as $item) {
+                $invoice->items()->create([
+                    'product_variant_id' => $item->product_variant_id,
+                    'product_name' => $item->product_name,
+                    'sku' => $item->sku,
+                    'quantity' => $item->quantity,
+                    'unit_price' => $item->unit_price,
+                    'discount_total' => $item->discount_total,
+                    'tax_total' => $item->tax_total,
+                    'line_total' => $item->line_total,
+                    'attributes_snapshot' => $item->attributes_snapshot,
+                ]);
+            }
+
+            $this->audit->record('sales_invoice.created_from_order', $invoice, $actor, newValues: ['order_id' => $lockedOrder->id], request: request());
+
+            return $invoice->load('items');
+        }, attempts: 3);
+    }
 
     /**
      * @param  list<array{variant_id:int, quantity:string, unit_price:string}>  $lines
