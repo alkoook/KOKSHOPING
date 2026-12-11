@@ -27,6 +27,29 @@ class SupplierFulfillmentService
         private ExchangeRateService $rates,
     ) {}
 
+    public function assertReadyForDispatch(Order $order): void
+    {
+        $order->loadMissing(['items.variant.product', 'items.supplierReservation', 'items.supplierProcurements']);
+
+        foreach ($order->items as $item) {
+            if ($item->variant?->product?->fulfillment_mode !== FulfillmentMode::SupplierSourced) {
+                continue;
+            }
+
+            $reservation = $item->supplierReservation;
+            $purchasedQuantity = $item->supplierProcurements->reduce(
+                fn (string $total, SupplierProcurement $procurement): string => bcadd($total, $procurement->quantity, 4),
+                '0.0000',
+            );
+
+            if ($reservation === null || $reservation->status !== 'fulfilled'
+                || bccomp($reservation->consumed_quantity, $item->quantity, 4) !== 0
+                || bccomp($purchasedQuantity, $item->quantity, 4) !== 0) {
+                throw new DomainException('لا يمكن شحن الطلب قبل تسجيل شراء المورد الفعلي لكامل كمية كل بند مورّد.');
+            }
+        }
+    }
+
     public function approveAvailability(
         ProductVariant $variant,
         User $actor,
@@ -39,10 +62,10 @@ class SupplierFulfillmentService
         ?string $note = null,
     ): SupplierAvailability {
         $this->authorize($actor, 'supplier_availability.manage');
-        $quantity = $this->positiveDecimal($quantity, 'Confirmed supplier quantity');
+        $quantity = $this->positiveDecimal($quantity, 'الكمية المؤكدة من المورد');
 
         if ($validityHours < 1 || $validityHours > 720) {
-            throw new DomainException('Availability validity must be between 1 and 720 hours.');
+            throw new DomainException('مدة صلاحية توفر المورد يجب أن تكون بين ساعة و720 ساعة.');
         }
 
         if ($estimatedUnitCost !== null && $estimatedUnitCost !== '') {
@@ -59,7 +82,7 @@ class SupplierFulfillmentService
             $availability = SupplierAvailability::query()->whereBelongsTo($lockedVariant, 'variant')->lockForUpdate()->first();
 
             if ($availability !== null && bccomp($quantity, $availability->reserved_quantity, 4) < 0) {
-                throw new DomainException('Confirmed quantity cannot be lower than existing supplier reservations.');
+                throw new DomainException('لا يمكن خفض الكمية المؤكدة عن الحجوزات القائمة لدى المورد.');
             }
 
             $oldValues = $availability?->only(['status', 'confirmed_quantity', 'reserved_quantity', 'supplier_id', 'expires_at', 'estimated_unit_cost', 'estimated_currency', 'supplier_reference']);
@@ -102,7 +125,7 @@ class SupplierFulfillmentService
             return;
         }
 
-        $quantity = $this->positiveDecimal($quantity, 'Order quantity');
+        $quantity = $this->positiveDecimal($quantity, 'كمية الطلب');
         $availability = $variant->relationLoaded('supplierAvailability') ? $variant->supplierAvailability : $variant->supplierAvailability()->first();
 
         if ($availability === null || $availability->effectiveStatus() !== 'available' || bccomp($availability->remainingQuantity(), $quantity, 4) < 0) {
@@ -115,7 +138,7 @@ class SupplierFulfillmentService
         $variant = ProductVariant::query()->with('product')->findOrFail($item->product_variant_id);
 
         if ($variant->product->fulfillment_mode !== FulfillmentMode::SupplierSourced) {
-            throw new DomainException('Only supplier-sourced order items can reserve supplier quantity.');
+            throw new DomainException('يمكن حجز كمية المورد لبنود التوريد من المورد فقط.');
         }
 
         return DB::transaction(function () use ($item, $variant): SupplierQuantityReservation {
@@ -169,7 +192,7 @@ class SupplierFulfillmentService
         $this->authorize($actor, 'supplier_procurements.manage');
 
         if (! Str::isUuid($data['idempotency_key'])) {
-            throw new DomainException('A valid procurement idempotency key is required.');
+            throw new DomainException('تعذر التحقق من محاولة تسجيل الشراء. أعد تحميل الصفحة.');
         }
 
         return DB::transaction(function () use ($item, $data, $actor): SupplierProcurement {
@@ -178,7 +201,7 @@ class SupplierFulfillmentService
 
             if ($existing !== null) {
                 if ($existing->order_item_id !== $lockedItem->id) {
-                    throw new DomainException('The procurement idempotency key was already used for another order item.');
+                    throw new DomainException('استُخدم معرّف تسجيل الشراء لبند طلب آخر. أعد تحميل الصفحة.');
                 }
 
                 return $existing;
@@ -192,18 +215,18 @@ class SupplierFulfillmentService
                 throw new DomainException('لا يمكن تسجيل شراء لبند طلب ملغى أو محرر الحجز.');
             }
 
-            $quantity = $this->positiveDecimal($data['quantity'], 'Purchased quantity');
+            $quantity = $this->positiveDecimal($data['quantity'], 'الكمية المشتراة');
             $remainingReservation = bcsub($reservation->quantity, $reservation->consumed_quantity, 4);
 
             if (bccomp($quantity, $remainingReservation, 4) > 0) {
-                throw new DomainException('Purchased quantity cannot exceed the unfulfilled supplier reservation.');
+                throw new DomainException('الكمية المشتراة تتجاوز الكمية المتبقية في حجز المورد.');
             }
 
             $currency = $this->activeCurrency($data['currency']);
             $unitCost = $this->conversion->amount($data['unit_cost']);
             $denomination = $currency->code === 'SYP' ? ($data['denomination'] ?? SypDenomination::New->value) : null;
             if ($denomination !== null && SypDenomination::tryFrom($denomination) === null) {
-                throw new DomainException('Invalid SYP denomination.');
+                throw new DomainException('فئة الليرة السورية غير صالحة.');
             }
             $purchasedAt = $data['purchased_at'];
             $functionalCurrency = AccountingConfiguration::query()->where('singleton_key', 1)->value('functional_currency_code');
@@ -281,7 +304,7 @@ class SupplierFulfillmentService
     private function assertSupplierSourced(ProductVariant $variant): void
     {
         if ($variant->product?->fulfillment_mode !== FulfillmentMode::SupplierSourced) {
-            throw new DomainException('This operation is available only for supplier-sourced products.');
+            throw new DomainException('هذه العملية متاحة فقط للمنتجات الموردة من المورد.');
         }
     }
 
@@ -290,7 +313,7 @@ class SupplierFulfillmentService
         $amount = $this->conversion->amount($value);
 
         if (bccomp($amount, '0', 4) <= 0) {
-            throw new DomainException("{$label} must be greater than zero.");
+            throw new DomainException("يجب أن تكون {$label} أكبر من صفر.");
         }
 
         return $amount;
@@ -301,7 +324,7 @@ class SupplierFulfillmentService
         $currency = Currency::query()->whereKey(strtoupper(trim($code)))->where('is_active', true)->first();
 
         if ($currency === null) {
-            throw new DomainException('The currency must be active and configured.');
+            throw new DomainException('العملة غير مهيأة أو غير نشطة.');
         }
 
         return $currency;

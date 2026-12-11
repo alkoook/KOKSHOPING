@@ -2,7 +2,7 @@
 
 return [
     'admin' => [
-        'name' => env('KOKSHOPING_ADMIN_NAME', 'KOKSHOPING Admin'),
+        'name' => env('KOKSHOPING_ADMIN_NAME', 'KOKILO Admin'),
         'email' => env('KOKSHOPING_ADMIN_EMAIL'),
         'password' => env('KOKSHOPING_ADMIN_PASSWORD'),
     ],

@@ -28,4 +28,14 @@ class SupplierQuantityReservation extends Model
     {
         return $this->belongsTo(ProductVariant::class, 'product_variant_id');
     }
+
+    public function statusLabel(): string
+    {
+        return match ($this->status) {
+            'reserved' => 'محجوز لدى المورد',
+            'fulfilled' => 'اشتريت الكمية كاملة',
+            'released' => 'أُلغي الحجز',
+            default => 'بحاجة إلى مراجعة',
+        };
+    }
 }

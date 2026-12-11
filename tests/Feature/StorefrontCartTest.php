@@ -37,12 +37,20 @@ test('a guest adds a valid variant and the cart persists through navigation', fu
     Livewire::test(ProductShow::class, ['product' => $variant->product])
         ->set('quantity', 2)
         ->call('addToCart')
+        ->assertDispatched('storefront-cart-added')
         ->assertHasNoErrors();
 
     expect(session('storefront.cart'))->toBe([$variant->id => 2]);
     $this->get(route('storefront.cart'))->assertOk()->assertSee($variant->product->name);
     $this->get(route('storefront.home'))->assertOk();
     expect(session('storefront.cart'))->toBe([$variant->id => 2]);
+});
+
+test('storefront offers both Arabic choices after a successful add to cart', function () {
+    $this->get(route('storefront.home'))
+        ->assertOk()
+        ->assertSee('الذهاب إلى السلة')
+        ->assertSee('متابعة التسوق');
 });
 
 test('the cart validates quantities availability and item removal', function () {

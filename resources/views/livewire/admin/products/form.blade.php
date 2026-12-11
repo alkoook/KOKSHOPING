@@ -64,7 +64,7 @@
                     @foreach($product->variants->where('is_active', true) as $variant)
                         @php($availability = $variant->supplierAvailability)
                         <article class="rounded-xl border p-4" wire:key="supplier-availability-{{ $variant->id }}">
-                            <div class="flex flex-wrap items-center justify-between gap-2"><div><strong>{{ $variant->name }}</strong><span class="ms-2 font-mono text-xs" dir="ltr">{{ $variant->sku }}</span></div><span class="kok-badge">{{ $availability?->effectiveStatus() ?? 'unverified' }}</span></div>
+                            <div class="flex flex-wrap items-center justify-between gap-2"><div><strong>{{ $variant->name }}</strong><span class="ms-2 font-mono text-xs" dir="ltr">{{ $variant->sku }}</span></div><span class="kok-badge">{{ $availability?->effectiveStatusLabel() ?? 'لم يُعتمد التوفر' }}</span></div>
                             <p class="mt-2 text-xs text-[var(--kok-muted)]">مؤكد: {{ $availability?->confirmed_quantity ?? '0.0000' }} · محجوز: {{ $availability?->reserved_quantity ?? '0.0000' }} · متبقٍ: {{ $availability?->remainingQuantity() ?? '0.0000' }}</p>
                             @if($availability)<p class="mt-1 text-xs text-[var(--kok-muted)]">آخر تحقق: {{ $availability->verified_at?->format('Y-m-d H:i') ?? '—' }} · ينتهي: {{ $availability->expires_at?->format('Y-m-d H:i') ?? '—' }} · بواسطة: {{ $availability->verifier?->name ?? '—' }} · المورد: {{ $availability->supplier?->name ?? '—' }}</p>@if($availability->estimated_unit_cost)<p class="mt-1 text-xs">التكلفة المقدرة فقط: {{ $availability->estimated_unit_cost }} {{ $availability->estimated_currency }}</p>@endif @endif
                             @can('supplier_availability.manage')

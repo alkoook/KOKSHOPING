@@ -52,4 +52,15 @@ class SupplierAvailability extends Model
 
         return bccomp($this->remainingQuantity(), '0', 4) <= 0 ? 'exhausted' : 'available';
     }
+
+    public function effectiveStatusLabel(): string
+    {
+        return match ($this->effectiveStatus()) {
+            'available' => 'متاح من المورد',
+            'unavailable' => 'غير متاح',
+            'expired' => 'انتهت صلاحية التوفر',
+            'exhausted' => 'الكمية المؤكدة محجوزة بالكامل',
+            default => 'بحاجة إلى مراجعة',
+        };
+    }
 }

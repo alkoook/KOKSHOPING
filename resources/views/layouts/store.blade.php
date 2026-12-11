@@ -258,6 +258,19 @@
         <span><x-storefront.icon name="check" /></span>
         <div><strong>تمت الإضافة إلى السلة</strong><small>يمكنك متابعة التسوق أو مراجعة السلة.</small></div>
     </div>
+    <div x-data="{ open: false, close() { this.open = false } }" x-on:storefront-cart-added.window="open = true; $nextTick(() => $refs.continueShopping?.focus())" x-on:keydown.escape.window="close()">
+        <div x-cloak x-show="open" x-transition.opacity.duration.180ms x-trap.noscroll="open" class="store-cart-confirmation" role="dialog" aria-modal="true" aria-labelledby="store-cart-confirmation-title" x-on:click.self="close()">
+            <div class="store-cart-confirmation-panel" x-show="open" x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="translate-y-3 opacity-0" x-transition:enter-end="translate-y-0 opacity-100">
+                <span class="store-cart-confirmation-icon" aria-hidden="true"><x-storefront.icon name="check" /></span>
+                <h2 id="store-cart-confirmation-title">تمت إضافة المنتج إلى السلة</h2>
+                <p>منتجك في السلة. يمكنك إكمال الطلب أو متابعة التسوق.</p>
+                <div class="store-cart-confirmation-actions">
+                    <a href="{{ route('storefront.cart') }}" wire:navigate class="store-btn store-btn-primary" x-on:click="close()">الذهاب إلى السلة</a>
+                    <button type="button" class="store-btn store-btn-secondary" x-ref="continueShopping" x-on:click="close()">متابعة التسوق</button>
+                </div>
+            </div>
+        </div>
+    </div>
     @livewireScripts
 </body>
 </html>

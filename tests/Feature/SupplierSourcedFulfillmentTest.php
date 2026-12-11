@@ -10,6 +10,7 @@ use App\Models\InventoryLevel;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\Setting;
 use App\Models\ShippingArea;
 use App\Models\ShippingMethod;
 use App\Models\StockMovement;
@@ -52,6 +53,10 @@ function supplierCommerceFixture(string $quantity = '3.0000', string $mode = 'su
 
 function supplierCheckoutData(): array
 {
+    Setting::query()->firstOrCreate(
+        ['key' => 'storefront.sham_cash_destination'],
+        ['value' => 'TEST-ACCOUNT', 'type' => 'string', 'group' => 'storefront', 'is_public' => true],
+    );
     $shippingMethod = ShippingMethod::query()->create([
         'name' => 'توصيل الاختبار',
         'is_active' => true,
@@ -145,6 +150,34 @@ test('cancelling a supplier sourced order releases its reservation without inven
 
     expect($reservation->refresh()->status)->toBe('released')
         ->and(SupplierAvailability::query()->where('product_variant_id', $variant->id)->value('reserved_quantity'))->toBe('0.0000')
+        ->and(StockMovement::query()->count())->toBe(0);
+});
+
+test('supplier sourced order cannot ship until actual procurement covers its full quantity', function () {
+    [, $variant, , $supplier, $admin] = supplierCommerceFixture('2.0000');
+    $order = app(StorefrontOrderService::class)->place([$variant->id => 2], supplierCheckoutData(), (string) Str::uuid());
+    $orders = app(OrderService::class);
+    $orders->transition($order, OrderStatus::Confirmed, $admin);
+    $orders->transition($order, OrderStatus::Processing, $admin);
+
+    expect(fn () => $orders->transition($order, OrderStatus::Shipped, $admin))->toThrow(DomainException::class);
+    expect($order->refresh()->status)->toBe(OrderStatus::Processing);
+
+    app(SupplierFulfillmentService::class)->recordProcurement($order->items->first(), [
+        'idempotency_key' => (string) Str::uuid(),
+        'quantity' => '1.0000', 'unit_cost' => '8.0000', 'currency' => 'USD',
+        'purchased_at' => now()->toDateTimeString(), 'supplier_id' => $supplier->id,
+    ], $admin);
+
+    expect(fn () => $orders->transition($order, OrderStatus::Shipped, $admin))->toThrow(DomainException::class);
+
+    app(SupplierFulfillmentService::class)->recordProcurement($order->items->first(), [
+        'idempotency_key' => (string) Str::uuid(),
+        'quantity' => '1.0000', 'unit_cost' => '8.0000', 'currency' => 'USD',
+        'purchased_at' => now()->toDateTimeString(), 'supplier_id' => $supplier->id,
+    ], $admin);
+
+    expect($orders->transition($order, OrderStatus::Shipped, $admin)->status)->toBe(OrderStatus::Shipped)
         ->and(StockMovement::query()->count())->toBe(0);
 });
 
@@ -255,6 +288,20 @@ test('admin product and order views render supplier availability and procurement
     Livewire::actingAs($admin)->test(OrderShow::class, ['order' => $order])
         ->assertSee('توريد من المورد')
         ->assertSee('تسجيل الشراء الفعلي');
+});
+
+test('supplier procurement form initializes its date and reports invalid dates in Arabic', function () {
+    [, $variant, , , $admin] = supplierCommerceFixture('1.0000');
+    $order = app(StorefrontOrderService::class)->place([$variant->id => 1], supplierCheckoutData(), (string) Str::uuid());
+    $itemId = $order->items->first()->id;
+
+    Livewire::actingAs($admin)->test(OrderShow::class, ['order' => $order])
+        ->assertSet("procurementInputs.{$itemId}.purchased_at", now()->format('Y-m-d\TH:i'))
+        ->assertSee('محجوز لدى المورد')
+        ->set("procurementInputs.{$itemId}.purchased_at", 'not-a-date')
+        ->call('recordSupplierProcurement', $itemId)
+        ->assertHasErrors(["procurementInputs.{$itemId}.purchased_at" => 'date_format'])
+        ->assertSee('أدخل تاريخ الشراء ووقته بصيغة صحيحة.');
 });
 
 test('private supplier receipts are only downloadable by users with order view permission', function () {

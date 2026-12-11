@@ -34,6 +34,7 @@ class StorefrontOrderService
         private SupplierFulfillmentService $supplierFulfillment,
         private AdminNotificationService $notifications,
         private ShippingQuoteService $shipping,
+        private StorefrontPaymentAvailability $paymentAvailability,
     ) {}
 
     /**
@@ -114,6 +115,10 @@ class StorefrontOrderService
 
                 if (! in_array($paymentMethod, [PaymentMethod::ShamCash, PaymentMethod::CashOnDelivery], true)) {
                     throw new DomainException('طريقة الدفع المختارة غير متاحة للطلب.');
+                }
+
+                if (! $this->paymentAvailability->available($paymentMethod, $currency)) {
+                    throw new DomainException('طريقة الدفع المختارة غير مفعلة أو غير مهيأة لهذه العملة.');
                 }
 
                 if ($paymentMethod === PaymentMethod::CashOnDelivery && ! TreasuryAccount::query()

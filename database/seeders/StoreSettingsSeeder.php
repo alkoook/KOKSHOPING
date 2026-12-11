@@ -221,20 +221,24 @@ TEXT,
 
                 $source = null;
                 foreach ($filenames as $filename) {
-                    $candidate = public_path('images/branding/'.$filename);
-                    if (is_file($candidate) && is_readable($candidate)) {
-                        $source = $candidate;
-                        break;
+                    foreach (['images/branding/KOKILO-Brand-Assets/', 'images/branding/'] as $directory) {
+                        $candidate = public_path($directory.$filename);
+                        if (is_file($candidate) && is_readable($candidate)) {
+                            $source = $candidate;
+                            break 2;
+                        }
                     }
                 }
                 if ($source === null) {
                     $this->command?->warn('Missing branding file: '.implode(' or ', $filenames).'. Existing setting preserved.');
+
                     continue;
                 }
 
                 $bytes = file_get_contents($source);
                 if ($bytes === false || ! str_starts_with($bytes, "\x89PNG\r\n\x1a\n")) {
                     $this->command?->warn('Invalid PNG: '.basename($source).'. Existing setting preserved.');
+
                     continue;
                 }
 

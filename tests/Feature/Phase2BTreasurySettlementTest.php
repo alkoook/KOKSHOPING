@@ -207,7 +207,7 @@ test('customer receipts remain advances and can be partially allocated without r
         ->and($payment->refresh()->unapplied_amount)->toBe('40.0000')
         ->and($item->refresh()->outstanding_amount)->toBe('90.0000');
     expect(app(PartyAccountSummaryService::class)->summarize($customer))->toBe([
-        ['currency' => 'USD', 'recognized' => '150', 'outstanding' => '90', 'unapplied' => '40'],
+        ['currency' => 'USD', 'recognized' => '150.0000', 'outstanding' => '90.0000', 'unapplied' => '40.0000'],
     ]);
     Permission::findOrCreate('customers.manage');
     $context['actor']->givePermissionTo('customers.manage');

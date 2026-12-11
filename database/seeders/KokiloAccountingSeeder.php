@@ -46,6 +46,13 @@ class KokiloAccountingSeeder extends Seeder
             throw new RuntimeException('لم يُعثر على المدير المحدد في إعدادات التطبيق.');
         }
 
+        $this->initialize($actor, getenv('KOKILO_ACTIVATE_USD') === '1');
+    }
+
+    public function initialize(User $actor, bool $activateUsd = false): void
+    {
+        $this->warnings = [];
+
         foreach (['accounting.configuration.manage', 'accounting.accounts.manage', 'accounting.treasury.configure'] as $permission) {
             if (! $actor->can($permission)) {
                 throw new RuntimeException('المدير لا يملك الصلاحية: '.$permission.' — لم تُغيّر الصلاحيات.');
@@ -58,7 +65,7 @@ class KokiloAccountingSeeder extends Seeder
             }
         }
 
-        DB::transaction(function () use ($actor): void {
+        DB::transaction(function () use ($actor, $activateUsd): void {
             $roots = [
                 'asset' => $this->account('1000', 'الأصول', AccountType::Asset, NormalBalance::Debit, false, false),
                 'liability' => $this->account('2000', 'الخصوم', AccountType::Liability, NormalBalance::Credit, false, false),
@@ -73,7 +80,7 @@ class KokiloAccountingSeeder extends Seeder
             $this->periods();
             $this->configureMappings($actor, $roots);
             $this->configureTreasuries($actor, $cashRoot);
-            $this->configureCurrency($actor);
+            $this->configureCurrency($actor, $activateUsd);
         });
 
         foreach (array_unique($this->warnings) as $warning) {
@@ -98,10 +105,11 @@ class KokiloAccountingSeeder extends Seeder
             if ($existing->name !== $name) {
                 throw new DomainException('الرمز '.$code.' مستخدم لحساب باسم مختلف: '.$existing->name.' — راجع دليل الحسابات.');
             }
+
             return $existing;
         }
 
-        $account = new Account();
+        $account = new Account;
         $account->forceFill([
             'parent_id' => $parent?->id,
             'code' => $code,
@@ -113,6 +121,7 @@ class KokiloAccountingSeeder extends Seeder
             'is_control_account' => $control,
         ]);
         $account->save();
+
         return $account;
     }
 
@@ -125,7 +134,8 @@ class KokiloAccountingSeeder extends Seeder
             $overlap = FinancialPeriod::query()->whereDate('starts_on', '<=', $end)
                 ->whereDate('ends_on', '>=', $start)->get();
             if ($overlap->isNotEmpty()) {
-            $this->warnings[] = "توجد فترات ضمن سنة {$y}؛ تم الحفاظ عليها دون فتح أو إغلاق أو إنشاء فترة متداخلة.";
+                $this->warnings[] = "توجد فترات ضمن سنة {$y}؛ تم الحفاظ عليها دون فتح أو إغلاق أو إنشاء فترة متداخلة.";
+
                 continue;
             }
             FinancialPeriod::query()->create([
@@ -175,17 +185,20 @@ class KokiloAccountingSeeder extends Seeder
                     if (($entry['status'] ?? null) !== 'valid') {
                         $this->warnings[] = 'ربط موجود يحتاج مراجعة: '.$purpose->value;
                     }
+
                     continue;
                 }
                 $isControl = $purpose instanceof ControlAccountPurpose;
                 $table = $isControl ? 'accounting_control_accounts' : 'accounting_account_mappings';
                 if (DB::table($table)->where('purpose', $purpose->value)->exists()) {
                     $this->warnings[] = 'ربط سابق لا يظهر بحساب صالح: '.$purpose->value.' — لم يُستبدل.';
+
                     continue;
                 }
                 $definition = ($isControl ? $controlDefinitions : $financialDefinitions)[$purpose->name] ?? null;
                 if ($definition === null) {
                     $this->warnings[] = 'غرض محاسبي غير مهيأ: '.$purpose->name.' ('.$purpose->value.') — '.$purpose->label();
+
                     continue;
                 }
                 try {
@@ -270,16 +283,19 @@ class KokiloAccountingSeeder extends Seeder
                     if (! $this->validTreasury($existing, $currency, $allowedTypes)) {
                         throw new DomainException('الحساب الرقابي مرتبط بخزينة غير متوافقة: '.$existing->name);
                     }
+
                     return $existing;
                 }
                 if (DB::table('accounting_control_accounts')->where('account_id', $ledger->id)->exists()
                     || DB::table('accounting_account_mappings')->where('account_id', $ledger->id)->exists()) {
                     throw new DomainException('الحساب الرقابي مرتبط بغرض محاسبي آخر.');
                 }
+
                 return $service->createAccount($name, $type, FundOwnership::Platform, $currency, $ledger, $actor);
             });
         } catch (DomainException $e) {
             $this->warnings[] = 'تعذر تجهيز '.$name.': '.$e->getMessage();
+
             return null;
         }
     }
@@ -291,29 +307,34 @@ class KokiloAccountingSeeder extends Seeder
             return false;
         }
         $ledger = Account::query()->find($treasury->ledger_account_id);
+
         return $ledger !== null && $ledger->type === AccountType::Asset && $ledger->is_active
             && $ledger->is_control_account && ! $ledger->children()->exists();
     }
 
-    private function configureCurrency(User $actor): void
+    private function configureCurrency(User $actor, bool $activateUsd): void
     {
         $existing = AccountingConfiguration::query()->where('singleton_key', 1)->first();
         if ($existing?->activated_at !== null) {
             $this->command?->info('المحاسبة مفعلة سابقاً؛ تم الحفاظ على العملة الوظيفية '.$existing->functional_currency_code.'.');
+
             return;
         }
 
         // USD activation requires explicit opt-in; storefront currency alone is not consent.
-        if (getenv('KOKILO_ACTIVATE_USD') !== '1') {
+        if (! $activateUsd) {
             $this->warnings[] = 'لم يتم تفعيل المحاسبة تلقائياً؛ اعتمد العملة الوظيفية وفعّلها من الإعدادات بعد المراجعة.';
+
             return;
         }
         if ($existing !== null && $existing->functional_currency_code !== 'USD') {
             $this->warnings[] = 'توجد عملة وظيفية مختلفة؛ لم يتم تغييرها أو تفعيل USD.';
+
             return;
         }
         if (DB::table('journal_entries')->whereNotNull('posted_at')->exists()) {
             $this->warnings[] = 'توجد قيود تاريخية؛ لا يجوز تفعيل المحاسبة تلقائياً قبل مراجعتها.';
+
             return;
         }
         if ($this->warnings !== []) {
@@ -321,6 +342,7 @@ class KokiloAccountingSeeder extends Seeder
             $blocking = array_filter($this->warnings, fn (string $w): bool => ! str_starts_with($w, 'توجد فترات ضمن سنة'));
             if ($blocking !== []) {
                 $this->warnings[] = 'لم يُفعّل USD بسبب التنبيهات أعلاه؛ راجع الإعدادات أولاً.';
+
                 return;
             }
         }

@@ -178,7 +178,7 @@ class InvoicePresentationService
         ])));
 
         return [
-            'name' => $values['invoice.seller_name'] ?? $values['store.legal_name'] ?? $values['brand.name.ar'] ?? $values['brand.name.en'] ?? $values['store.name'] ?? 'KOKSHOPING',
+            'name' => $values['invoice.seller_name'] ?? $values['store.legal_name'] ?? $values['brand.name.ar'] ?? $values['brand.name.en'] ?? $values['store.name'] ?? 'KOKILO',
             'address' => $address,
             'phone' => $values['invoice.seller_phone'] ?? $values['store.phone'] ?? '',
             'email' => $values['invoice.seller_email'] ?? $values['store.email'] ?? '',

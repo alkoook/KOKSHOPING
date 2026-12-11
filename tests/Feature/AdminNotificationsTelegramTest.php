@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\SendTelegramMessage;
 use App\Livewire\Admin\NotificationIndicators;
 use App\Livewire\Admin\Settings\Telegram;
 use App\Models\AdminNotification;
@@ -11,6 +12,7 @@ use App\Services\TelegramService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
 test('new orders create one independent unread notification per authorized user', function () {
@@ -61,6 +63,22 @@ test('notification records roll back with a failed business transaction', functi
     }
 
     expect(AdminNotification::query()->where('user_id', $sales->id)->count())->toBe(0);
+});
+
+test('new order Telegram message is queued once after the order transaction commits', function () {
+    Queue::fake();
+    foreach (['telegram.enabled' => '1', 'telegram.event.new_orders' => '1'] as $key => $value) {
+        Setting::query()->create(['key' => $key, 'value' => $value, 'type' => 'string', 'group' => 'telegram', 'is_public' => false]);
+    }
+    $order = Order::factory()->create(['channel' => 'storefront']);
+
+    DB::transaction(function () use ($order): void {
+        app(AdminNotificationService::class)->newOrder($order);
+        app(AdminNotificationService::class)->newOrder($order);
+        Queue::assertNothingPushed();
+    });
+
+    Queue::assertPushed(SendTelegramMessage::class, 1);
 });
 
 test('admin layout mounts the global toast host', function () {

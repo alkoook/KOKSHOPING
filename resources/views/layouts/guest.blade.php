@@ -9,6 +9,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#F6F3EB">
+    <link rel="icon" href="{{ asset('images/branding/KOKILO-Brand-Assets/favicon.ico') }}" sizes="any">
     <title>{{ $title ?? 'تسجيل الدخول' }} · {{ $loginBrandName }}</title>
     <x-theme-initializer />
     @vite(['resources/css/app.css', 'resources/css/admin-liquid-gold.css', 'resources/js/app.js'])

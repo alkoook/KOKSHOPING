@@ -20,11 +20,15 @@ cd "$APP_DIR"
 [[ -f public/build/manifest.json ]] || fail 'ارفع public/build المبني محليًا إلى التطبيق قبل النشر.'
 [[ -f public/build/.kokilo-commit ]] || fail 'ملف ربط الأصول بالإصدار public/build/.kokilo-commit مفقود.'
 [[ -x "$(command -v composer)" ]] || fail 'Composer غير متاح.'
+[[ "${KOKILO_APPROVE_MIGRATIONS:-}" == 1 ]] || fail 'يلزم KOKILO_APPROVE_MIGRATIONS=1 بعد مراجعة الترحيـلات المعلقة.'
+[[ -n "${KOKILO_BACKUP_FILE:-}" && -f "$KOKILO_BACKUP_FILE" && -s "$KOKILO_BACKUP_FILE" ]] || fail 'حدد KOKILO_BACKUP_FILE لنسخة قاعدة بيانات حديثة وغير فارغة قبل النشر.'
+[[ "$KOKILO_BACKUP_FILE" == /* && "$KOKILO_BACKUP_FILE" != "$WEB_ROOT"/* ]] || fail 'يجب أن تكون النسخة الاحتياطية بمسار مطلق خارج public_html.'
+[[ -n "$(find "$KOKILO_BACKUP_FILE" -maxdepth 0 -type f -mmin -1440 -print)" ]] || fail 'النسخة الاحتياطية أقدم من 24 ساعة؛ أنشئ نسخة جديدة وتحقق منها.'
 
 git fetch --prune origin "$BRANCH"
 git merge-base --is-ancestor HEAD FETCH_HEAD || fail 'فرع الخادم يحتوي تعديلات/commits غير موجودة في origin؛ لن يُنشر إصدار مختلط.'
 [[ "$(tr -d '\r\n' < public/build/.kokilo-commit)" == "$(git rev-parse FETCH_HEAD)" ]] || fail 'أصول Vite المرفوعة لا تطابق آخر commit للفرع.'
-[[ -z "$(git rev-list HEAD..FETCH_HEAD)" ]] || printf 'توجد تحديثات للفرع؛ يُوصى بنسخة احتياطية لقاعدة البيانات قبل الاستمرار.\n'
+[[ -z "$(git rev-list HEAD..FETCH_HEAD)" ]] || printf 'توجد تحديثات للفرع؛ تحقق من النسخة الاحتياطية قبل الاستمرار.\n'
 
 was_running=0
 if [[ -f vendor/autoload.php && ! -f storage/framework/down && ! -f storage/framework/maintenance.php ]]; then
@@ -42,7 +46,7 @@ php artisan config:clear
 php artisan route:clear
 php artisan view:clear
 chmod -R u+rwX storage bootstrap/cache
-php artisan migrate:status
+php artisan migrate --force --no-interaction
 php artisan production:check
 
 [[ -L "$WEB_ROOT/storage" && "$(readlink "$WEB_ROOT/storage")" != "$APP_DIR/storage/app/public" ]] && fail 'رابط التخزين العام يشير إلى مسار مختلف.'
@@ -51,6 +55,11 @@ php artisan production:check
 
 mkdir -p "$WEB_ROOT/build"
 tar -C public/build --exclude=manifest.json --exclude=.kokilo-commit -cf - . | tar -C "$WEB_ROOT/build" -xf -
+
+if [[ -d public/images/branding/KOKILO-Brand-Assets ]]; then
+    mkdir -p "$WEB_ROOT/images/branding/KOKILO-Brand-Assets"
+    tar -C public/images/branding/KOKILO-Brand-Assets -cf - . | tar -C "$WEB_ROOT/images/branding/KOKILO-Brand-Assets" -xf -
+fi
 
 # Write the manifest last so references never precede copied versioned assets.
 cp public/build/manifest.json "$WEB_ROOT/build/.manifest.json.kokilo-new"
@@ -78,4 +87,4 @@ if [[ "$was_running" == 1 ]]; then
     php artisan up
 fi
 
-printf 'اكتمل النشر. راجع /up وكرون الجدولة؛ لم تُنفذ أي ترحيلات أو بذور تلقائيًا.\n'
+printf 'اكتمل النشر مع ترحيلات Laravel المعتمدة دون بذور تلقائية. تحقق من التطبيق والجدولة والطابور.\n'

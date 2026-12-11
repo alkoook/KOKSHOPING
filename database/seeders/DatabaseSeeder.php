@@ -14,16 +14,16 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        if (! app()->environment(['local', 'testing'])) {
+            throw new \RuntimeException('لا تشغّل DatabaseSeeder في الإنتاج. استخدم أوامر التهيئة الإنتاجية المخصصة بعد أخذ نسخة احتياطية.');
+        }
+
         $this->call([
             RolePermissionSeeder::class,
             ReferenceDataSeeder::class,
             StoreSettingsSeeder::class,
+            AdminUserSeeder::class,
             KokiloAccountingSeeder::class,
-
         ]);
-
-        if (app()->environment(['local', 'testing'])) {
-            $this->call(AdminUserSeeder::class);
-        }
     }
 }

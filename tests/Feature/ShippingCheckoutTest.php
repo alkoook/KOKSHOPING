@@ -30,6 +30,7 @@ function shippingFixture(): array
         InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '20.0000', 'reserved_quantity' => '0.0000']);
     }
     Setting::query()->create(['key' => 'currency.default', 'value' => 'USD', 'type' => 'string', 'group' => 'finance', 'is_public' => true]);
+    Setting::query()->create(['key' => 'storefront.sham_cash_destination', 'value' => 'TEST-ACCOUNT', 'type' => 'string', 'group' => 'storefront', 'is_public' => true]);
     Currency::query()->firstOrCreate(['code' => 'USD'], ['name' => 'دولار أمريكي', 'decimal_places' => 2, 'is_active' => true]);
     $method = ShippingMethod::query()->create(['name' => 'توصيل عادي', 'free_quantity_threshold' => 3, 'is_active' => true]);
     $area = ShippingArea::query()->create(['shipping_method_id' => $method->id, 'name' => 'دمشق', 'price' => '5.0000', 'currency_code' => 'USD', 'is_active' => true]);

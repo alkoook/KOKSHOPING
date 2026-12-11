@@ -139,10 +139,36 @@ class Show extends Component
             $key.'.currency' => ['required', 'string', 'size:3', 'exists:currencies,code'],
             $key.'.denomination' => ['nullable', 'in:old,new'],
             $key.'.supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
-            $key.'.purchased_at' => ['required', 'date'],
+            $key.'.purchased_at' => ['required', 'date_format:Y-m-d\\TH:i'],
             $key.'.reference' => ['nullable', 'string', 'max:255'],
             $key.'.notes' => ['nullable', 'string', 'max:2000'],
             $key.'.receipt' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
+        ], [
+            'required' => 'حقل :attribute مطلوب.',
+            'uuid' => 'تعذر التحقق من محاولة التسجيل. أعد تحميل الصفحة.',
+            'numeric' => 'أدخل رقماً صالحاً في :attribute.',
+            'gt' => 'يجب أن تكون :attribute أكبر من صفر.',
+            'decimal' => 'استخدم أربع منازل عشرية كحد أقصى في :attribute.',
+            'min' => 'القيمة المدخلة في :attribute غير صالحة.',
+            'max' => 'القيمة أو الملف في :attribute يتجاوز الحد المسموح.',
+            'size' => 'أدخل رمز عملة صحيحاً في :attribute.',
+            'exists' => 'القيمة المختارة في :attribute غير متاحة.',
+            'date_format' => 'أدخل تاريخ الشراء ووقته بصيغة صحيحة.',
+            'mimes' => 'أرفق PDF أو صورة JPG أو PNG أو WebP فقط.',
+            'file' => 'المرفق غير صالح.',
+            'in' => 'الخيار المحدد في :attribute غير صالح.',
+            'integer' => 'الخيار المحدد في :attribute غير صالح.',
+            'string' => 'القيمة المدخلة في :attribute غير صالحة.',
+        ], [
+            $key.'.quantity' => 'الكمية المشتراة',
+            $key.'.unit_cost' => 'تكلفة الوحدة',
+            $key.'.currency' => 'العملة',
+            $key.'.denomination' => 'فئة الليرة',
+            $key.'.supplier_id' => 'المورد',
+            $key.'.purchased_at' => 'وقت الشراء',
+            $key.'.reference' => 'مرجع الإيصال',
+            $key.'.notes' => 'الملاحظات',
+            $key.'.receipt' => 'المستند',
         ]);
         $data = $validated['procurementInputs'][$itemId];
         $receiptPath = null;
@@ -200,6 +226,7 @@ class Show extends Component
 
         foreach ($this->order->items as $item) {
             $this->procurementInputs[$item->id]['idempotency_key'] ??= (string) Str::uuid();
+            $this->procurementInputs[$item->id]['purchased_at'] ??= now()->format('Y-m-d\TH:i');
         }
 
         return view('livewire.admin.orders.show', [

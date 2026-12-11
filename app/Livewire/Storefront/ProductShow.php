@@ -79,6 +79,7 @@ class ProductShow extends Component
         }
 
         $this->dispatch('cart-updated');
+        $this->dispatch('storefront-cart-added');
         $this->dispatch(
             'meta-pixel-add-to-cart',
             contentIds: [(string) $variant->id],

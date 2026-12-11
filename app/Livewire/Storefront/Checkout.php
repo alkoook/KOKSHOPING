@@ -2,14 +2,13 @@
 
 namespace App\Livewire\Storefront;
 
-use App\Enums\FundOwnership;
-use App\Enums\TreasuryAccountType;
+use App\Enums\PaymentMethod;
 use App\Models\ShippingMethod;
-use App\Models\TreasuryAccount;
 use App\Services\PhoneNormalizer;
 use App\Services\ShippingQuoteService;
 use App\Services\StorefrontCart;
 use App\Services\StorefrontOrderService;
+use App\Services\StorefrontPaymentAvailability;
 use App\Services\StorefrontSettings;
 use DomainException;
 use Illuminate\Contracts\View\View;
@@ -120,8 +119,17 @@ class Checkout extends Component
         return $this->redirectRoute('storefront.orders.success', ['token' => $order->tracking_token], navigate: true);
     }
 
-    public function render(StorefrontCart $cart, StorefrontSettings $settings, ShippingQuoteService $shipping): View
+    public function render(StorefrontCart $cart, StorefrontSettings $settings, ShippingQuoteService $shipping, StorefrontPaymentAvailability $payments): View
     {
+        $currency = $settings->get('currency.default', 'USD') ?: 'USD';
+        $shamCashAvailable = $payments->available(PaymentMethod::ShamCash, $currency)
+            && filled($settings->get('storefront.sham_cash_destination'));
+        $codAvailable = $payments->available(PaymentMethod::CashOnDelivery, $currency);
+        if (($this->paymentMethod === 'sham_cash' && ! $shamCashAvailable)
+            || ($this->paymentMethod === 'cash_on_delivery' && ! $codAvailable)) {
+            $this->paymentMethod = $shamCashAvailable ? 'sham_cash' : ($codAvailable ? 'cash_on_delivery' : '');
+        }
+
         $methods = ShippingMethod::query()->where('is_active', true)
             ->whereHas('areas', fn ($query) => $query->where('is_active', true)->where('currency_code', $settings->get('currency.default', 'USD') ?: 'USD'))
             ->with(['areas' => fn ($query) => $query->where('is_active', true)->where('currency_code', $settings->get('currency.default', 'USD') ?: 'USD')->orderBy('name')])
@@ -144,12 +152,8 @@ class Checkout extends Component
             'shippingFee' => $shippingFee,
             'shamCashDestination' => $settings->get('storefront.sham_cash_destination'),
             'shamCashInstructions' => $settings->get('storefront.sham_cash_instructions'),
-            'codAvailable' => TreasuryAccount::query()
-                ->where('type', TreasuryAccountType::Courier)
-                ->where('fund_ownership', FundOwnership::Platform)
-                ->where('currency_code', $settings->get('currency.default', 'USD') ?: 'USD')
-                ->where('is_active', true)
-                ->exists(),
+            'shamCashAvailable' => $shamCashAvailable,
+            'codAvailable' => $codAvailable,
         ])->layout('layouts.store', ['title' => 'إتمام الطلب']);
     }
 }

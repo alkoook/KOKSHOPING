@@ -234,6 +234,10 @@
   .admin-shell,.admin-shell *,.admin-shell *::before,.admin-shell *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 
+.admin-shell .supplier-procurement-form > .kok-field { min-width: 0; }
+.admin-shell .supplier-procurement-form :is(input, select, textarea) { width: 100%; min-width: 0; max-width: 100%; }
+.admin-shell .supplier-procurement-form input[type="file"] { overflow: hidden; }
+
 @media screen {
   .admin-login { --kok-bg: #F6F3EB; --kok-surface: #FFFDF8; --kok-surface-2: #EFEBE2; --kok-border: #E1D7C3; --kok-text: #29251F; --kok-muted: #665F53; --kok-accent: #866321; --kok-accent-strong: #806021; background: #F6F3EB; color: #29251F; }
   .dark .admin-login { --kok-bg: #0C0C0E; --kok-surface: #151517; --kok-surface-2: #19191B; --kok-border: #333237; --kok-text: #F5F0E6; --kok-muted: #B6AFA1; --kok-accent: #C9A45C; --kok-accent-strong: #E5BD65; background: #0C0C0E; color: #F5F0E6; }

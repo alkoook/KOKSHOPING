@@ -38,6 +38,8 @@ class Index extends Component
         'seo_description' => 'storefront.seo_description',
         'meta_pixel_id' => 'storefront.meta_pixel_id',
         'sham_cash_destination' => 'storefront.sham_cash_destination',
+        'sham_cash_enabled' => 'storefront.payment.sham_cash_enabled',
+        'cod_enabled' => 'storefront.payment.cod_enabled',
         'sham_cash_instructions' => 'storefront.sham_cash_instructions',
         'sham_cash_treasury_account_id_usd' => 'storefront.sham_cash_treasury_account_id_usd',
         'sham_cash_treasury_account_id_syp' => 'storefront.sham_cash_treasury_account_id_syp',
@@ -50,7 +52,7 @@ class Index extends Component
         'page_contact' => 'storefront.page.contact',
     ];
 
-    public string $storeName = 'KOKSHOPING';
+    public string $storeName = 'KOKILO';
 
     public string $currency = 'USD';
 
@@ -111,7 +113,7 @@ class Index extends Component
             'invoice.thermal_width', 'invoice.thermal_content_width', 'invoice.thermal_margin', 'invoice.thermal_font_size',
         ];
         $values = $settings->valuesForAdmin($keys);
-        $this->storeName = $values['brand.name.en'] ?? $values['store.name'] ?? 'KOKSHOPING';
+        $this->storeName = $values['brand.name.en'] ?? $values['store.name'] ?? 'KOKILO';
         $this->currency = $values['currency.default'] ?? 'USD';
         $this->defaultLocale = $values['locale.default'] ?? 'ar';
         $this->salesPrefix = $values['invoice.sales_prefix'] ?? 'SI';
@@ -119,11 +121,11 @@ class Index extends Component
         $this->preferredLocale = auth()->user()->locale;
         $this->preferredTheme = auth()->user()->theme;
         foreach (self::STOREFRONT_KEYS as $property => $key) {
-            $this->storefront[$property] = (string) ($values[$key] ?? '');
+            $this->storefront[$property] = (string) ($values[$key] ?? (in_array($property, ['sham_cash_enabled', 'cod_enabled'], true) ? '1' : ''));
         }
 
         $this->brand = [
-            'name_ar' => (string) ($values['brand.name.ar'] ?? $values['store.name'] ?? 'KOKSHOPING'),
+            'name_ar' => (string) ($values['brand.name.ar'] ?? $values['store.name'] ?? 'كوكيلو'),
             'slogan_ar' => (string) ($values['brand.slogan.ar'] ?? 'تسوقك الأذكى، كل يوم'),
             'description' => (string) ($values['brand.description'] ?? ''),
             'color_primary' => (string) ($values['brand.color.primary'] ?? '#4F46E5'),
@@ -188,6 +190,8 @@ class Index extends Component
             'storefront.seo_description' => ['nullable', 'string', 'max:170'],
             'storefront.meta_pixel_id' => ['nullable', 'digits_between:10,20'],
             'storefront.sham_cash_destination' => ['nullable', 'string', 'max:100'],
+            'storefront.sham_cash_enabled' => ['required', Rule::in(['0', '1'])],
+            'storefront.cod_enabled' => ['required', Rule::in(['0', '1'])],
             'storefront.sham_cash_instructions' => ['nullable', 'string', 'max:1000'],
             'storefront.sham_cash_treasury_account_id_usd' => ['nullable', 'integer', 'exists:treasury_accounts,id'],
             'storefront.sham_cash_treasury_account_id_syp' => ['nullable', 'integer', 'exists:treasury_accounts,id'],

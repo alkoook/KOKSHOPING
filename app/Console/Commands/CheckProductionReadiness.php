@@ -2,9 +2,15 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\PaymentMethod;
 use App\Models\AccountingConfiguration;
 use App\Models\FinancialPeriod;
+use App\Models\Setting;
+use App\Models\ShippingMethod;
 use App\Services\FinancialReadinessService;
+use App\Services\StorefrontPaymentAvailability;
+use App\Services\StorefrontSettings;
+use App\Services\TelegramService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -16,9 +22,10 @@ use Illuminate\Support\Facades\Schema;
 #[Description('فحص إعدادات الإنتاج والأصول والجاهزية المالية دون أي تغيير')]
 class CheckProductionReadiness extends Command
 {
-    public function handle(FinancialReadinessService $readiness, Migrator $migrator): int
+    public function handle(FinancialReadinessService $readiness, Migrator $migrator, TelegramService $telegram, StorefrontSettings $storefront, StorefrontPaymentAvailability $payments): int
     {
         $failures = [];
+        $warnings = [];
 
         if (! app()->isProduction()) {
             $failures[] = 'APP_ENV يجب أن يكون production.';
@@ -64,6 +71,12 @@ class CheckProductionReadiness extends Command
             $failures[] = 'ملف public/build/manifest.json مفقود؛ ابنِ الأصول محليًا وارفع public/build.';
         }
 
+        foreach (['kokilo-logo-purple.png', 'kokilo-logo-ivory.png', 'favicon.ico'] as $brandAsset) {
+            if (! is_file(public_path('images/branding/KOKILO-Brand-Assets/'.$brandAsset))) {
+                $failures[] = 'أصل العلامة مفقود: '.$brandAsset.'. ارفع مجلد KOKILO-Brand-Assets كاملًا.';
+            }
+        }
+
         foreach ([storage_path(), base_path('bootstrap/cache')] as $path) {
             if (! is_writable($path)) {
                 $failures[] = "المسار غير قابل للكتابة: {$path}";
@@ -86,6 +99,48 @@ class CheckProductionReadiness extends Command
             foreach (['users', 'roles', 'jobs', 'failed_jobs', 'cache', 'cache_locks', 'settings', 'accounting_configurations', 'financial_periods'] as $table) {
                 if (! Schema::hasTable($table)) {
                     $failures[] = "الجدول {$table} مفقود؛ راجع الترحيلات المعلقة والنسخة الاحتياطية.";
+                }
+            }
+
+            if (Schema::hasTable('settings') && Schema::hasTable('treasury_accounts')) {
+                $checkoutCurrency = (string) ($storefront->get('currency.default', 'USD') ?: 'USD');
+                foreach ([PaymentMethod::ShamCash, PaymentMethod::CashOnDelivery] as $method) {
+                    $this->line($method->value.': '.($payments->available($method, $checkoutCurrency) ? 'متاح' : 'غير متاح'));
+                }
+                if (! $payments->available(PaymentMethod::ShamCash, $checkoutCurrency)
+                    && ! $payments->available(PaymentMethod::CashOnDelivery, $checkoutCurrency)) {
+                    $warnings[] = 'لا توجد وسيلة دفع مهيأة ومتاحة لعملة المتجر؛ سيتعطل Checkout حتى تهيئة وسيلة واحدة.';
+                }
+            }
+
+            if (Schema::hasTable('shipping_methods') && Schema::hasTable('shipping_areas')
+                && ! ShippingMethod::query()->where('is_active', true)
+                    ->whereHas('areas', fn ($query) => $query->where('is_active', true))->exists()) {
+                $warnings[] = 'لا توجد طريقة شحن نشطة لها منطقة نشطة؛ سيتعطل Checkout حتى التهيئة.';
+            }
+
+            if (Schema::hasTable('settings') && Setting::query()->where('key', 'telegram.enabled')->value('value') === '1') {
+                try {
+                    if (blank($telegram->token()) || blank($telegram->chatId())) {
+                        $failures[] = 'Telegram مفعل لكن بيانات البوت أو وجهة الإرسال غير مكتملة. راجع الإعدادات دون عرض الرمز السري.';
+                    }
+                } catch (\Throwable) {
+                    $failures[] = 'تعذر فك تشفير رمز Telegram؛ تحقق من APP_KEY وإعدادات التكامل دون تغيير المفتاح.';
+                }
+
+                if (! $telegram->enabledFor('new_orders')) {
+                    $warnings[] = 'إشعارات الطلبات الجديدة عبر Telegram معطلة في إعدادات الأحداث.';
+                }
+            }
+
+            if (Schema::hasTable('jobs')) {
+                $this->line('مهام الطابور المعلقة: '.DB::table('jobs')->count());
+            }
+            if (Schema::hasTable('failed_jobs')) {
+                $failedJobs = DB::table('failed_jobs')->count();
+                $this->line('مهام الطابور الفاشلة: '.$failedJobs);
+                if ($failedJobs > 0) {
+                    $warnings[] = 'راجع queue:failed وأصلح السبب قبل إعادة محاولة المهام الفاشلة.';
                 }
             }
 
@@ -115,6 +170,10 @@ class CheckProductionReadiness extends Command
 
         foreach ($failures as $failure) {
             $this->error($failure);
+        }
+
+        foreach ($warnings as $warning) {
+            $this->warn($warning);
         }
 
         if ($failures !== []) {

@@ -87,7 +87,7 @@ class Telegram extends Component
     {
         abort_unless(auth()->user()->can('settings.manage'), 403);
         try {
-            $telegram->send('رسالة اختبار من لوحة إدارة KOKSHOPING.');
+            $telegram->send('رسالة اختبار من لوحة إدارة KOKILO.');
             $this->status = 'تم إرسال رسالة الاختبار.';
             $this->dispatch('kok-toast', type: 'success', message: $this->status);
         } catch (Throwable) {

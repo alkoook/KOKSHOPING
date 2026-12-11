@@ -189,11 +189,12 @@ class AccountingReportService
     /** @return array{accounts:Collection, period_debit:string, period_credit:string, closing_debit:string, closing_credit:string} */
     public function trialBalance(string $from, string $to, string $functionalCurrency): array
     {
+        $exclusiveEnd = CarbonImmutable::parse($to)->addDay()->toDateString();
         $totals = JournalEntryLine::query()
             ->join('journal_entries as entries', 'entries.id', '=', 'journal_entry_lines.journal_entry_id')
             ->where('entries.status', JournalEntryStatus::Posted->value)
             ->where('entries.functional_currency_code', $functionalCurrency)
-            ->where('entries.entry_date', '<=', $to)
+            ->where('entries.entry_date', '<', $exclusiveEnd)
             ->selectRaw('journal_entry_lines.account_id, SUM(CASE WHEN entries.entry_date < ? THEN journal_entry_lines.debit - journal_entry_lines.credit ELSE 0 END) opening, SUM(CASE WHEN entries.entry_date >= ? THEN journal_entry_lines.debit ELSE 0 END) debit, SUM(CASE WHEN entries.entry_date >= ? THEN journal_entry_lines.credit ELSE 0 END) credit', [$from, $from, $from])
             ->groupBy('journal_entry_lines.account_id')
             ->get()
@@ -228,13 +229,16 @@ class AccountingReportService
 
     public function ledger(int $accountId, string $from, string $to, string $functionalCurrency): LengthAwarePaginator
     {
+        $exclusiveEnd = CarbonImmutable::parse($to)->addDay()->toDateString();
+
         return JournalEntryLine::query()
             ->with(['entry:id,entry_number,entry_date,description,posting_type,source_type,source_id,reversal_of_id'])
             ->where('journal_entry_lines.account_id', $accountId)
             ->whereHas('entry', fn ($query) => $query
                 ->where('status', JournalEntryStatus::Posted)
                 ->where('functional_currency_code', $functionalCurrency)
-                ->whereBetween('entry_date', [$from, $to]))
+                ->where('entry_date', '>=', $from)
+                ->where('entry_date', '<', $exclusiveEnd))
             ->join('journal_entries as entries', 'entries.id', '=', 'journal_entry_lines.journal_entry_id')
             ->select('journal_entry_lines.*')
             ->orderBy('entries.entry_date')

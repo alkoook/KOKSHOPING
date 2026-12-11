@@ -97,8 +97,8 @@ test('paid sale creates partial credit notes and only confirmed cash refunds red
         ->and(InventoryLevel::query()->firstOrFail()->valuation_value)->toBe('72.0000')
         ->and(app(ReturnService::class)->postSaleReturn($invoice, [$invoice->items->first()->id => '1.0000'], $actor, 'فحص العميل وإرجاع البضاعة', $key, [$invoice->items->first()->id => 'sellable'])->id)->toBe($return->id);
     $entry = JournalEntry::query()->findOrFail($return->journal_entry_id);
-    expect((string) $entry->lines()->sum('debit'))->toBe('28')
-        ->and((string) $entry->lines()->sum('credit'))->toBe('28');
+    expect(bcadd((string) $entry->lines()->sum('debit'), '0', 4))->toBe('28.0000')
+        ->and(bcadd((string) $entry->lines()->sum('credit'), '0', 4))->toBe('28.0000');
 
     expect($context['usd_cash']->fresh()->is_active)->toBeTrue()
         ->and($context['usd_cash']->fund_ownership)->toBe(FundOwnership::Platform)

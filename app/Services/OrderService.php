@@ -31,6 +31,9 @@ class OrderService
             }
 
             $lockedOrder->load(['items.variant.product', 'warehouse']);
+            if (in_array($status, [OrderStatus::Shipped, OrderStatus::Delivered], true)) {
+                $this->supplierFulfillment->assertReadyForDispatch($lockedOrder);
+            }
             $this->applyInventoryTransition($lockedOrder, $previousStatus, $status, $actor);
 
             $timestamps = match ($status) {

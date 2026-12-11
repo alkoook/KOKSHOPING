@@ -181,3 +181,27 @@ test('COD checkout reserves stock without creating a Sham Cash attempt', functio
         ->and($level->fresh()->quantity)->toBe('10.0000')
         ->and($level->fresh()->reserved_quantity)->toBe('2.0000');
 });
+
+test('disabled Sham Cash is rejected by the order service even when submitted directly', function () {
+    [$variant] = checkoutStock();
+    Setting::query()->create([
+        'key' => 'storefront.payment.sham_cash_enabled',
+        'value' => '0',
+        'type' => 'string',
+        'group' => 'storefront',
+        'is_public' => false,
+    ]);
+
+    expect(fn () => app(StorefrontOrderService::class)->place([$variant->id => 1], checkoutCustomerData(), (string) Str::uuid()))
+        ->toThrow(DomainException::class, 'طريقة الدفع المختارة غير مفعلة')
+        ->and(Order::query()->count())->toBe(0);
+});
+
+test('Sham Cash without a configured destination is rejected before an order is created', function () {
+    [$variant] = checkoutStock();
+    Setting::query()->where('key', 'storefront.sham_cash_destination')->update(['value' => '']);
+
+    expect(fn () => app(StorefrontOrderService::class)->place([$variant->id => 1], checkoutCustomerData(), (string) Str::uuid()))
+        ->toThrow(DomainException::class, 'طريقة الدفع المختارة غير مفعلة')
+        ->and(Order::query()->count())->toBe(0);
+});

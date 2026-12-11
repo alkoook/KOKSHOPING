@@ -6,6 +6,7 @@ use App\Jobs\SendTelegramMessage;
 use App\Models\AdminNotification;
 use App\Models\Order;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -36,9 +37,18 @@ class AdminNotificationService
 
             if ($telegramEvent !== null && $this->telegram->enabledFor($telegramEvent)) {
                 DB::afterCommit(function () use ($eventKey, $telegramMessage, $message): void {
+                    $queuedKey = 'telegram.queued:'.hash('sha256', $eventKey);
                     try {
+                        if (! Cache::add($queuedKey, true, now()->addDays(30))) {
+                            return;
+                        }
+
                         SendTelegramMessage::dispatch($eventKey, $telegramMessage ?? $message);
                     } catch (Throwable $exception) {
+                        try {
+                            Cache::forget($queuedKey);
+                        } catch (Throwable) {
+                        }
                         Log::warning('تعذر جدولة إشعار Telegram', ['event' => $eventKey, 'type' => $exception::class]);
                     }
                 });

@@ -25,7 +25,7 @@
                 // The active mode still applies when storage is unavailable.
             }
         };
-        const storedMode = () => normalize(serverMode ? serverDefault : (readStoredMode() || serverDefault));
+        const storedMode = () => normalize(readStoredMode() || serverDefault);
         const resolvedTheme = mode => mode === 'system' ? (systemPreference.matches ? 'dark' : 'light') : mode;
 
         const transitionTo = callback => {

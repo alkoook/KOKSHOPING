@@ -32,9 +32,9 @@ class PartyAccountSummaryService
 
         return $items->keys()->merge($payments->keys())->unique()->sort()->map(fn (string $currency): array => [
             'currency' => $currency,
-            'recognized' => (string) ($items->get($currency)?->recognized ?? '0'),
-            'outstanding' => (string) ($items->get($currency)?->outstanding ?? '0'),
-            'unapplied' => (string) ($payments->get($currency)?->unapplied ?? '0'),
+            'recognized' => bcadd((string) ($items->get($currency)?->recognized ?? '0'), '0', 4),
+            'outstanding' => bcadd((string) ($items->get($currency)?->outstanding ?? '0'), '0', 4),
+            'unapplied' => bcadd((string) ($payments->get($currency)?->unapplied ?? '0'), '0', 4),
         ])->values()->all();
     }
 }
