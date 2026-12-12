@@ -15,6 +15,7 @@ use App\Services\AccountingConfigurationService;
 use App\Services\AccountService;
 use App\Services\FinancialPeriodService;
 use App\Services\MonetaryRevaluationService;
+use App\Services\StandardChartSetupService;
 use DomainException;
 use Livewire\Component;
 
@@ -62,11 +63,27 @@ class Configuration extends Component
         $this->validate(['accountSelections.'.$purpose => ['required', 'integer', 'exists:accounts,id']]);
 
         try {
-            app(AccountingAccountMappingService::class)->configure($purpose, (int) $this->accountSelections[$purpose], auth()->user());
+            $account = app(AccountingAccountMappingService::class)->configure($purpose, (int) $this->accountSelections[$purpose], auth()->user());
+            $this->accountSelections[$purpose] = (string) $account->id;
             session()->flash('success', 'تم حفظ ربط الحساب بنجاح.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم حفظ ربط الحساب بنجاح.');
         } catch (DomainException $exception) {
             $this->addError('accountSelections.'.$purpose, $exception->getMessage());
+        }
+    }
+
+    public function provisionStandardAccounts(StandardChartSetupService $setup): void
+    {
+        abort_unless(auth()->user()?->can('accounting.configuration.manage'), 403);
+
+        try {
+            $result = $setup->provision(auth()->user());
+            foreach (app(AccountingAccountMappingService::class)->overview() as $mapping) {
+                $this->accountSelections[$mapping['purpose']] = (string) ($mapping['account']?->id ?? '');
+            }
+            $this->dispatch('kok-toast', type: 'success', message: "تم تجهيز {$result['created']} حساباً وربطاً قياسياً دون إنشاء أرصدة أو قيود.");
+        } catch (DomainException $exception) {
+            $this->addError('standardSetup', $exception->getMessage());
         }
     }
 

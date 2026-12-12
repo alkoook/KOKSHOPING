@@ -7,6 +7,7 @@ use App\Enums\InventoryMovementType;
 use App\Enums\JournalEntryStatus;
 use App\Enums\OpenItemType;
 use App\Enums\SypDenomination;
+use App\Livewire\Admin\PurchaseInvoices\Show as PurchaseInvoiceShow;
 use App\Models\Account;
 use App\Models\FinancialPeriod;
 use App\Models\InventoryLevel;
@@ -26,6 +27,7 @@ use App\Services\OpenItemService;
 use App\Services\PurchaseInvoiceAccountingService;
 use App\Services\PurchaseInvoiceService;
 use DomainException;
+use Livewire\Livewire;
 use Ramsey\Uuid\Uuid;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\PurchaseInvoiceAccountingTestContext;
@@ -87,6 +89,20 @@ function purchaseAccountingActor(): User
 
     return $actor;
 }
+
+test('purchase detail keeps readiness relationships and posts after receipt confirmation', function () {
+    $actor = purchaseAccountingActor();
+    $invoice = purchaseInvoiceFixtureForAccounting($actor);
+
+    Livewire::actingAs($actor)->test(PurchaseInvoiceShow::class, ['invoice' => $invoice])
+        ->assertSee('اعتماد الفاتورة والاستلام')
+        ->set('goodsReceivedAndControlTransferred', true)
+        ->call('post')
+        ->assertHasNoErrors();
+
+    expect($invoice->fresh()->status)->toBe(DocumentStatus::Posted)
+        ->and($invoice->items()->first()->variant->inventoryLevels()->first()->quantity)->toBe('2.0000');
+});
 
 it('posts one balanced purchase journal and supplier payable while receiving stock exactly once', function () {
     $actor = User::factory()->create();

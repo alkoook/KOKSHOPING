@@ -18,7 +18,8 @@
                             <p>{{ $variant->product->category->name }}</p>
                             <h2><a href="{{ route('storefront.products.show', $variant->product) }}" wire:navigate>{{ $variant->product->name }}</a></h2>
                             <small>{{ $variant->options->pluck('label')->join('، ') ?: 'الخيار الأساسي' }}</small>
-                            <x-storefront.price :amount="$item['unit_price']" :currency="$totals['currency']" />
+                            <x-storefront.price :amount="$item['unit_price']" :currency="$totals['currency']" :compare-at="$item['discount_total'] !== '0.0000' ? $item['original_unit_price'] : null" />
+                            @if($item['promotion_title'])<small>{{ $item['promotion_title'] }}</small>@endif
                             <button type="button" wire:click="remove({{ $variant->id }})" class="store-remove-btn">إزالة</button>
                         </div>
                         <div class="store-field store-cart-quantity"><span>الكمية</span><div class="store-cart-stepper"><button type="button" @disabled($item['quantity'] <= 1) wire:click="updateQuantity({{ $variant->id }}, {{ max(1, $item['quantity'] - 1) }})" aria-label="تقليل كمية {{ $variant->product->name }}">−</button><input type="number" min="1" max="99" value="{{ $item['quantity'] }}" wire:change="updateQuantity({{ $variant->id }}, $event.target.value)" class="store-input" aria-label="كمية {{ $variant->product->name }}"><button type="button" @disabled($item['quantity'] >= 99) wire:click="updateQuantity({{ $variant->id }}, {{ min(99, $item['quantity'] + 1) }})" aria-label="زيادة كمية {{ $variant->product->name }}">+</button></div></div>
@@ -29,7 +30,7 @@
 
             <aside class="store-order-summary sticky top-32">
                 <h2>ملخص الطلب</h2>
-                <dl class="store-summary-list"><div><dt>المجموع الفرعي</dt><dd dir="ltr">{{ number_format((float) $totals['subtotal'], 2) }} {{ $totals['currency'] }}</dd></div><div><dt>التوصيل</dt><dd>يحدد لاحقًا</dd></div></dl>
+                <dl class="store-summary-list"><div><dt>المجموع الفرعي</dt><dd dir="ltr">{{ number_format((float) $totals['subtotal'], 2) }} {{ $totals['currency'] }}</dd></div>@if(bccomp($totals['discount_total'], '0', 4) > 0)<div><dt>خصم العروض</dt><dd dir="ltr">−{{ number_format((float) $totals['discount_total'], 2) }} {{ $totals['currency'] }}</dd></div>@endif<div><dt>التوصيل</dt><dd>يحدد لاحقًا</dd></div></dl>
                 <div class="store-summary-total"><strong>الإجمالي</strong><x-storefront.price :amount="$totals['grand_total']" :currency="$totals['currency']" size="large" /></div>
                 <a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary w-full">المتابعة لإتمام الطلب <x-storefront.icon name="arrow" /></a>
                 <a href="{{ route('storefront.home') }}" wire:navigate class="store-text-link justify-center">متابعة التسوق</a>

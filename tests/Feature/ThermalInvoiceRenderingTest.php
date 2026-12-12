@@ -22,6 +22,8 @@ test('sales and purchase receipts render in all configured thermal widths', func
         ])->render();
 
         expect($html)->toContain("size: {$width}mm 297mm")
+            ->toContain('size: A4 portrait')
+            ->toContain('kokilo-logo-black.png')
             ->toContain("--thermal-paper: {$width}mm")
             ->toContain($invoice->invoice_number)
             ->toContain('الرصيد المحاسبي المتبقي');

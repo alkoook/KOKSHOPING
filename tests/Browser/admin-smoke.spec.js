@@ -85,7 +85,7 @@ test('administrator can use the RTL interface across desktop and mobile', async 
     await page.locator('main').click({ position: { x: 10, y: 10 } });
     await page.keyboard.press('PageDown');
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-    await page.keyboard.press('Home');
+    await page.keyboard.press('Control+Home');
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await sidebarNavigation.evaluate(element => { element.scrollTop = 0; });
 

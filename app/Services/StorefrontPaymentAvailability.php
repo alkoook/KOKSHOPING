@@ -21,7 +21,7 @@ class StorefrontPaymentAvailability
         if ($method === PaymentMethod::CashOnDelivery) {
             return $this->settings->getManaged('storefront.payment.cod_enabled', '1') === '1'
                 && TreasuryAccount::query()
-                    ->where('type', TreasuryAccountType::Courier)
+                    ->where('type', TreasuryAccountType::Cashbox)
                     ->where('fund_ownership', FundOwnership::Platform)
                     ->where('currency_code', $currency)
                     ->where('is_active', true)

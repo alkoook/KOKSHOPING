@@ -21,6 +21,19 @@ function productImageAdmin(): User
     return $user;
 }
 
+it('shows the next-step choices after a product was created', function () {
+    $this->seed([RolePermissionSeeder::class, ReferenceDataSeeder::class]);
+    $admin = productImageAdmin();
+    $product = Product::factory()->create();
+    session()->flash('product_created', true);
+
+    $this->actingAs($admin)->get(route('admin.products.edit', $product))
+        ->assertOk()
+        ->assertSee('إكمال الصور والخيارات')
+        ->assertSee('إضافة منتج آخر')
+        ->assertSee('العودة للمنتجات');
+});
+
 it('replaces the main image and serves the saved image on the storefront', function () {
     $this->seed([RolePermissionSeeder::class, ReferenceDataSeeder::class]);
     Storage::fake('local');

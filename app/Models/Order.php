@@ -76,4 +76,9 @@ class Order extends Model
     {
         return $this->morphMany(Payment::class, 'payable');
     }
+
+    public function deliveryAssignment(): HasOne
+    {
+        return $this->hasOne(DeliveryAssignment::class, 'active_order_id');
+    }
 }

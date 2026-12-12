@@ -5,6 +5,7 @@ namespace App\Livewire\Admin\Treasury;
 use App\Enums\AccountType;
 use App\Enums\ExchangeRateType;
 use App\Enums\FundOwnership;
+use App\Enums\NormalBalance;
 use App\Enums\SypDenomination;
 use App\Enums\TreasuryAccountType;
 use App\Models\Account;
@@ -78,12 +79,32 @@ class Index extends Component
         $this->requestKey = (string) Str::uuid();
     }
 
+    public function prepareCapitalContribution(): void
+    {
+        abort_unless(auth()->user()?->can('accounting.treasury.manage'), 403);
+        $capitalAccounts = Account::query()->where('name', 'رأس المال')->where('type', AccountType::Equity)
+            ->where('normal_balance', NormalBalance::Credit)->where('is_active', true)
+            ->where('allows_posting', true)->where('is_control_account', false)->limit(2)->get();
+        if ($capitalAccounts->count() !== 1) {
+            $this->addError('offsetAccountId', $capitalAccounts->isEmpty()
+                ? 'جهّز حساب رأس المال أولاً من إعداد المحاسبة.'
+                : 'توجد عدة حسابات رأس مال؛ اختر الحساب المقابل المناسب يدوياً بعد مراجعته.');
+
+            return;
+        }
+
+        $this->movementType = 'deposit';
+        $this->offsetAccountId = (string) $capitalAccounts->first()->id;
+        $this->description = 'مساهمة رأس مال من المالك';
+        $this->dispatch('kok-toast', type: 'info', message: 'حدد الخزينة والمبلغ والتاريخ، ثم راجع الحركة واعتمدها. لم يُسجَّل أي مبلغ بعد.');
+    }
+
     public function createAccount(TreasuryService $treasury): void
     {
         abort_unless(auth()->user()?->can('accounting.treasury.configure'), 403);
         $data = $this->validate([
             'accountName' => ['required', 'string', 'max:255'],
-            'accountType' => ['required', Rule::enum(TreasuryAccountType::class)],
+            'accountType' => ['required', Rule::in(['cashbox', 'bank', 'wallet'])],
             'ownership' => ['required', Rule::enum(FundOwnership::class)],
             'accountCurrency' => ['required', 'exists:currencies,code'],
             'ledgerAccountId' => ['required', 'integer', 'exists:accounts,id'],
@@ -166,12 +187,15 @@ class Index extends Component
     public function render(): View
     {
         $this->authorizeAccess();
-        $accounts = TreasuryAccount::query()->with('ledgerAccount:id,code,name')->orderBy('name')->get();
-        $ledgerAccounts = Account::query()->where('is_active', true)->where('type', AccountType::Asset)->where('is_control_account', true)->where('allows_posting', false)->orderBy('code')->get();
+        $accounts = TreasuryAccount::query()->where('type', '!=', TreasuryAccountType::Courier->value)->with('ledgerAccount:id,code,name')->orderBy('name')->get();
+        $ledgerAccounts = Account::query()->where('is_active', true)->where('type', AccountType::Asset)->where('is_control_account', true)
+            ->where('allows_posting', false)->whereNotIn('id', TreasuryAccount::query()->where('type', TreasuryAccountType::Courier)->select('ledger_account_id'))
+            ->orderBy('code')->get();
         $offsetAccounts = Account::query()->where('is_active', true)->where('allows_posting', true)->orderBy('code')->get();
         $currencies = Currency::query()->where('is_active', true)->orderBy('code')->get();
         $rates = ExchangeRate::query()->where('rate_type', ExchangeRateType::Accounting)->orderByDesc('effective_on')->limit(100)->get();
-        $movements = TreasuryMovement::query()->with(['treasuryAccount:id,name,currency_code', 'journalEntry:id,entry_number', 'createdBy:id,name'])->latest('id')->paginate(20);
+        $movements = TreasuryMovement::query()->whereHas('treasuryAccount', fn ($query) => $query->where('type', '!=', TreasuryAccountType::Courier->value))
+            ->with(['treasuryAccount:id,name,currency_code', 'journalEntry:id,entry_number', 'createdBy:id,name'])->latest('id')->paginate(20);
 
         return view('livewire.admin.treasury.index', compact('accounts', 'ledgerAccounts', 'offsetAccounts', 'currencies', 'rates', 'movements'))
             ->layout('layouts.app', ['title' => 'إدارة الخزينة']);

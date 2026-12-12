@@ -4,6 +4,7 @@ namespace App\Livewire\Storefront;
 
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\PromotionPricingService;
 use App\Services\StorefrontCart;
 use App\Services\StorefrontSettings;
 use DomainException;
@@ -83,7 +84,7 @@ class ProductShow extends Component
         $this->dispatch(
             'meta-pixel-add-to-cart',
             contentIds: [(string) $variant->id],
-            value: bcmul((string) $variant->effectivePrice(), (string) $validated['quantity'], 2),
+            value: app(PromotionPricingService::class)->quote($variant, $validated['quantity'], app(StorefrontSettings::class)->get('currency.default', 'USD'))['line_total'],
             currency: app(StorefrontSettings::class)->get('currency.default', 'USD'),
             quantity: $validated['quantity'],
         );
@@ -128,11 +129,16 @@ class ProductShow extends Component
                 'options' => $options->unique('id')->sortBy('sort_order')->values(),
             ]);
         $currentImage = $this->product->images->firstWhere('id', $this->currentImageId) ?? $this->product->images->first();
+        $currency = $settings->get('currency.default', 'USD') ?: 'USD';
+        $offer = $this->currentVariant
+            ? app(PromotionPricingService::class)->quote($this->currentVariant, $this->quantity, $currency)
+            : null;
 
         return view('livewire.storefront.product-show', [
             'variantAttributes' => $variantAttributes,
             'currentImage' => $currentImage,
-            'currency' => $settings->get('currency.default', 'USD'),
+            'currency' => $currency,
+            'offer' => $offer,
             'brandDisplayName' => app()->isLocale('ar')
                 ? $settings->get('brand.name.ar', $settings->get('brand.name.en', $settings->get('store.name', config('app.name'))))
                 : $settings->get('brand.name.en', $settings->get('store.name', config('app.name'))),

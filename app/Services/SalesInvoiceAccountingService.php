@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\AccountingReadinessStatus;
+use App\Enums\AccountType;
 use App\Enums\ControlAccountPurpose;
 use App\Enums\ExchangeRateType;
 use App\Enums\FinancialAccountPurpose;
@@ -213,6 +214,27 @@ class SalesInvoiceAccountingService
             default => 'legacy_or_unintegrated',
         };
 
+        $costPostingStatus = 'unverified';
+        if ($entry !== null) {
+            if (bccomp((string) $invoice->cost_total, '0', 4) === 0) {
+                $costPostingStatus = 'no_cost';
+            } else {
+                $entry->loadMissing('lines.account:id,type');
+                $costDebit = '0.0000';
+                $inventoryCredit = '0.0000';
+                foreach ($entry->lines as $line) {
+                    if ($line->account?->type === AccountType::Expense) {
+                        $costDebit = bcadd($costDebit, (string) $line->debit, 4);
+                    }
+                    if ($line->account?->type === AccountType::Asset) {
+                        $inventoryCredit = bcadd($inventoryCredit, (string) $line->credit, 4);
+                    }
+                }
+                $costPostingStatus = bccomp($costDebit, '0', 4) > 0 && bccomp($costDebit, $inventoryCredit, 4) === 0
+                    ? 'posted' : 'missing';
+            }
+        }
+
         return [
             'status' => $accountingStatus,
             'entry' => $entry,
@@ -221,6 +243,7 @@ class SalesInvoiceAccountingService
             'functional_receivable_amount' => $functionalReceivableAmount,
             'functional_currency' => $entry?->functional_currency_code ?? AccountingConfiguration::query()->where('singleton_key', 1)->value('functional_currency_code'),
             'readiness' => $invoice->status->value === 'draft' ? $this->readinessFor($invoice, $actor) : null,
+            'cost_posting_status' => $costPostingStatus,
         ];
     }
 

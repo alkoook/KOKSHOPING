@@ -35,6 +35,7 @@ class RolePermissionSeeder extends Seeder
             'products.update',
             'products.delete',
             'categories.manage',
+            'promotions.manage',
             'brands.manage',
             'attributes.manage',
 
@@ -55,18 +56,18 @@ class RolePermissionSeeder extends Seeder
             // Orders
             'orders.view',
             'orders.update',
+            'delivery.couriers.manage',
+            'delivery.dispatch',
+            'delivery.confirm',
+            'delivery.report',
+            'delivery.settle',
+            'delivery.view',
 
             // Parties
             'customers.manage',
             'suppliers.manage',
             'supplier_availability.manage',
             'supplier_procurements.manage',
-
-            // External merchants and advertising subscriptions
-            'merchants.view',
-            'merchants.manage',
-            'merchant_plans.manage',
-            'merchant_subscriptions.manage',
 
             // Finance
             'expenses.manage',
@@ -85,6 +86,8 @@ class RolePermissionSeeder extends Seeder
 
             // Reports
             'reports.view',
+            'reports.daily-summary.send',
+            'reports.daily-summary.regenerate',
 
             // Administration
             'users.manage',
@@ -208,6 +211,8 @@ class RolePermissionSeeder extends Seeder
                 'accounting.payments.manage',
                 'accounting.open-items.create',
                 'reports.view',
+                'reports.daily-summary.send',
+                'reports.daily-summary.regenerate',
                 'customers.manage',
                 'suppliers.manage',
             ]);
@@ -225,6 +230,9 @@ class RolePermissionSeeder extends Seeder
                 'orders.update',
                 'customers.manage',
             ]);
+
+        Role::findOrCreate('Courier', 'web')
+            ->syncPermissions(['delivery.view', 'delivery.report']);
 
         /*
         |--------------------------------------------------------------------------

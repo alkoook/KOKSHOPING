@@ -92,6 +92,24 @@ test('checkout requires three-part name and shipping selection', function () {
         ->assertHasErrors(['name', 'shippingMethodId', 'shippingAreaId']);
 });
 
+test('checkout preserves optional customer delivery notes separately from internal notes', function () {
+    [, , $variant, , $method, $area] = shippingFixture();
+    $this->withSession(['storefront.cart' => [$variant->id => 1]]);
+
+    Livewire::test(Checkout::class)
+        ->set('name', 'أحمد محمد علي')
+        ->set('phone', '0944123456')
+        ->set('address', 'دمشق شارع النصر بناء 12')
+        ->set('shippingMethodId', $method->id)
+        ->set('shippingAreaId', $area->id)
+        ->set('paymentMethod', 'sham_cash')
+        ->set('paymentReference', 'SC-1111')
+        ->set('customerNotes', 'الرجاء الاتصال قبل الوصول إلى العنوان')
+        ->call('submit')->assertHasNoErrors();
+
+    $this->assertDatabaseHas('orders', ['notes' => 'الرجاء الاتصال قبل الوصول إلى العنوان']);
+});
+
 test('direct order placement also rejects a two-part customer name', function () {
     [, , $variant, , $method, $area] = shippingFixture();
 

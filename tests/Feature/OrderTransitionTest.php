@@ -7,8 +7,12 @@ use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\TreasuryAccountType;
+use App\Livewire\Admin\Orders\Show as OrderShow;
 use App\Models\Account;
+use App\Models\Courier;
 use App\Models\Customer;
+use App\Models\DeliveryAssignment;
+use App\Models\DeliveryBatch;
 use App\Models\InventoryLevel;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -21,7 +25,9 @@ use App\Services\CodCollectionService;
 use App\Services\InventoryService;
 use App\Services\OrderService;
 use App\Services\TreasuryService;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\PaymentIntegrationTestContext;
 use Tests\Support\SalesInvoiceAccountingTestContext;
@@ -47,6 +53,34 @@ test('valid order transitions are persisted with history', function () {
         'to_status' => OrderStatus::Confirmed->value,
         'changed_by' => $user->id,
     ]);
+});
+
+test('order details guide authorized operators through independent delivery and payment states', function () {
+    $this->seed(RolePermissionSeeder::class);
+    $admin = User::factory()->create();
+    $admin->assignRole('Admin');
+    $order = Order::factory()->create(['status' => OrderStatus::Pending, 'payment_status' => PaymentStatus::Unpaid]);
+
+    $this->actingAs($admin);
+    Livewire::test(OrderShow::class, ['order' => $order])
+        ->assertSee('مسار الطلب')
+        ->assertSee('التسوية المالية')
+        ->assertSee('لا توجد فاتورة معتمدة بعد')
+        ->call('changeStatus', OrderStatus::Confirmed->value)
+        ->assertHasNoErrors();
+
+    expect($order->fresh()->status)->toBe(OrderStatus::Confirmed);
+});
+
+test('an order stage cannot be changed by a user without order update permission', function () {
+    $this->seed(RolePermissionSeeder::class);
+    $viewer = User::factory()->create();
+    $viewer->assignRole('Inventory');
+    $order = Order::factory()->create();
+
+    $this->actingAs($viewer);
+    Livewire::test(OrderShow::class, ['order' => $order])->call('changeStatus', OrderStatus::Confirmed->value)->assertForbidden();
+    expect($order->fresh()->status)->toBe(OrderStatus::Pending);
 });
 
 test('invalid order transitions are rejected without changing state', function () {
@@ -112,6 +146,79 @@ test('delivering an owned-stock order posts one invoice, one inventory issue, re
     $this->assertDatabaseHas('journal_entry_lines', ['account_id' => $accounts['cogs']->id, 'debit' => '12.0000']);
     $this->assertDatabaseHas('journal_entry_lines', ['account_id' => $accounts['inventory']->id, 'credit' => '12.0000']);
     $this->assertDatabaseHas('journal_entry_lines', ['account_id' => $accounts['revenue']->id, 'credit' => '20.0000']);
+});
+
+test('merchant delivery leaves a receivable until actual store cash collection and retries do not duplicate it', function () {
+    $actor = User::factory()->create();
+    $context = PaymentIntegrationTestContext::configure($actor);
+    Permission::findOrCreate('orders.update', 'web');
+    $actor->givePermissionTo('orders.update');
+    $warehouse = Warehouse::factory()->create();
+    $customer = Customer::factory()->create();
+    $variant = ProductVariant::factory()->create(['cost' => '6.0000', 'price' => '20.0000']);
+    $variant->product->update(['track_inventory' => true]);
+    $level = InventoryLevel::query()->create([
+        'warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
+        'quantity' => '2.0000', 'valuation_quantity' => '2.0000',
+        'valuation_value' => '12.0000', 'valuation_currency_code' => 'USD',
+    ]);
+    app(InventoryService::class)->reserve($variant, $warehouse, '1.0000');
+    $order = Order::factory()->create([
+        'customer_id' => $customer->id, 'source_warehouse_id' => $warehouse->id,
+        'status' => OrderStatus::Shipped, 'channel' => 'storefront',
+        'payment_method' => PaymentMethod::CashOnDelivery, 'payment_status' => PaymentStatus::Unpaid,
+        'currency' => 'USD', 'subtotal' => '20.0000', 'grand_total' => '20.0000',
+    ]);
+    OrderItem::query()->create([
+        'order_id' => $order->id, 'product_variant_id' => $variant->id,
+        'product_name' => $variant->product->name, 'sku' => $variant->sku,
+        'quantity' => '1.0000', 'unit_price' => '20.0000', 'line_total' => '20.0000',
+    ]);
+
+    app(OrderService::class)->transition($order, OrderStatus::Delivered, $actor);
+    $invoice = SalesInvoice::query()->where('order_id', $order->id)->firstOrFail();
+    expect($invoice->paid_total)->toBe('0.0000')
+        ->and($context['usd_cash']->fresh()->balance)->toBe('0.0000')
+        ->and($level->fresh()->quantity)->toBe('1.0000')
+        ->and($level->fresh()->valuation_value)->toBe('6.0000');
+
+    $key = (string) Str::uuid();
+    $service = app(CodCollectionService::class);
+    $first = $service->collectForStore($order, $context['usd_cash'], '8.0000', $actor, $key);
+    $retry = $service->collectForStore($order, $context['usd_cash'], '8.0000', $actor, $key);
+    expect($retry->is($first))->toBeTrue()
+        ->and($invoice->fresh()->paid_total)->toBe('8.0000')
+        ->and($order->fresh()->payment_status)->toBe(PaymentStatus::PartiallyPaid)
+        ->and($context['usd_cash']->fresh()->balance)->toBe('8.0000');
+
+    $service->collectForStore($order, $context['usd_cash'], '12.0000', $actor, (string) Str::uuid());
+    expect($invoice->fresh()->paid_total)->toBe('20.0000')
+        ->and($order->fresh()->payment_status)->toBe(PaymentStatus::Paid)
+        ->and($context['usd_cash']->fresh()->balance)->toBe('20.0000')
+        ->and(SalesInvoice::query()->where('order_id', $order->id)->count())->toBe(1)
+        ->and(StockMovement::query()->where('product_variant_id', $variant->id)->count())->toBe(1);
+
+    app(InventoryService::class)->reserve($variant, $warehouse, '1.0000');
+    $combined = Order::factory()->create([
+        'customer_id' => $customer->id, 'source_warehouse_id' => $warehouse->id,
+        'status' => OrderStatus::Shipped, 'channel' => 'storefront',
+        'payment_method' => PaymentMethod::CashOnDelivery, 'payment_status' => PaymentStatus::Unpaid,
+        'currency' => 'USD', 'subtotal' => '10.0000', 'grand_total' => '10.0000',
+    ]);
+    OrderItem::query()->create([
+        'order_id' => $combined->id, 'product_variant_id' => $variant->id,
+        'product_name' => $variant->product->name, 'sku' => $variant->sku,
+        'quantity' => '1.0000', 'unit_price' => '10.0000', 'line_total' => '10.0000',
+    ]);
+    $combinedKey = (string) Str::uuid();
+    $service->deliverAndCollectForStore($combined, $context['usd_cash'], '10.0000', $actor, $combinedKey);
+    $service->deliverAndCollectForStore($combined, $context['usd_cash'], '10.0000', $actor, $combinedKey);
+    expect($combined->fresh()->status)->toBe(OrderStatus::Delivered)
+        ->and($combined->fresh()->payment_status)->toBe(PaymentStatus::Paid)
+        ->and(SalesInvoice::query()->where('order_id', $combined->id)->count())->toBe(1)
+        ->and($context['usd_cash']->fresh()->balance)->toBe('30.0000')
+        ->and($level->fresh()->quantity)->toBe('0.0000')
+        ->and(StockMovement::query()->where('product_variant_id', $variant->id)->count())->toBe(2);
 });
 
 test('cancelling an undelivered order releases its reservation without reducing stock', function () {
@@ -228,10 +335,20 @@ test('COD collection remains in courier custody until an actual treasury transfe
     ]);
 
     app(OrderService::class)->transition($order, OrderStatus::Delivered, $actor);
-    $collection = app(CodCollectionService::class)->collect($order, $courier, $actor, 'COD-RECEIPT-1');
-    $retry = app(CodCollectionService::class)->collect($order, $courier, $actor, 'COD-RECEIPT-1');
+    expect(fn () => app(CodCollectionService::class)->collectForAssignedCourier($order, $actor))
+        ->toThrow(DomainException::class, 'لا يوجد تسليم مؤكد لمندوب نشط');
+    $courierPerson = Courier::query()->create(['name' => 'مندوب التحصيل', 'phone' => '0933000000']);
+    $courierPerson->treasuryAccounts()->attach($courier->id, ['currency_code' => 'USD']);
+    $batch = DeliveryBatch::query()->create(['batch_number' => 'DLV-COD-TEST', 'courier_id' => $courierPerson->id, 'status' => 'dispatched', 'created_by' => $actor->id]);
+    $assignment = DeliveryAssignment::query()->create([
+        'order_id' => $order->id, 'active_order_id' => $order->id, 'courier_id' => $courierPerson->id,
+        'delivery_batch_id' => $batch->id, 'status' => 'confirmed',
+    ]);
+    $collection = app(CodCollectionService::class)->collectForAssignedCourier($order, $actor);
+    $retry = app(CodCollectionService::class)->collect($order, $courier, $actor, 'DLV-'.$assignment->id);
 
-    expect($retry->is($collection))->toBeTrue()
+    expect($collection->reference)->toBe('DLV-'.$assignment->id)
+        ->and($retry->is($collection))->toBeTrue()
         ->and($order->fresh()->payment_status)->toBe(PaymentStatus::Paid)
         ->and($courier->fresh()->balance)->toBe('20.0000')
         ->and($context['usd_cash']->fresh()->balance)->toBe('0.0000');

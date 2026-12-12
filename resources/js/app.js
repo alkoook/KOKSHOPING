@@ -1,4 +1,47 @@
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const approvedConfirmations = new WeakSet();
+
+document.addEventListener('click', (event) => {
+    const trigger = event.target.closest?.('[data-kok-confirm]');
+    if (! trigger || ! trigger.closest('.admin-body') || approvedConfirmations.has(trigger)) {
+        return;
+    }
+    if (trigger.matches('button[type="submit"], button:not([type])') && trigger.closest('form')) {
+        return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.dispatchEvent(new CustomEvent('kok:confirm', { detail: {
+        message: trigger.dataset.kokConfirm,
+        trigger,
+        proceed: () => {
+            approvedConfirmations.add(trigger);
+            trigger.click();
+            approvedConfirmations.delete(trigger);
+        },
+    } }));
+}, true);
+
+document.addEventListener('submit', (event) => {
+    const form = event.target;
+    const trigger = event.submitter;
+    if (! trigger?.hasAttribute('data-kok-confirm') || ! form.closest('.admin-body') || approvedConfirmations.has(form)) {
+        return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.dispatchEvent(new CustomEvent('kok:confirm', { detail: {
+        message: trigger.dataset.kokConfirm,
+        trigger,
+        proceed: () => {
+            approvedConfirmations.add(form);
+            form.requestSubmit(trigger);
+            approvedConfirmations.delete(form);
+        },
+    } }));
+}, true);
 const precisePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
 const revealSelector = '[data-store-reveal], .store-product-card, .store-category-card, .store-cart-item';
 

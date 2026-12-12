@@ -256,6 +256,9 @@ class Form extends Component
         }, attempts: 3);
 
         session()->flash('success', $this->productId ? 'تم تحديث المنتج.' : 'تم إنشاء المنتج.');
+        if ($product === null) {
+            session()->flash('product_created', true);
+        }
         $this->dispatch('kok-toast', type: 'success', message: $this->productId ? 'تم تحديث المنتج.' : 'تم إنشاء المنتج.');
         $this->redirectRoute('admin.products.edit', ['product' => $savedProduct], navigate: true);
     }

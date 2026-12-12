@@ -183,6 +183,9 @@ return new class extends Migration
             $table->string('status', 30)->default('draft');
             $table->decimal('total', 20, 4)->default(0);
             $table->decimal('refund_total', 20, 4)->default(0);
+            $table->decimal('refund_liability', 20, 4)->default(0);
+            $table->foreignId('journal_entry_id')->nullable()->unique()->constrained('journal_entries')->restrictOnDelete();
+            $table->char('request_payload_hash', 64)->nullable();
             $table->uuid('request_key')->unique();
             $table->text('reason')->nullable();
             $table->foreignId('created_by')->constrained('users')->restrictOnDelete();
@@ -203,6 +206,9 @@ return new class extends Migration
             $table->decimal('line_total', 20, 4);
             $table->decimal('unit_cost_snapshot', 20, 4)->default(0);
             $table->decimal('line_cost', 20, 4)->default(0);
+            $table->string('disposition', 20)->default('sellable');
+            $table->decimal('functional_cost', 20, 4)->nullable();
+            $table->decimal('tax_total', 20, 4)->default(0);
             $table->timestamps();
 
             $table->unique(['sales_return_id', 'sales_invoice_item_id'], 'sales_return_item_unique');

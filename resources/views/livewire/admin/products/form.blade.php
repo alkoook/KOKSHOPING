@@ -1,6 +1,18 @@
 <div class="space-y-6">
     <x-page-header :title="$productId ? 'تعديل المنتج' : 'منتج جديد'" description="إدارة معلومات المنتج وصوره وخياراته."><a href="{{ route('admin.products.index') }}" wire:navigate class="kok-btn kok-btn-secondary">العودة للمنتجات</a></x-page-header>
 
+    @if(session('product_created'))
+        <section class="kok-card p-5" role="status" aria-live="polite">
+            <h2 class="font-black">تم إنشاء المنتج بنجاح</h2>
+            <p class="mt-1 text-sm text-[var(--kok-muted)]">يمكنك الآن إضافة الصور والخيارات، أو البدء بمنتج جديد.</p>
+            <div class="mt-4 flex flex-wrap gap-2">
+                <a href="#product-media" class="kok-btn kok-btn-primary">إكمال الصور والخيارات</a>
+                <a href="{{ route('admin.products.create') }}" wire:navigate class="kok-btn kok-btn-secondary">إضافة منتج آخر</a>
+                <a href="{{ route('admin.products.index') }}" wire:navigate class="kok-btn kok-btn-secondary">العودة للمنتجات</a>
+            </div>
+        </section>
+    @endif
+
     <form wire:submit="save" class="space-y-6">
         <section class="kok-card grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3">
             <div class="md:col-span-2 xl:col-span-3"><h2 class="font-black">البيانات الأساسية</h2></div>
@@ -84,7 +96,7 @@
                     @endforeach
                 </section>
             @endif
-        <section class="kok-card p-5" x-data="{
+        <section id="product-media" class="kok-card p-5" x-data="{
             remainingImages: {{ max(0, 11 - $product->images->count()) }}, hasPrimaryImage: @js($product->images->contains('is_primary')),
             uploading: false, uploadTarget: '', progress: 0, completed: 0, queueLength: 0, uploadError: '',
             async uploadImages(event, property, action) {
@@ -169,7 +181,7 @@
                     <p x-cloak x-show="uploadError" x-text="uploadError" role="alert" class="text-sm text-red-600"></p>
                 </form>
             </div>
-            <div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">@foreach($product->images as $image)<article wire:key="product-image-{{ $image->id }}" class="overflow-hidden rounded-xl border"><img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text }}" class="aspect-square w-full object-cover"><div class="flex flex-wrap gap-2 p-3">@if($image->is_primary)<span class="kok-badge text-amber-600">رئيسية</span>@else<button type="button" wire:click="setPrimaryImage({{ $image->id }})" class="kok-btn kok-btn-secondary">اجعلها رئيسية</button>@endif<button type="button" wire:click="deleteImage({{ $image->id }})" wire:confirm="حذف الصورة من التخزين؟" class="kok-btn kok-btn-danger">حذف</button></div></article>@endforeach</div>
+            <div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">@foreach($product->images as $image)<article wire:key="product-image-{{ $image->id }}" class="overflow-hidden rounded-xl border"><img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text }}" class="aspect-square w-full object-cover"><div class="flex flex-wrap gap-2 p-3">@if($image->is_primary)<span class="kok-badge text-amber-600">رئيسية</span>@else<button type="button" wire:click="setPrimaryImage({{ $image->id }})" class="kok-btn kok-btn-secondary">اجعلها رئيسية</button>@endif<button type="button" wire:click="deleteImage({{ $image->id }})" data-kok-confirm="حذف الصورة من التخزين؟" class="kok-btn kok-btn-danger">حذف</button></div></article>@endforeach</div>
         </section>
 
         <section class="kok-card p-5">

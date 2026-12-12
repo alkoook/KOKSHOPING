@@ -23,7 +23,7 @@
             <label class="kok-field"><span class="kok-label">تاريخ القيد *</span><input type="date" wire:model="openingDate" class="kok-input">@error('openingDate')<span role="alert" class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
             <label class="kok-field"><span class="kok-label">حساب حقوق الملكية المقابل *</span><select wire:model="openingAccountId" class="kok-input"><option value="">اختر الحساب المعتمد</option>@foreach($openingAccounts as $account)<option value="{{ $account->id }}">{{ $account->code }} — {{ $account->name }}</option>@endforeach</select>@error('openingAccountId')<span role="alert" class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
             <label class="kok-field md:col-span-2"><span class="kok-label">مرجع الجرد والتحقق من التكلفة *</span><input wire:model="openingNote" class="kok-input" placeholder="رقم محضر الجرد ومصدر تكلفة الوحدة">@error('openingNote')<span role="alert" class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
-            <div class="md:col-span-3"><button class="kok-btn kok-btn-primary" wire:confirm="اعتماد الجرد والتكلفة وإنشاء قيد افتتاحي دائم؟" wire:loading.attr="disabled">اعتماد الرصيد والقيد</button></div>
+            <div class="md:col-span-3"><button class="kok-btn kok-btn-primary" data-kok-confirm="اعتماد الجرد والتكلفة وإنشاء قيد افتتاحي دائم؟" wire:loading.attr="disabled">اعتماد الرصيد والقيد</button></div>
         </form>
     @endif
     @can('accounting.accounts.manage')

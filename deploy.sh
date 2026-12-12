@@ -25,6 +25,8 @@ cd "$APP_DIR"
 [[ "$KOKILO_BACKUP_FILE" == /* && "$KOKILO_BACKUP_FILE" != "$WEB_ROOT"/* ]] || fail 'يجب أن تكون النسخة الاحتياطية بمسار مطلق خارج public_html.'
 [[ -n "$(find "$KOKILO_BACKUP_FILE" -maxdepth 0 -type f -mmin -1440 -print)" ]] || fail 'النسخة الاحتياطية أقدم من 24 ساعة؛ أنشئ نسخة جديدة وتحقق منها.'
 
+[[ "${KOKILO_APPROVE_SCHEMA_CONSOLIDATION:-}" == 1 ]] || fail 'Schema consolidation requires explicit operator approval and a verified migration reconciliation plan before deployment.'
+
 git fetch --prune origin "$BRANCH"
 git merge-base --is-ancestor HEAD FETCH_HEAD || fail 'فرع الخادم يحتوي تعديلات/commits غير موجودة في origin؛ لن يُنشر إصدار مختلط.'
 [[ "$(tr -d '\r\n' < public/build/.kokilo-commit)" == "$(git rev-parse FETCH_HEAD)" ]] || fail 'أصول Vite المرفوعة لا تطابق آخر commit للفرع.'

@@ -4,6 +4,8 @@ namespace App\Livewire\Storefront;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\Promotion;
+use App\Services\PromotionPricingService;
 use App\Services\StorefrontSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -12,7 +14,7 @@ use Livewire\Component;
 
 class Home extends Component
 {
-    public function render(StorefrontSettings $settings): View
+    public function render(StorefrontSettings $settings, PromotionPricingService $pricing): View
     {
         $brandNameKey = app()->isLocale('ar') ? 'brand.name.ar' : 'brand.name.en';
         $brandName = $settings->get($brandNameKey, $settings->get('store.name', 'KOKILO'));
@@ -30,19 +32,25 @@ class Home extends Component
             ->get();
         $featuredProducts = Product::query()->published()->withStorefrontCardData()
             ->where('is_featured', true)->latest('published_at')->limit(8)->get();
-        $offerProducts = Product::query()->published()->withStorefrontCardData()
-            ->whereNotNull('compare_at_price')->whereColumn('compare_at_price', '>', 'price')
+        $currency = $settings->get('currency.default', 'USD') ?: 'USD';
+        $offerProducts = $pricing->filterProductsWithOffers(Product::query()->published()->withStorefrontCardData(), $currency)
             ->latest('published_at')->limit(8)->get();
         $newProducts = Product::query()->published()->withStorefrontCardData()
             ->latest('published_at')->latest('id')->limit(8)->get();
+        $featuredPromotion = Promotion::query()->available(now()->toDateTimeString())->publiclyBrowsable()
+            ->where('show_on_home', true)
+            ->where(fn (Builder $query): Builder => $query->whereNull('currency_code')->orWhere('currency_code', $currency))
+            ->with(['product', 'variant.product', 'category'])
+            ->orderByDesc('priority')->orderBy('id')->first();
 
         return view('livewire.storefront.home', [
             'categories' => $categories,
             'featuredProducts' => $featuredProducts,
             'offerProducts' => $offerProducts,
+            'featuredPromotion' => $featuredPromotion,
             'newProducts' => $newProducts,
             'brandDisplayName' => $brandName,
-            'currency' => $settings->get('currency.default', 'USD'),
+            'currency' => $currency,
             'settings' => $settings->all(),
         ])
             ->layout('layouts.store', [

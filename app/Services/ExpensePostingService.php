@@ -12,6 +12,7 @@ use App\Enums\SettlementDirection;
 use App\Enums\TreasuryAccountType;
 use App\Models\Account;
 use App\Models\AccountingConfiguration;
+use App\Models\CourierFinancialAdjustment;
 use App\Models\ExchangeRate;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
@@ -143,6 +144,50 @@ class ExpensePostingService
             ], request: request());
 
             return $lockedExpense->refresh();
+        }, attempts: 3);
+    }
+
+    public function postCourierFee(Expense $expense, TreasuryAccount $custody, CourierFinancialAdjustment $adjustment, User $actor): Expense
+    {
+        if (! $actor->can('delivery.settle') || ! $actor->can('expenses.manage') || ! $actor->can('accounting.treasury.manage')) {
+            throw new DomainException('اعتماد أجر المندوب يتطلب صلاحيات التسوية والمصروفات والخزينة.');
+        }
+
+        return DB::transaction(function () use ($expense, $custody, $adjustment, $actor): Expense {
+            $locked = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+            $fee = CourierFinancialAdjustment::query()->lockForUpdate()->findOrFail($adjustment->id);
+            if ($fee->kind !== 'fee' || $fee->status !== 'pending' || $fee->expense_category_id !== $locked->expense_category_id
+                || $fee->currency_code !== $locked->currency || $fee->syp_denomination !== $locked->syp_denomination?->value
+                || bccomp((string) $fee->amount, (string) $locked->amount, 4) !== 0
+                || ! DB::table('courier_treasury_accounts')->where('courier_id', $fee->courier_id)->where('treasury_account_id', $custody->id)->exists()) {
+                throw new DomainException('مسودة أجر المندوب لا تطابق تعديل الدفعة المعتمد للمراجعة.');
+            }
+            if ($locked->status === DocumentStatus::Posted) {
+                if ($locked->treasury_movement_id === null || $locked->journal_entry_id === null
+                    || $locked->treasuryMovement?->treasury_account_id !== $custody->id) {
+                    throw new DomainException('مستند أجر المندوب المرحّل يفتقد روابطه المالية.');
+                }
+
+                return $locked;
+            }
+            $category = ExpenseCategory::query()->lockForUpdate()->findOrFail($locked->expense_category_id);
+            $account = $category->ledger_account_id === null ? null : Account::query()->lockForUpdate()->find($category->ledger_account_id);
+            $source = TreasuryAccount::query()->lockForUpdate()->findOrFail($custody->id);
+            if ($locked->status !== DocumentStatus::Draft || $locked->journal_entry_id !== null || $locked->treasury_movement_id !== null
+                || ! $category->is_active || $account === null || ! $account->is_active || $account->type !== AccountType::Expense
+                || $account->normal_balance !== NormalBalance::Debit || ! $account->allows_posting || $account->is_control_account || $account->children()->exists()
+                || ! $source->is_active || $source->type !== TreasuryAccountType::Courier || $source->fund_ownership !== FundOwnership::Platform
+                || $source->currency_code !== $locked->currency || bccomp((string) $locked->amount, '0', 4) <= 0) {
+                throw new DomainException('أجر المندوب يتطلب مسودة صحيحة وتصنيف مصروف مرتبطاً وحساب عهدة نشطاً بنفس العملة.');
+            }
+            $movement = $this->treasury->withdraw($source, (string) $locked->amount, $locked->expense_date->toDateString(), $account, $actor,
+                Uuid::uuid5(Uuid::NAMESPACE_DNS, 'courier-fee-expense:'.$locked->id)->toString(), $locked->syp_denomination,
+                'أجر مندوب '.$locked->expense_number, $locked);
+            $locked->update(['status' => DocumentStatus::Posted, 'treasury_movement_id' => $movement->id,
+                'journal_entry_id' => $movement->journal_entry_id, 'posted_by' => $actor->id, 'posted_at' => now()]);
+            $this->audit->record('expense.posted_courier_fee', $locked, $actor, newValues: ['treasury_movement_id' => $movement->id, 'amount' => $locked->amount], request: request());
+
+            return $locked->refresh();
         }, attempts: 3);
     }
 

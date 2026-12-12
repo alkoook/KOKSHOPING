@@ -31,6 +31,19 @@
         <p class="mt-3 text-xs text-slate-500 dark:text-slate-400">يظل USD اقتراحاً إعدادياً فقط إلى أن يختاره مسؤول مخول ويحفظه. الحفظ لا يفعّل المحاسبة، وبعد التفعيل لا يمكن تغيير العملة الوظيفية.</p>
     </section>
 
+    <section class="kok-card space-y-3 p-5" aria-labelledby="merchant-accounting-setup">
+        <h2 id="merchant-accounting-setup" class="font-black">ابدأ بخطوات بسيطة</h2>
+        <ol class="list-inside list-decimal space-y-1 text-sm text-[var(--kok-muted)]">
+            <li>جهّز الحسابات القياسية الناقصة؛ لن يضيف النظام أي رصيد أو سعر صرف.</li>
+            <li>اختر العملة الوظيفية وافتح فترة مالية تغطي تاريخ العمل، ثم فعّل المحاسبة صراحةً.</li>
+            <li>يمكنك البدء برأس مال صفري وشراء المخزون على حساب المورد. الإيداعات اللاحقة تُسجّل من الخزينة بحساب مقابل واضح.</li>
+        </ol>
+        @can('accounting.configuration.manage')
+            <button type="button" wire:click="provisionStandardAccounts" data-kok-confirm="إنشاء الحسابات القياسية الناقصة وربطها دون أرصدة أو قيود؟" wire:loading.attr="disabled" class="kok-btn kok-btn-primary">تجهيز الحسابات القياسية</button>
+        @endcan
+        @error('standardSetup')<p role="alert" class="text-sm text-red-700 dark:text-red-300">{{ $message }}</p>@enderror
+    </section>
+
     <div class="grid gap-6 xl:grid-cols-2">
         @can('accounting.accounts.manage')
             <form wire:submit="createAccount" class="kok-card grid gap-4 p-5 sm:grid-cols-2">
@@ -65,10 +78,10 @@
                 <form wire:submit="reopenPeriod" class="grid gap-3 rounded-xl border border-[var(--kok-border)] p-3 sm:grid-cols-2">
                     <label class="kok-field"><span class="kok-label">فترة مغلقة لإعادة الفتح</span><select wire:model="periodReopenId" class="kok-input" required><option value="">اختر الفترة</option>@foreach($periods->where('status', \App\Enums\FinancialPeriodStatus::Closed) as $closedPeriod)<option value="{{ $closedPeriod->id }}">{{ $closedPeriod->name }}</option>@endforeach</select>@error('periodReopenId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
                     <label class="kok-field"><span class="kok-label">سبب إعادة الفتح الموثق</span><input wire:model="periodReopenReason" class="kok-input" minlength="10" maxlength="500" required>@error('periodReopenReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
-                    <button class="kok-btn kok-btn-danger sm:col-span-2" wire:confirm="هل تؤكد إعادة فتح الفترة المغلقة؟ سيُسجّل السبب في سجل التدقيق." wire:loading.attr="disabled">إعادة فتح الفترة</button>
+                    <button class="kok-btn kok-btn-danger sm:col-span-2" data-kok-confirm="هل تؤكد إعادة فتح الفترة المغلقة؟ سيُسجّل السبب في سجل التدقيق." wire:loading.attr="disabled">إعادة فتح الفترة</button>
                 </form>
             @endcan
-            <div class="space-y-2">@forelse($periods as $period)<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--kok-border)] p-3 text-sm"><div><strong>{{ $period->name }}</strong><p class="text-xs text-[var(--kok-muted)]" dir="ltr">{{ $period->starts_on->format('Y-m-d') }} — {{ $period->ends_on->format('Y-m-d') }}</p></div><div class="flex items-center gap-2"><span class="kok-badge">{{ match($period->status) { \App\Enums\FinancialPeriodStatus::Open => 'مفتوحة', \App\Enums\FinancialPeriodStatus::SoftClosed => 'إغلاق مبدئي', \App\Enums\FinancialPeriodStatus::Closed => 'مغلقة' } }}</span>@can('accounting.periods.manage')@if($period->status === \App\Enums\FinancialPeriodStatus::Open)<button type="button" class="kok-btn kok-btn-secondary" wire:click="changePeriodStatus({{ $period->id }}, 'soft_closed')" wire:confirm="تأكيد الإغلاق المبدئي للفترة؟">إغلاق مبدئي</button>@elseif($period->status === \App\Enums\FinancialPeriodStatus::SoftClosed)<button type="button" class="kok-btn kok-btn-secondary" wire:click="changePeriodStatus({{ $period->id }}, 'open')" wire:confirm="إعادة فتح الفترة؟">إعادة فتح</button><button type="button" class="kok-btn kok-btn-danger" wire:click="changePeriodStatus({{ $period->id }}, 'closed')" wire:confirm="تأكيد الإغلاق النهائي؟ تتطلب إعادة الفتح لاحقاً صلاحية مستقلة وسبباً موثقاً.">إغلاق نهائي</button>@endif@endcan</div></div>@empty<p class="text-sm text-[var(--kok-muted)]">لا توجد فترة مالية. أنشئ فترة قبل أي ترحيل.</p>@endforelse</div>
+            <div class="space-y-2">@forelse($periods as $period)<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--kok-border)] p-3 text-sm"><div><strong>{{ $period->name }}</strong><p class="text-xs text-[var(--kok-muted)]" dir="ltr">{{ $period->starts_on->format('Y-m-d') }} — {{ $period->ends_on->format('Y-m-d') }}</p></div><div class="flex items-center gap-2"><span class="kok-badge">{{ match($period->status) { \App\Enums\FinancialPeriodStatus::Open => 'مفتوحة', \App\Enums\FinancialPeriodStatus::SoftClosed => 'إغلاق مبدئي', \App\Enums\FinancialPeriodStatus::Closed => 'مغلقة' } }}</span>@can('accounting.periods.manage')@if($period->status === \App\Enums\FinancialPeriodStatus::Open)<button type="button" class="kok-btn kok-btn-secondary" wire:click="changePeriodStatus({{ $period->id }}, 'soft_closed')" data-kok-confirm="تأكيد الإغلاق المبدئي للفترة؟">إغلاق مبدئي</button>@elseif($period->status === \App\Enums\FinancialPeriodStatus::SoftClosed)<button type="button" class="kok-btn kok-btn-secondary" wire:click="changePeriodStatus({{ $period->id }}, 'open')" data-kok-confirm="إعادة فتح الفترة؟">إعادة فتح</button><button type="button" class="kok-btn kok-btn-danger" wire:click="changePeriodStatus({{ $period->id }}, 'closed')" data-kok-confirm="تأكيد الإغلاق النهائي؟ تتطلب إعادة الفتح لاحقاً صلاحية مستقلة وسبباً موثقاً.">إغلاق نهائي</button>@endif@endcan</div></div>@empty<p class="text-sm text-[var(--kok-muted)]">لا توجد فترة مالية. أنشئ فترة قبل أي ترحيل.</p>@endforelse</div>
         </section>
     </div>
 
@@ -86,7 +99,7 @@
                     </div>
                     <label class="block text-sm text-slate-700 dark:text-slate-200">
                         <span class="sr-only">حساب {{ $mapping['label'] }}</span>
-                        <select wire:model="accountSelections.{{ $mapping['purpose'] }}" class="block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                        <select wire:model.live="accountSelections.{{ $mapping['purpose'] }}" class="block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
                             <option value="">{{ $mapping['account'] ? 'الحساب الحالي: '.$mapping['account']->code.' — '.$mapping['account']->name : 'اختر حساباً موجوداً' }}</option>
                             @foreach ($accounts as $account)
                                 <option value="{{ $account->id }}">{{ $account->code }} — {{ $account->name }} ({{ $account->type->value }}/{{ $account->normal_balance->value }}){{ ! $account->is_active ? ' — غير نشط' : '' }}{{ ! $account->allows_posting ? ' — رقابي/غير مباشر' : '' }}{{ $account->children->isNotEmpty() ? ' — حساب أب' : '' }}</option>

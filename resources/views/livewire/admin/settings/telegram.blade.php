@@ -13,4 +13,5 @@
         <div class="flex flex-wrap gap-2 md:col-span-2"><button class="kok-btn kok-btn-primary" wire:loading.attr="disabled">حفظ إعدادات Telegram</button><button type="button" class="kok-btn kok-btn-secondary" wire:click="testConnection" wire:loading.attr="disabled">فحص الاتصال</button><button type="button" class="kok-btn kok-btn-secondary" wire:click="sendTest" wire:loading.attr="disabled">إرسال رسالة اختبار</button></div>
     </form>
     <p role="status" class="text-sm text-[var(--kok-muted)]">{{ $status }}</p>
+    <p role="status" class="text-sm {{ $queueWorkerActive ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300' }}">{{ $queueWorkerActive ? 'عامل الإشعارات الخلفية نشط.' : 'عامل الإشعارات الخلفية غير نشط. لن تُرسل إشعارات الطلبات حتى يعمل cron والصف.' }}</p>
 </section>

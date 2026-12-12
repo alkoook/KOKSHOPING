@@ -92,7 +92,19 @@
         </section>
     @endif
 
-    @if($offerSpotlight)
+    @if($featuredPromotion)
+        @php
+            $promotionProduct = $featuredPromotion->scope === 'variant' ? $featuredPromotion->variant?->product : $featuredPromotion->product;
+            $promotionUrl = $promotionProduct ? route('storefront.products.show', $promotionProduct) : ($featuredPromotion->category ? route('storefront.categories.show', $featuredPromotion->category) : route('storefront.offers'));
+        @endphp
+        <section class="store-shell store-offer-feature store-campaign-feature" data-store-reveal aria-labelledby="store-campaign-title">
+            <div class="store-offer-feature-copy"><span class="store-offer-feature-mark store-four-star" aria-hidden="true"></span><h2 id="store-campaign-title">{{ $featuredPromotion->title }}</h2>@if($featuredPromotion->description)<p>{{ $featuredPromotion->description }}</p>@endif
+                @if($featuredPromotion->ends_at)<time datetime="{{ $featuredPromotion->ends_at->toIso8601String() }}" class="store-campaign-countdown" x-data="{ remaining: '', timer: null, update() { const minutes = Math.max(0, Math.ceil((Date.parse(@js($featuredPromotion->ends_at->toIso8601String())) - Date.now()) / 60000)); this.remaining = minutes > 0 ? `ينتهي خلال ${Math.floor(minutes / 1440)} يوم و${Math.floor((minutes % 1440) / 60)} ساعة` : 'انتهى العرض' }, init() { this.update(); this.timer = setInterval(() => this.update(), 60000) }, destroy() { clearInterval(this.timer) } }" x-text="remaining">ينتهي {{ $featuredPromotion->ends_at->timezone(config('app.business_timezone'))->format('Y/m/d H:i') }}</time>@endif
+                <a href="{{ $promotionUrl }}" wire:navigate class="store-btn store-btn-secondary">اكتشف العرض <x-storefront.icon name="arrow" /></a>
+            </div>
+            <a href="{{ $promotionUrl }}" wire:navigate class="store-offer-feature-media" aria-label="{{ $featuredPromotion->title }}">@if($featuredPromotion->image_path)<img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($featuredPromotion->image_path) }}" alt="{{ $featuredPromotion->title }}" loading="lazy" decoding="async">@elseif($promotionProduct?->images?->first())<img src="{{ \Illuminate\Support\Facades\Storage::disk($promotionProduct->images->first()->disk)->url($promotionProduct->images->first()->path) }}" alt="{{ $promotionProduct->name }}" loading="lazy" decoding="async">@endif</a>
+        </section>
+    @elseif($offerSpotlight)
         <section class="store-shell store-offer-feature" data-store-reveal aria-labelledby="store-offer-feature-title">
             <div class="store-offer-feature-copy"><span class="store-offer-feature-mark store-four-star" aria-hidden="true"></span><h2 id="store-offer-feature-title">عرض يستحق نظرة أقرب</h2><p>{{ $offerSpotlight->name }}</p><x-storefront.price :amount="$offerSpotlight->storefrontPrice()" :currency="$currency" :compare-at="$offerSpotlight->compare_at_price" /><a href="{{ route('storefront.products.show', $offerSpotlight) }}" wire:navigate class="store-btn store-btn-secondary">شاهد المنتج <x-storefront.icon name="arrow" /></a></div>
             <a href="{{ route('storefront.products.show', $offerSpotlight) }}" wire:navigate class="store-offer-feature-media" aria-label="تفاصيل {{ $offerSpotlight->name }}">

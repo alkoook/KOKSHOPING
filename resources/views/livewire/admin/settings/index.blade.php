@@ -84,12 +84,22 @@
         <section id="payments" class="kok-card grid gap-4 p-5 md:grid-cols-2">
             <div class="md:col-span-2"><h2 class="font-black">تعليمات الدفع</h2></div>
             <label class="kok-field"><span class="kok-label">استقبال دفعات شام كاش</span><select wire:model="storefront.sham_cash_enabled" class="kok-input"><option value="1">مفعّل</option><option value="0">معطّل</option></select>@error('storefront.sham_cash_enabled')<small class="text-red-600">{{ $message }}</small>@enderror</label>
-            <label class="kok-field"><span class="kok-label">الدفع عند التسليم</span><select wire:model="storefront.cod_enabled" class="kok-input"><option value="1">مفعّل عند تهيئة عهدة مندوب</option><option value="0">معطّل</option></select>@error('storefront.cod_enabled')<small class="text-red-600">{{ $message }}</small>@enderror</label>
+            <label class="kok-field"><span class="kok-label">الدفع عند التسليم</span><select wire:model="storefront.cod_enabled" class="kok-input"><option value="1">مفعّل عند تهيئة صندوق متجر</option><option value="0">معطّل</option></select>@error('storefront.cod_enabled')<small class="text-red-600">{{ $message }}</small>@enderror</label>
             <label class="kok-field"><span class="kok-label">وجهة التحويل في Sham Cash</span><input wire:model="storefront.sham_cash_destination" dir="ltr" class="kok-input"><small>إذا بقيت فارغة، يتوقف إنشاء الطلبات بوضوح.</small></label>
             <label class="kok-field"><span class="kok-label">خزينة ShamCash (USD)</span><select wire:model="storefront.sham_cash_treasury_account_id_usd" class="kok-input"><option value="">اختر الخزينة</option>@foreach($treasuryAccounts->where('currency_code', 'USD') as $account)<option value="{{ $account->id }}">{{ $account->name }} — {{ $account->ledgerAccount?->code }}</option>@endforeach</select>@error('storefront.sham_cash_treasury_account_id_usd')<small class="text-red-600">{{ $message }}</small>@enderror</label>
             <label class="kok-field"><span class="kok-label">خزينة ShamCash (SYP)</span><select wire:model="storefront.sham_cash_treasury_account_id_syp" class="kok-input"><option value="">اختر الخزينة</option>@foreach($treasuryAccounts->where('currency_code', 'SYP') as $account)<option value="{{ $account->id }}">{{ $account->name }} — {{ $account->ledgerAccount?->code }}</option>@endforeach</select>@error('storefront.sham_cash_treasury_account_id_syp')<small class="text-red-600">{{ $message }}</small>@enderror</label>
             <label class="kok-field"><span class="kok-label">حساب Customer Advances</span><select wire:model="storefront.customer_advances_account_id" class="kok-input"><option value="">اختر الحساب</option>@foreach($customerAdvanceAccounts as $account)<option value="{{ $account->id }}">{{ $account->code }} — {{ $account->name }}</option>@endforeach</select>@error('storefront.customer_advances_account_id')<small class="text-red-600">{{ $message }}</small>@enderror</label>
             <label class="kok-field"><span class="kok-label">تعليمات الدفع</span><textarea wire:model="storefront.sham_cash_instructions" rows="3" class="kok-input"></textarea></label>
+            @foreach(['Usd' => 'USD', 'Syp' => 'SYP'] as $suffix => $currencyCode)
+                @php $assetName = 'shamCashQr'.$suffix; @endphp
+                <div class="kok-field space-y-2">
+                    <span class="kok-label">رمز دفع شام كاش {{ $currencyCode }}</span>
+                    @if($assetPreviews[$assetName])<img src="{{ $assetPreviews[$assetName] }}" alt="رمز دفع شام كاش {{ $currencyCode }}" class="max-h-40 w-auto max-w-full object-contain" loading="lazy">@endif
+                    <input type="file" wire:model="{{ $assetName }}Upload" accept="image/png,image/jpeg,image/webp" class="kok-input">
+                    @error($assetName.'Upload')<small class="text-red-600">{{ $message }}</small>@enderror
+                    @if($assetPreviews[$assetName])<button type="button" wire:click="removeAsset('{{ $assetName }}')" data-kok-confirm="هل تريد حذف رمز الدفع {{ $currencyCode }}؟" class="kok-btn kok-btn-secondary">حذف الرمز</button>@endif
+                </div>
+            @endforeach
         </section>
 
         <section id="marketing" class="kok-card grid gap-4 p-5 md:grid-cols-2">

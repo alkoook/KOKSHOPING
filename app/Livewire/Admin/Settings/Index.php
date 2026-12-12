@@ -85,6 +85,10 @@ class Index extends Component
 
     public mixed $openGraphImageUpload = null;
 
+    public mixed $shamCashQrUsdUpload = null;
+
+    public mixed $shamCashQrSypUpload = null;
+
     /** @var array<string, string> */
     public array $invoiceSettings = [];
 
@@ -224,6 +228,8 @@ class Index extends Component
             'brandIconUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'dimensions:ratio=1/1', 'max:2048'],
             'faviconUpload' => ['nullable', 'image', 'mimes:png', 'dimensions:ratio=1/1', 'max:1024'],
             'openGraphImageUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:5120'],
+            'shamCashQrUsdUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+            'shamCashQrSypUpload' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
             'invoiceSettings.seller_name' => ['nullable', 'string', 'max:255'],
             'invoiceSettings.seller_address' => ['nullable', 'string', 'max:1000'],
             'invoiceSettings.seller_phone' => ['nullable', 'string', 'max:40'],
@@ -323,6 +329,8 @@ class Index extends Component
                 'brandIconUpload' => 'icon',
                 'faviconUpload' => 'favicon',
                 'openGraphImageUpload' => 'ogImage',
+                'shamCashQrUsdUpload' => 'shamCashQrUsd',
+                'shamCashQrSypUpload' => 'shamCashQrSyp',
             ] as $uploadProperty => $assetName) {
                 if ($this->{$uploadProperty} === null) {
                     continue;
@@ -399,7 +407,7 @@ class Index extends Component
             }
         }
 
-        $this->reset(['primaryLogoUpload', 'darkLogoUpload', 'brandIconUpload', 'faviconUpload', 'openGraphImageUpload', 'invoiceLogoUpload', 'invoiceAlternateLogoUpload', 'invoiceSignatureUpload', 'invoiceStampUpload']);
+        $this->reset(['primaryLogoUpload', 'darkLogoUpload', 'brandIconUpload', 'faviconUpload', 'openGraphImageUpload', 'shamCashQrUsdUpload', 'shamCashQrSypUpload', 'invoiceLogoUpload', 'invoiceAlternateLogoUpload', 'invoiceSignatureUpload', 'invoiceStampUpload']);
 
         session()->flash('theme_mode', $validated['preferredTheme']);
         session()->flash('success', 'تم حفظ الإعدادات.');
@@ -524,6 +532,8 @@ class Index extends Component
             'icon' => $publicSettings['brand.icon_url'] ?? null,
             'favicon' => $publicSettings['brand.favicon_url'] ?? null,
             'ogImage' => $publicSettings['brand.og_image_url'] ?? null,
+            'shamCashQrUsd' => $publicSettings['storefront.sham_cash_qr_url_usd'] ?? null,
+            'shamCashQrSyp' => $publicSettings['storefront.sham_cash_qr_url_syp'] ?? null,
         ];
 
         $invoiceAssetPreviews = [];

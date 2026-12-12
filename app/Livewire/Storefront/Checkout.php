@@ -24,6 +24,8 @@ class Checkout extends Component
 
     public string $address = '';
 
+    public string $customerNotes = '';
+
     public ?int $shippingMethodId = null;
 
     public ?int $shippingAreaId = null;
@@ -59,6 +61,7 @@ class Checkout extends Component
             'name' => ['required', 'string', 'max:120', 'regex:/^\s*\S+\s+\S+\s+\S+(?:\s+\S+)*\s*$/u'],
             'phone' => ['required', 'string', 'max:40'],
             'address' => ['required', 'string', 'min:8', 'max:500'],
+            'customerNotes' => ['nullable', 'string', 'max:1000'],
             'shippingMethodId' => ['required', 'integer'],
             'shippingAreaId' => ['required', 'integer'],
             'paymentReference' => ['required_if:paymentMethod,sham_cash', 'nullable', 'string', 'min:4', 'max:120'],
@@ -102,6 +105,7 @@ class Checkout extends Component
                 'name' => $validated['name'],
                 'phone' => $validated['phone'],
                 'address' => $validated['address'],
+                'notes' => trim($validated['customerNotes'] ?? '') ?: null,
                 'shipping_method_id' => $validated['shippingMethodId'],
                 'shipping_area_id' => $validated['shippingAreaId'],
                 'payment_reference' => $validated['paymentReference'] ?? null,
@@ -139,7 +143,7 @@ class Checkout extends Component
         if ($this->shippingMethodId !== null && $this->shippingAreaId !== null) {
             try {
                 $shippingFee = $shipping->quote($cart->raw(), $this->shippingMethodId, $this->shippingAreaId)['fee'];
-                $totals['grand_total'] = bcadd($totals['subtotal'], $shippingFee, 4);
+                $totals['grand_total'] = bcadd($totals['grand_total'], $shippingFee, 4);
             } catch (DomainException) {
                 $shippingFee = null;
             }
@@ -152,6 +156,7 @@ class Checkout extends Component
             'shippingFee' => $shippingFee,
             'shamCashDestination' => $settings->get('storefront.sham_cash_destination'),
             'shamCashInstructions' => $settings->get('storefront.sham_cash_instructions'),
+            'shamCashQrUrl' => $settings->get('storefront.sham_cash_qr_url_'.strtolower($totals['currency'])),
             'shamCashAvailable' => $shamCashAvailable,
             'codAvailable' => $codAvailable,
         ])->layout('layouts.store', ['title' => 'إتمام الطلب']);

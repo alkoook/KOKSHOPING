@@ -1,7 +1,8 @@
 <div class="space-y-6">
     <x-page-header :title="$invoice->invoice_number" description="فاتورة بيع قابلة للتتبع: بنود، مخزون، دفعات، مرتجعات، وقيم تكلفة تاريخية.">
         <div class="flex flex-wrap gap-2 print:hidden">
-            <button type="button" x-on:click="window.print()" class="kok-btn kok-btn-secondary">طباعة</button>
+            <button type="button" x-on:click="window.kokiloPrintInvoice('thermal')" class="kok-btn kok-btn-secondary">طباعة حرارية</button>
+            <button type="button" x-on:click="window.kokiloPrintInvoice('a4')" class="kok-btn kok-btn-secondary">طباعة A4</button>
             <a href="{{ route('admin.sales.index') }}" wire:navigate class="kok-btn kok-btn-secondary">العودة</a>
             @if($invoice->status === \App\Enums\DocumentStatus::Draft && auth()->user()->can('sales.create'))
                 <button wire:click="post" wire:loading.attr="disabled" @disabled(! $controlTransferredConfirmed) class="kok-btn kok-btn-primary">اعتماد الفاتورة</button>
@@ -12,7 +13,8 @@
     @error('invoice')<div class="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-600">{{ $message }}</div>@enderror
 
     @if($accountingSummary['entry'])
-        <section class="kok-card grid gap-3 p-4 text-sm sm:grid-cols-2 xl:grid-cols-4" aria-label="الترحيل المحاسبي">
+        <details class="kok-card p-4 text-sm"><summary class="cursor-pointer font-bold">تفاصيل المحاسبة المتقدمة</summary>
+        <section class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="الترحيل المحاسبي">
             <p><span class="text-[var(--kok-muted)]">الحالة المحاسبية:</span> <strong>{{ $accountingSummary['status'] === 'integrity_error' ? 'تعارض يحتاج مراجعة' : ($accountingSummary['status'] === 'reversed' ? 'معكوسة بقيد موثق' : 'مرحّلة') }}</strong></p>
             <p><span class="text-[var(--kok-muted)]">قيد الإيراد والذمم:</span> <strong dir="ltr">{{ $accountingSummary['entry']->entry_number }}</strong></p>
             <p><span class="text-[var(--kok-muted)]">الذمة:</span> <strong>{{ $accountingSummary['receivable']?->item_number ?? 'غير مكتملة' }}</strong></p>
@@ -21,14 +23,14 @@
             <p><span class="text-[var(--kok-muted)]">قيمة الذمم الوظيفية:</span> <strong dir="ltr">{{ number_format((float) $accountingSummary['functional_receivable_amount'], 4) }} {{ $accountingSummary['functional_currency'] }}</strong></p>
             <p><span class="text-[var(--kok-muted)]">الذمم المتبقية:</span> <strong dir="ltr">{{ number_format((float) ($accountingSummary['receivable']?->outstanding_functional_amount ?? 0), 4) }} {{ $accountingSummary['functional_currency'] }}</strong></p>
             @if($accountingSummary['reversal'])<p><span class="text-[var(--kok-muted)]">قيد العكس:</span> <strong dir="ltr">{{ $accountingSummary['reversal']->entry_number }}</strong></p>@endif
-            <p class="text-amber-700 dark:text-amber-300 xl:col-span-4">محاسبة تكلفة البضاعة المباعة (COGS) وأصل المخزون غير مفعّلة في هذه المرحلة.</p>
         </section>
+        </details>
     @elseif($invoice->status !== \App\Enums\DocumentStatus::Draft)
         <section class="kok-card border-amber-500/30 p-4 text-sm" role="status">
             <p class="font-bold">الفاتورة {{ $invoice->status === \App\Enums\DocumentStatus::Cancelled ? 'ملغاة' : 'مرحلة' }} تشغيلياً دون ترحيل محاسبي مرتبط.</p>
             <p class="mt-1 text-[var(--kok-muted)]">سجل تاريخي أو غير مدمج؛ لا ينشأ له قيد رجعي تلقائياً. راجع تاريخه محاسبياً.</p>
             @if($invoice->currency === 'SYP' && $invoice->syp_denomination === null)<p class="mt-1 text-[var(--kok-muted)]">تسمية SYP التاريخية غير محفوظة ولا يجوز استنتاجها.</p>@endif
-            <p class="mt-1 text-amber-700 dark:text-amber-300">محاسبة COGS وأصل المخزون غير مفعّلة في هذه المرحلة.</p>
+            @if(bccomp((string) $invoice->cost_total, '0', 4) > 0)<p class="mt-1 text-amber-700 dark:text-amber-300">التكلفة التاريخية ظاهرة في المستند، لكن لا يوجد قيد مرتبط يثبت أثرها المحاسبي؛ راجع السجل قبل اعتماد الربح.</p>@endif
         </section>
     @elseif($accountingSummary['readiness'] && $invoice->status === \App\Enums\DocumentStatus::Draft)
         <section class="kok-card border-amber-500/30 p-4 text-sm" aria-live="polite">
@@ -38,6 +40,10 @@
                 <p class="mt-1 text-[var(--kok-muted)]">{{ $issue }}</p>
             @endforeach
         </section>
+    @endif
+
+    @if($accountingSummary['cost_posting_status'] === 'missing')
+        <p class="kok-card border-red-500/30 p-4 text-sm text-red-700 dark:text-red-300" role="alert">قيمة تكلفة محفوظة دون سطري تكلفة بضاعة ومخزون متوازنين في قيد الفاتورة. أوقف التسوية واطلب مراجعة محاسبية.</p>
     @endif
 
     @if($accountingSummary['status'] === 'integrity_error')
@@ -52,7 +58,7 @@
     @endif
 
     <section class="kok-card grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-5">
-        <div><p class="text-xs text-[var(--kok-muted)]">الحالة</p><p class="mt-1 font-black">{{ $invoice->status->value }}</p></div>
+        <div><p class="text-xs text-[var(--kok-muted)]">الحالة</p><p class="mt-1 font-black">{{ $invoice->status->label() }}</p></div>
         <div><p class="text-xs text-[var(--kok-muted)]">العميل</p><p class="mt-1 font-black">{{ $invoice->customer?->name ?? 'بيع مباشر' }}</p></div>
         <div><p class="text-xs text-[var(--kok-muted)]">المستودع</p><p class="mt-1 font-black">{{ $invoice->warehouse->name }}</p></div>
         <div><p class="text-xs text-[var(--kok-muted)]">التاريخ</p><p class="mt-1 font-black" dir="ltr">{{ $invoice->invoice_date->format('Y-m-d') }}</p></div>
@@ -71,21 +77,21 @@
     </section>
 
     @if($invoice->status !== \App\Enums\DocumentStatus::Cancelled && auth()->user()->can('sales.create'))
-        <form wire:submit="cancelInvoice" class="kok-card flex flex-col gap-3 border-red-500/25 p-5 sm:flex-row sm:items-end print:hidden"><label class="kok-field flex-1"><span class="kok-label">سبب الإلغاء *</span><input wire:model="cancellationReason" class="kok-input" placeholder="سبب واضح وقابل للتدقيق">@error('cancellationReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label><button class="kok-btn kok-btn-danger" wire:confirm="تأكيد إلغاء الفاتورة؟ سيعكس المخزون إن كانت معتمدة." wire:loading.attr="disabled">إلغاء الفاتورة</button></form>
+        <details name="sales-invoice-action" class="kok-card border-red-500/25 p-5 print:hidden"><summary class="cursor-pointer font-bold">إلغاء الفاتورة</summary><form wire:submit="cancelInvoice" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"><label class="kok-field flex-1"><span class="kok-label">سبب الإلغاء *</span><input wire:model="cancellationReason" class="kok-input" placeholder="سبب واضح وقابل للتدقيق">@error('cancellationReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label><button class="kok-btn kok-btn-danger" data-kok-confirm="تأكيد إلغاء الفاتورة؟ سيعكس المخزون إن كانت معتمدة." wire:loading.attr="disabled">إلغاء الفاتورة</button></form></details>
     @elseif($invoice->status === \App\Enums\DocumentStatus::Cancelled)
         <div class="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300"><strong>فاتورة ملغاة:</strong> {{ $invoice->cancellation_reason }}</div>
     @endif
 
     @if($invoice->status === \App\Enums\DocumentStatus::Posted)
         @if(auth()->user()->can('sales.create') || auth()->user()->can('accounting.payments.manage'))
-            <form wire:submit="recordPayment" class="kok-card grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-3 print:hidden">
+            <details id="sales-payment-action" name="sales-invoice-action" @if(request()->query('action') === 'payment') open @endif class="kok-card p-5 print:hidden"><summary class="cursor-pointer font-bold">استلام دفعة من العميل</summary><form wire:submit="recordPayment" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 <div class="sm:col-span-2 xl:col-span-3"><h2 class="font-black">تسجيل قبض وربطه بالذمم والخزينة</h2><p class="text-xs text-[var(--kok-muted)]">قيمة الفاتورة: <bdi>{{ number_format((float) $invoice->grand_total, 4) }} {{ $invoice->currency }}</bdi> · المقبوض: <bdi>{{ number_format((float) $invoice->paid_total, 4) }} {{ $invoice->currency }}</bdi> · المتبقي محاسبياً: <bdi>{{ number_format((float) ($accountingSummary['receivable']?->outstanding_amount ?? 0), 4) }} {{ $invoice->currency }}</bdi></p></div>
                 @if($accountingSummary['status'] !== 'recognized' || $accountingSummary['receivable'] === null)
                     <div class="sm:col-span-2 xl:col-span-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm" role="status">لا يمكن تسجيل دفعة محاسبية لهذه الفاتورة؛ لا يوجد رصيد ذمم معترف به ومرتبط بقيد صالح. الفواتير التاريخية تحتاج إلى مطابقة مستقلة، ولا تُرحّل تلقائياً.</div>
                 @elseif(bccomp((string) $accountingSummary['receivable']->outstanding_amount, '0', 4) <= 0)
                     <div class="sm:col-span-2 xl:col-span-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">تمت تسوية الذمم المحاسبية لهذه الفاتورة.</div>
                 @else
-                    <label class="kok-field"><span class="kok-label">حساب الخزينة</span><select wire:model.live="treasuryAccountId" class="kok-input" required>@foreach($treasuryAccounts as $account)<option value="{{ $account->id }}">{{ $account->name }} · {{ $account->currency_code }} · {{ $account->type->value }}</option>@endforeach</select>@error('treasuryAccountId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    <label class="kok-field"><span class="kok-label">حساب الخزينة</span><select wire:model.live="treasuryAccountId" class="kok-input" required>@foreach($treasuryAccounts as $account)<option value="{{ $account->id }}">{{ $account->name }} · {{ $account->currency_code }} · {{ $account->type->label() }}</option>@endforeach</select>@error('treasuryAccountId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
                     <label class="kok-field"><span class="kok-label">المبلغ المقبوض بعملة الحساب</span><input wire:model="paymentAmount" inputmode="decimal" dir="ltr" class="kok-input" required>@error('paymentAmount')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
                     @if($treasuryAccounts->firstWhere('id', (int) $treasuryAccountId)?->currency_code === 'SYP')
                         <label class="kok-field"><span class="kok-label">تسمية الليرة المقبوضة</span><select wire:model="paymentDenomination" class="kok-input"><option value="new">الليرة الجديدة</option><option value="old">الليرة القديمة</option></select>@error('paymentDenomination')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
@@ -104,12 +110,12 @@
                     @error('paymentAmount')<p class="sm:col-span-2 xl:col-span-3 text-sm text-red-600">{{ $message }}</p>@enderror
                     <button class="kok-btn kok-btn-primary sm:col-span-2 xl:col-span-3" wire:loading.attr="disabled">تسجيل القبض والقيد والتخصيص</button>
                 @endif
-            </form>
+            </form></details>
         @endif
 
         @can('sales.refund')
-            <section class="kok-card p-5 print:hidden">
-                <h2 class="font-black">إنشاء مرتجع وإشعار دائن</h2>
+            <details name="sales-invoice-action" class="kok-card p-5 print:hidden">
+                <summary class="cursor-pointer font-bold">إنشاء مرتجع وإشعار دائن</summary>
                 <p class="mt-2 text-sm text-[var(--kok-muted)]">حدد الكمية بعد الاستلام والفحص. الصالح للبيع فقط يعود للمخزون المتاح؛ المعزول والتالف لا يعودان للبيع.</p>
                 <form wire:submit="createReturn" class="mt-4 grid gap-4">
                     @foreach($invoice->items as $item)
@@ -124,11 +130,11 @@
                     @error('returnQuantities')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
                     <button class="kok-btn kok-btn-primary justify-self-start" wire:loading.attr="disabled">ترحيل المرتجع والإشعار الدائن</button>
                 </form>
-            </section>
+            </details>
             @can('inventory.adjust')
                 @if($quarantinedItems->isNotEmpty())
-                    <section class="kok-card p-5 print:hidden">
-                        <h2 class="font-black">فحص المخزون المعزول</h2>
+                    <details name="sales-invoice-action" class="kok-card p-5 print:hidden">
+                        <summary class="cursor-pointer font-bold">فحص المخزون المعزول</summary>
                         <p class="mt-2 text-sm text-[var(--kok-muted)]">لا تصبح الكمية متاحة للبيع إلا بعد إطلاقها بفحص موثق. الشطب ينقل قيمتها التاريخية إلى خسائر المخزون.</p>
                         <form wire:submit="inspectReturn" class="mt-4 grid gap-3 sm:grid-cols-2">
                             <label class="text-sm sm:col-span-2">بند الحجر<select class="kok-input mt-1 w-full" wire:model="inspectionItemId" required><option value="">اختر بنداً</option>@foreach($quarantinedItems as $item)<option value="{{ $item->id }}">{{ $item->invoiceItem?->product_name ?? 'صنف تاريخي #'.$item->product_variant_id }} · متبقٍ {{ bcsub((string)$item->quantity, (string)$item->inspections->sum('quantity'), 4) }}</option>@endforeach</select></label>
@@ -138,13 +144,13 @@
                             @error('inspectionQuantity')<p class="text-sm text-red-600 sm:col-span-2">{{ $message }}</p>@enderror
                             <button class="kok-btn kok-btn-primary sm:col-span-2" wire:loading.attr="disabled">ترحيل نتيجة الفحص</button>
                         </form>
-                    </section>
+                    </details>
                 @endif
             @endcan
             @can('accounting.treasury.manage')
                 @if($invoice->returns->contains(fn ($return) => bccomp((string) $return->refund_liability, (string) $return->refund_total, 4) > 0))
-                    <section class="kok-card p-5 print:hidden">
-                        <h2 class="font-black">رد مستحق للعميل</h2>
+                    <details name="sales-invoice-action" class="kok-card p-5 print:hidden">
+                        <summary class="cursor-pointer font-bold">رد مستحق للعميل</summary>
                         <p class="mt-2 text-sm text-[var(--kok-muted)]">سجّل الرد بعد تسليم النقد أو تأكيد التحويل الخارجي فقط.</p>
                         <form wire:submit="refund" class="mt-4 grid gap-3 sm:grid-cols-2">
                             <p class="text-xs text-[var(--kok-muted)] sm:col-span-2">مبلغ الإشعار بعملة الفاتورة: {{ $invoice->currency }}. عند اختيار خزينة بعملة مختلفة، أدخل أيضاً المبلغ الفعلي بعملة الخزينة؛ يجب مطابقته بسعر الصرف المحاسبي بتاريخ الرد.</p>
@@ -160,7 +166,7 @@
                             @error('refundAmount')<p class="text-sm text-red-600 sm:col-span-2">{{ $message }}</p>@enderror
                             <button class="kok-btn kok-btn-primary sm:col-span-2" wire:loading.attr="disabled">تسجيل الرد النقدي والقيد</button>
                         </form>
-                    </section>
+                    </details>
                 @endif
             @endcan
         @endcan

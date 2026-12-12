@@ -7,7 +7,10 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SypDenomination;
 use App\Enums\TreasuryMovementType;
+use App\Livewire\Admin\Customers\Debts as CustomerDebts;
 use App\Livewire\Admin\SalesInvoices\Show;
+use App\Livewire\Admin\Suppliers\Debts as SupplierDebts;
+use App\Models\BackgroundTask;
 use App\Models\Customer;
 use App\Models\ExchangeRate;
 use App\Models\InventoryLevel;
@@ -30,14 +33,19 @@ use App\Services\AuditService;
 use App\Services\CurrencyConversionService;
 use App\Services\DocumentNumberService;
 use App\Services\ExchangeRateService;
+use App\Services\FinancialExportWriter;
 use App\Services\InvoiceCreationService;
+use App\Services\MerchantDebtService;
 use App\Services\PaymentAllocationService;
 use App\Services\PaymentService;
 use App\Services\PurchaseInvoiceService;
 use App\Services\SalesInvoiceService;
 use App\Services\TreasuryService;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\PaymentIntegrationTestContext;
 use Tests\Support\SalesInvoiceAccountingTestContext;
@@ -84,6 +92,53 @@ function paymentRate(string $base, string $quote, string $value, User $actor): E
 {
     return app(ExchangeRateService::class)->record($base, $quote, $value, ExchangeRateType::Accounting, today()->toDateString(), 'Explicit payment test rate', $actor);
 }
+
+it('shows merchant customer debt from posted open items and actual receipts', function () {
+    $actor = User::factory()->create(['is_active' => true]);
+    $context = PaymentIntegrationTestContext::configure($actor);
+    Permission::findOrCreate('customers.manage', 'web');
+    $actor->givePermissionTo('customers.manage');
+    $customer = Customer::factory()->create(['name' => 'المكتبة المركزية']);
+    $invoice = integratedPaymentSale($actor, $customer, '200.0000');
+
+    $initial = app(MerchantDebtService::class)->parties(true)->first();
+    expect($initial->name)->toBe('المكتبة المركزية')
+        ->and(bccomp((string) $initial->invoiced, '200.0000', 4))->toBe(0)
+        ->and(bccomp((string) $initial->remaining, '200.0000', 4))->toBe(0)
+        ->and(bccomp((string) $initial->paid, '0.0000', 4))->toBe(0);
+
+    app(PaymentService::class)->registerInvoicePayment($invoice, $context['usd_cash'], '50.0000', PaymentMethod::Cash, $actor, now()->toDateTimeString(), (string) Str::uuid());
+    $updated = app(MerchantDebtService::class)->parties(true)->first();
+    expect(bccomp((string) $updated->paid, '50.0000', 4))->toBe(0)
+        ->and(bccomp((string) $updated->remaining, '150.0000', 4))->toBe(0);
+
+    Storage::fake('local');
+    Bus::fake();
+    Livewire::actingAs($actor)->test(CustomerDebts::class)
+        ->assertSee('المكتبة المركزية')->assertSee('150.00')
+        ->set('search', 'المكتبة المركزية')->call('requestExport', 'xlsx')->assertHasNoErrors();
+    $task = BackgroundTask::query()->where('kind', 'merchant_customer_debts')->firstOrFail();
+    $path = app(FinancialExportWriter::class)->write($task, fn (int $progress) => null);
+    $sheet = IOFactory::load(Storage::disk('local')->path($path))->getActiveSheet();
+    expect($sheet->getCell('A3')->getValue())->toBe('المكتبة المركزية')
+        ->and(bccomp((string) $sheet->getCell('E3')->getValue(), '150.0000', 4))->toBe(0);
+});
+
+it('shows supplier payables separately by currency with a direct invoice payment link', function () {
+    $actor = User::factory()->create(['is_active' => true]);
+    PaymentIntegrationTestContext::configure($actor);
+    Permission::findOrCreate('suppliers.manage', 'web');
+    $actor->givePermissionTo('suppliers.manage');
+    $invoice = integratedPaymentPurchase($actor, '75.0000');
+    $debt = app(MerchantDebtService::class)->parties(false)->first();
+
+    expect($debt->party_id)->toBe($invoice->supplier_id)
+        ->and(bccomp((string) $debt->remaining, '75.0000', 4))->toBe(0);
+    Livewire::actingAs($actor)->test(SupplierDebts::class)
+        ->assertSee($invoice->supplier->name)
+        ->assertSee($invoice->invoice_number)
+        ->assertSee('دفع');
+});
 
 it('records full and partial customer receipts once and reconciles invoice, settlement, treasury and ledger', function () {
     $actor = User::factory()->create();

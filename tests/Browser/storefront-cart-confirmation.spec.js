@@ -39,3 +39,20 @@ test('real product imagery and add-to-cart choices work across three themes and 
         }
     }
 });
+
+test('quick add from product cards opens Arabic cart feedback in every theme', async ({ page }) => {
+    for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const theme of ['moonlight', 'midnight', 'eclipse']) {
+            await page.goto('/');
+            await page.evaluate(mode => window.KokStoreTheme.setMode(mode), theme);
+            const quickAdd = page.locator('.store-product-card button').filter({ hasText: 'أضف إلى السلة' }).first();
+            await expect(quickAdd).toBeVisible();
+            await quickAdd.click();
+            const dialog = page.getByRole('dialog', { name: 'تمت إضافة المنتج إلى السلة' });
+            await expect(dialog).toBeVisible();
+            await dialog.getByRole('button', { name: 'متابعة التسوق' }).click();
+            await expect(dialog).toBeHidden();
+        }
+    }
+});

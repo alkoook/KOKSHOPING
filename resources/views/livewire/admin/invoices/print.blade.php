@@ -7,6 +7,7 @@
     $logoUrl = $documentType === 'purchases'
         ? ($assetUrls['alternate-logo'] ?? $assetUrls['logo'] ?? null)
         : ($assetUrls['logo'] ?? $assetUrls['alternate-logo'] ?? null);
+    $logoUrl ??= asset('images/branding/KOKILO-Brand-Assets/kokilo-logo-black.png');
     $formatAmount = static function ($amount) use ($presentation): string {
         $formatted = number_format((float) $amount, 2, '.', ',');
 
@@ -24,7 +25,21 @@
     $exchangeRateLine = $accountingEntry?->lines?->first(fn ($line) => $line->exchange_rate_snapshot !== null);
 @endphp
 
-<style media="print">@page { size: {{ $paperWidth }}mm 297mm; margin: 0; }</style>
+<style id="kokilo-invoice-page-size" media="print">@page { size: {{ $paperWidth }}mm 297mm; margin: 0; }</style>
+<script>
+    window.kokiloPrintInvoice = function (format) {
+        const document = window.document.querySelector('.invoice-print-document');
+        const pageStyle = window.document.getElementById('kokilo-invoice-page-size');
+        if (!document || !pageStyle) return;
+        const thermal = format !== 'a4';
+        document.classList.toggle('invoice-thermal-document', thermal);
+        pageStyle.textContent = thermal
+            ? '@page { size: {{ $paperWidth }}mm 297mm; margin: 0; }'
+            : '@page { size: A4 portrait; margin: 12mm; }';
+        window.addEventListener('afterprint', () => document.classList.add('invoice-thermal-document'), { once: true });
+        window.requestAnimationFrame(() => window.print());
+    };
+</script>
 
 <article class="invoice-print-document invoice-thermal-document" style="--thermal-paper: {{ $paperWidth }}mm; --thermal-content: {{ $contentWidth }}mm; --thermal-margin: {{ $paperMargin }}mm; --thermal-font: {{ $fontSize }}pt" dir="rtl" lang="ar">
     <header class="invoice-print-header">
@@ -69,7 +84,7 @@
         <tbody>
             @foreach($invoice->items as $index => $item)
                 <tr>
-                    <td>{{ $item->product_name }}<small dir="ltr">{{ $item->sku ?: '' }}</small></td>
+                    <td>{{ $item->product_name }}<small dir="ltr">{{ $item->sku ?: '' }}</small>@if($documentType === 'sales' && $item->promotion_id && $item->original_unit_price)<small>عرض مطبق · السعر الأصلي <bdi dir="ltr">{{ $formatAmount($item->original_unit_price) }} {{ $invoice->currency }}</bdi> · خصم السطر <bdi dir="ltr">{{ $formatAmount($item->discount_total) }} {{ $invoice->currency }}</bdi></small>@endif</td>
                     <td dir="ltr">{{ $item->quantity }} × {{ $formatAmount($documentType === 'sales' ? $item->unit_price : $item->unit_cost) }}</td>
                     <td dir="ltr">{{ $formatAmount($item->line_total) }}</td>
                 </tr>

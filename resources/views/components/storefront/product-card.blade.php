@@ -3,7 +3,18 @@
 @php
     $image = $product->images->first();
     $secondaryImage = $product->images->skip(1)->first();
-    $price = $product->storefrontPrice();
+    $basePrice = $product->storefrontPrice();
+    $quotes = $product->variants->filter(fn ($variant) => $variant->is_active)
+        ->map(function ($variant) use ($product, $currency) {
+            $variant->setRelation('product', $product);
+            return app(\App\Services\PromotionPricingService::class)->quote($variant, 1, $currency);
+        });
+    $bestQuote = $quotes->sort(fn ($left, $right) => bccomp($left['effective_unit_price'], $right['effective_unit_price'], 4))->first();
+    $price = $bestQuote['effective_unit_price'] ?? $basePrice;
+    $comparePrice = $bestQuote['promotion_id'] ? $bestQuote['original_unit_price'] : $product->compare_at_price;
+    $activeVariants = $product->variants->filter(fn ($variant) => $variant->is_active);
+    $quickVariant = $activeVariants->count() === 1 ? $activeVariants->first() : null;
+    $canQuickAdd = $quickVariant && bccomp($quickVariant->availableQuantity(), '0', 4) > 0;
 @endphp
 
 <article data-product-id="{{ $product->id }}" data-store-reveal {{ $attributes->class(['store-product-card group']) }}>
@@ -16,7 +27,7 @@
         @else
             <span class="store-product-placeholder store-product-placeholder--{{ ((int) $product->id - 1) % 4 }}" aria-label="{{ $product->category->name }}"><span></span><span></span></span>
         @endif
-        @if($product->compare_at_price && bccomp($product->compare_at_price, $price, 4) > 0)<span class="store-product-badge">سعر مخفّض</span>@endif
+        @if($comparePrice && bccomp((string) $comparePrice, $price, 4) > 0)<span class="store-product-badge">{{ $bestQuote['badge'] ?? 'سعر مخفّض' }}</span>@elseif($bestQuote['upcoming_minimum_quantity'] ?? null)<span class="store-product-badge">عرض من {{ $bestQuote['upcoming_minimum_quantity'] }} قطع</span>@endif
         @unless($product->hasAvailableStock())<span class="store-product-soldout">{{ $product->variants->first()?->storefrontAvailabilityLabel() ?? 'غير متوفر حالياً' }}</span>@endunless
         <span class="store-product-discover" aria-hidden="true"><x-storefront.icon name="arrow" /> اكتشف التفاصيل</span>
     </a>
@@ -26,8 +37,15 @@
             <h3 class="store-product-title"><a href="{{ route('storefront.products.show', $product) }}" wire:navigate>{{ $product->name }}</a></h3>
         </div>
         <div class="store-product-foot">
-            <x-storefront.price :amount="$price" :currency="$currency" :compare-at="$product->compare_at_price" />
+            <x-storefront.price :amount="$price" :currency="$currency" :compare-at="$comparePrice" />
             <a href="{{ route('storefront.products.show', $product) }}" wire:navigate class="store-card-arrow" aria-label="خيارات {{ $product->name }}"><span class="store-card-action-label">عرض المنتج</span><x-storefront.icon name="arrow" /></a>
         </div>
+        @if($canQuickAdd)
+            <livewire:storefront.quick-add :variant-id="$quickVariant->id" :key="'quick-add-'.$quickVariant->id.'-'.uniqid()" />
+        @elseif($activeVariants->count() > 1 && $product->hasAvailableStock())
+            <a href="{{ route('storefront.products.show', $product) }}" wire:navigate class="store-btn store-btn-secondary mt-2 w-full text-sm">اختر الخيارات</a>
+        @else
+            <button type="button" class="store-btn store-btn-secondary mt-2 w-full text-sm" disabled>غير متوفر حالياً</button>
+        @endif
     </div>
 </article>

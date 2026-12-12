@@ -60,6 +60,8 @@ class StorefrontSettings
         'brand.icon_url' => 'brand.asset.icon_path',
         'brand.favicon_url' => 'brand.asset.favicon_path',
         'brand.og_image_url' => 'brand.asset.og_image_path',
+        'storefront.sham_cash_qr_url_usd' => 'storefront.sham_cash_qr_path_usd',
+        'storefront.sham_cash_qr_url_syp' => 'storefront.sham_cash_qr_path_syp',
     ];
 
     /** @var array<string, string> */
@@ -69,6 +71,8 @@ class StorefrontSettings
         'icon' => 'brand.asset.icon_path',
         'favicon' => 'brand.asset.favicon_path',
         'ogImage' => 'brand.asset.og_image_path',
+        'shamCashQrUsd' => 'storefront.sham_cash_qr_path_usd',
+        'shamCashQrSyp' => 'storefront.sham_cash_qr_path_syp',
     ];
 
     /** @var list<string> */
@@ -133,6 +137,8 @@ class StorefrontSettings
         'storefront.payment.sham_cash_enabled' => 'storefront',
         'storefront.payment.cod_enabled' => 'storefront',
         'storefront.sham_cash_instructions' => 'storefront',
+        'storefront.sham_cash_qr_path_usd' => 'storefront',
+        'storefront.sham_cash_qr_path_syp' => 'storefront',
         'storefront.sham_cash_treasury_account_id_usd' => 'storefront',
         'storefront.sham_cash_treasury_account_id_syp' => 'storefront',
         'storefront.customer_advances_account_id' => 'storefront',
@@ -175,6 +181,8 @@ class StorefrontSettings
         'brand.asset.icon_path',
         'brand.asset.favicon_path',
         'brand.asset.og_image_path',
+        'storefront.sham_cash_qr_path_usd',
+        'storefront.sham_cash_qr_path_syp',
         'invoice.sales_prefix',
         'invoice.purchase_prefix',
         'invoice.logo_path',

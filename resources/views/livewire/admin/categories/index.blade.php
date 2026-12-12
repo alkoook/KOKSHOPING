@@ -28,7 +28,7 @@
                         <td><p class="font-extrabold">{{ $category->name }}</p><p class="text-xs text-[var(--kok-muted)]" dir="ltr">/{{ $category->slug }}</p></td>
                         <td>{{ $category->parent?->name ?? '—' }}</td><td>{{ $category->products_count }}</td><td>{{ $category->children_count }}</td>
                         <td><span @class(['kok-badge', 'text-emerald-600' => $category->is_active, 'text-[var(--kok-muted)]' => ! $category->is_active])>{{ $category->is_active ? 'نشط' : 'متوقف' }}</span></td>
-                        <td><div class="flex justify-end gap-2"><button wire:click="edit({{ $category->id }})" class="kok-btn kok-btn-secondary">تعديل</button><button wire:click="delete({{ $category->id }})" wire:confirm="هل تريد حذف هذا التصنيف؟" class="kok-btn kok-btn-danger">حذف</button></div></td>
+                        <td><div class="flex justify-end gap-2"><button wire:click="edit({{ $category->id }})" class="kok-btn kok-btn-secondary">تعديل</button><button wire:click="delete({{ $category->id }})" data-kok-confirm="هل تريد حذف هذا التصنيف؟" class="kok-btn kok-btn-danger">حذف</button></div></td>
                     </tr>
                 @empty <tr><td colspan="6"><x-empty-state title="لا توجد تصنيفات" description="أنشئ أول تصنيف لبدء تنظيم الكتالوج."/></td></tr> @endforelse
             </tbody>

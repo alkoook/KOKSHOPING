@@ -9,7 +9,9 @@ use App\Models\InventoryLevel;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Models\Promotion;
 use App\Models\Unit;
+use App\Models\User;
 use App\Models\Warehouse;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -70,6 +72,20 @@ class BrowserVisualFixtureSeeder extends Seeder
                     ['alt_text' => $definition['name'], 'is_primary' => true, 'sort_order' => 0],
                 );
             }
+
+            Promotion::query()->firstOrCreate(['title' => 'عرض المعاينة البصرية'], [
+                'description' => 'معاينة شكل العرض على مختلف الشاشات.',
+                'badge' => 'عرض خاص',
+                'image_path' => 'demo-marketplace/sneakers.jpg',
+                'scope' => 'product',
+                'product_id' => Product::query()->where('slug', 'browser-fixture-sneakers')->value('id'),
+                'discount_type' => 'percentage',
+                'value' => '10.0000',
+                'minimum_quantity' => 1,
+                'is_active' => true,
+                'show_on_home' => true,
+                'created_by' => User::query()->firstOrFail()->id,
+            ]);
         });
     }
 }

@@ -16,7 +16,7 @@
                     <tr wire:key="product-{{ $product->id }}">
                         <td><p class="font-extrabold">{{ $product->name }}</p><p class="text-xs text-[var(--kok-muted)]">رمز: <span dir="ltr">{{ $product->sku_base }}</span> · {{ $product->variants_count }} خيارات</p></td>
                         <td>{{ $product->category?->name ?? 'تصنيف غير متاح' }}</td><td>{{ $product->type->label() }}</td><td dir="ltr">{{ number_format((float) $product->price, 2) }}</td><td dir="ltr">{{ number_format((float) $product->stock_total, 2) }}</td><td><span class="kok-badge">{{ $product->status->label() }}</span></td>
-                        <td><div class="flex justify-end gap-2">@can('products.update')<a href="{{ route('admin.products.edit', $product) }}" wire:navigate class="kok-btn kok-btn-secondary">تعديل</a>@endcan @can('products.delete')<button wire:click="delete({{ $product->id }})" wire:confirm="حذف المنتج نهائيًا؟" class="kok-btn kok-btn-danger">حذف</button>@endcan</div></td>
+                        <td><div class="flex justify-end gap-2">@can('products.update')<a href="{{ route('admin.products.edit', $product) }}" wire:navigate class="kok-btn kok-btn-secondary">تعديل</a>@endcan @can('products.delete')<button wire:click="delete({{ $product->id }})" data-kok-confirm="حذف المنتج نهائيًا؟" class="kok-btn kok-btn-danger">حذف</button>@endcan</div></td>
                     </tr>
                 @empty<tr><td colspan="7"><x-empty-state title="الكتالوج فارغ" description="أضف أول منتج أو خدمة مع SKU فريد."/></td></tr>@endforelse
             </tbody>

@@ -3,8 +3,11 @@
 namespace App\Livewire\Storefront;
 
 use App\Models\Product;
+use App\Models\Promotion;
+use App\Services\PromotionPricingService;
 use App\Services\StorefrontSettings;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -12,16 +15,17 @@ class Offers extends Component
 {
     use WithPagination;
 
-    public function render(StorefrontSettings $settings): View
+    public function render(StorefrontSettings $settings, PromotionPricingService $pricing): View
     {
-        $products = Product::query()->published()->withStorefrontCardData()
-            ->whereNotNull('compare_at_price')
-            ->whereColumn('compare_at_price', '>', 'price')
-            ->orderByRaw('(compare_at_price - price) DESC')
-            ->orderByDesc('id')
-            ->paginate(16);
+        $currency = $settings->get('currency.default', 'USD') ?: 'USD';
+        $products = $pricing->filterProductsWithOffers(Product::query()->published()->withStorefrontCardData(), $currency)
+            ->orderByDesc('id')->paginate(16);
+        $promotions = Promotion::query()->available(now()->toDateTimeString())->publiclyBrowsable()
+            ->where(fn (Builder $query): Builder => $query->whereNull('currency_code')->orWhere('currency_code', $currency))
+            ->whereNotNull('image_path')->with(['product', 'variant.product', 'category'])
+            ->orderByDesc('priority')->limit(3)->get();
 
-        return view('livewire.storefront.offers', ['products' => $products, 'currency' => $settings->get('currency.default', 'USD')])
+        return view('livewire.storefront.offers', ['products' => $products, 'promotions' => $promotions, 'currency' => $currency])
             ->layout('layouts.store', ['title' => 'العروض الحالية', 'metaDescription' => 'منتجات مختارة بأسعار حالية مخفضة.']);
     }
 }

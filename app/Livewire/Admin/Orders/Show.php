@@ -3,7 +3,9 @@
 namespace App\Livewire\Admin\Orders;
 
 use App\Enums\FundOwnership;
+use App\Enums\OrderStatus;
 use App\Enums\PaymentAttemptStatus;
+use App\Enums\SypDenomination;
 use App\Enums\TreasuryAccountType;
 use App\Models\Currency;
 use App\Models\Order;
@@ -29,11 +31,31 @@ class Show extends Component
 
     public string $rejectionReason = '';
 
+    public function changeStatus(string $status, OrderService $orders): void
+    {
+        abort_unless(auth()->user()->can('orders.update'), 403);
+        $next = OrderStatus::tryFrom($status);
+        abort_if($next === null, 422);
+        abort_if($next === OrderStatus::Delivered && ! auth()->user()->can('sales.create'), 403);
+
+        try {
+            $this->order = $orders->transition($this->order, $next, auth()->user());
+            $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث مرحلة الطلب.');
+        } catch (DomainException $exception) {
+            $this->addError('orderStatus', $exception->getMessage());
+            $this->dispatch('kok-toast', type: 'error', message: $exception->getMessage());
+        }
+    }
+
     public string $inspectionNotes = '';
 
-    public string $codReceiptReference = '';
+    public string $codAmount = '';
 
-    public string $courierTreasuryAccountId = '';
+    public string $codTreasuryAccountId = '';
+
+    public string $codDenomination = 'new';
+
+    public string $codRequestKey = '';
 
     public string $refundTransferReference = '';
 
@@ -60,21 +82,26 @@ class Show extends Component
     {
         abort_unless(auth()->user()->can('orders.update'), 403);
         $validated = $this->validate([
-            'courierTreasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
-            'codReceiptReference' => ['required', 'string', 'min:4', 'max:255'],
+            'codAmount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
+            'codTreasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
+            'codDenomination' => ['required', 'in:new,old'],
+            'codRequestKey' => ['required', 'uuid'],
         ]);
 
         try {
-            $collections->collect(
-                $this->order,
-                TreasuryAccount::query()->findOrFail((int) $validated['courierTreasuryAccountId']),
-                auth()->user(),
-                $validated['codReceiptReference'],
-            );
+            $account = TreasuryAccount::query()->where('type', TreasuryAccountType::Cashbox)
+                ->where('fund_ownership', FundOwnership::Platform)
+                ->where('currency_code', $this->order->currency)
+                ->where('is_active', true)
+                ->findOrFail((int) $validated['codTreasuryAccountId']);
+            $denomination = $this->order->currency === 'SYP' ? SypDenomination::from($validated['codDenomination']) : null;
+            $collections->deliverAndCollectForStore($this->order, $account, $validated['codAmount'], auth()->user(), $validated['codRequestKey'], $denomination);
             $this->order->refresh();
-            $this->dispatch('kok-toast', type: 'success', message: 'سُجل التحصيل في عهدة المندوب. سَوِّ المبلغ عند استلامه فعلياً.');
+            $this->codRequestKey = (string) Str::uuid();
+            $this->codAmount = '';
+            $this->dispatch('kok-toast', type: 'success', message: 'سُجل القبض الفعلي في صندوق المتجر.');
         } catch (DomainException $exception) {
-            $this->addError('codReceiptReference', $exception->getMessage());
+            $this->addError('codAmount', $exception->getMessage());
         }
     }
 
@@ -209,6 +236,7 @@ class Show extends Component
 
     public function render(): View
     {
+        $this->codRequestKey = $this->codRequestKey ?: (string) Str::uuid();
         $this->order->load([
             'customer',
             'warehouse',
@@ -219,7 +247,8 @@ class Show extends Component
             'items.supplierProcurements.supplier',
             'items.supplierProcurements.recorder',
             'paymentAttempts.verifier',
-            'salesInvoice',
+            'salesInvoice.payments.settlementPayment.treasuryAccount',
+            'deliveryAssignment',
             'payments.creator',
             'statusHistory.actor',
         ]);
@@ -233,12 +262,9 @@ class Show extends Component
             'pendingPaymentAttempts' => $this->order->paymentAttempts->where('status', PaymentAttemptStatus::PendingVerification),
             'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->get(['code', 'name']),
             'suppliers' => Supplier::query()->where('status', 'active')->orderBy('name')->get(['id', 'name']),
-            'courierAccounts' => TreasuryAccount::query()
-                ->where('type', TreasuryAccountType::Courier)
-                ->where('fund_ownership', FundOwnership::Platform)
-                ->where('currency_code', $this->order->currency)
-                ->where('is_active', true)
-                ->orderBy('name')->get(['id', 'name', 'currency_code']),
+            'storeCashboxes' => TreasuryAccount::query()->where('type', TreasuryAccountType::Cashbox)
+                ->where('fund_ownership', FundOwnership::Platform)->where('currency_code', $this->order->currency)
+                ->where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ])->layout('layouts.app', ['title' => $this->order->order_number]);
     }
 }

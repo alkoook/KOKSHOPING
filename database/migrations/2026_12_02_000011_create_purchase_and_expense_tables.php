@@ -69,6 +69,10 @@ return new class extends Migration
             $table->date('return_date');
             $table->string('status', 30)->default('draft');
             $table->decimal('total', 20, 4)->default(0);
+            $table->decimal('reimbursement_due', 20, 4)->default(0);
+            $table->decimal('reimbursed_total', 20, 4)->default(0);
+            $table->foreignId('journal_entry_id')->nullable()->unique()->constrained('journal_entries')->restrictOnDelete();
+            $table->char('request_payload_hash', 64)->nullable();
             $table->uuid('request_key')->unique();
             $table->text('reason')->nullable();
             $table->foreignId('created_by')->constrained('users')->restrictOnDelete();
@@ -87,6 +91,7 @@ return new class extends Migration
             $table->decimal('quantity', 20, 4);
             $table->decimal('unit_cost', 20, 4);
             $table->decimal('line_total', 20, 4);
+            $table->decimal('functional_cost', 20, 4)->nullable();
             $table->timestamps();
 
             $table->unique(['purchase_return_id', 'purchase_invoice_item_id'], 'purchase_return_item_unique');
@@ -95,6 +100,7 @@ return new class extends Migration
         Schema::create('expense_categories', function (Blueprint $table) {
             $table->id();
             $table->string('name')->unique();
+            $table->foreignId('ledger_account_id')->nullable()->constrained('accounts')->restrictOnDelete();
             $table->boolean('is_active')->default(true);
             $table->unsignedInteger('sort_order')->default(0);
             $table->timestamps();
@@ -103,15 +109,23 @@ return new class extends Migration
         Schema::create('expenses', function (Blueprint $table) {
             $table->id();
             $table->string('expense_number')->unique();
+            $table->uuid('request_key')->nullable()->unique();
             $table->foreignId('expense_category_id')->constrained()->restrictOnDelete();
+            $table->foreignId('supplier_id')->nullable()->constrained('suppliers')->restrictOnDelete();
+            $table->foreignId('open_item_id')->nullable()->unique()->constrained('open_items')->restrictOnDelete();
             $table->date('expense_date');
             $table->string('currency', 3)->default('USD');
+            $table->string('syp_denomination', 10)->nullable();
             $table->decimal('amount', 20, 4);
             $table->string('payment_method', 30);
             $table->string('status', 30)->default('posted');
             $table->string('description');
             $table->text('notes')->nullable();
             $table->foreignId('created_by')->constrained('users')->restrictOnDelete();
+            $table->foreignId('posted_by')->nullable()->constrained('users')->restrictOnDelete();
+            $table->foreignId('treasury_movement_id')->nullable()->unique()->constrained('treasury_movements')->restrictOnDelete();
+            $table->foreignId('journal_entry_id')->nullable()->unique()->constrained('journal_entries')->restrictOnDelete();
+            $table->timestamp('posted_at')->nullable();
             $table->timestamps();
 
             $table->index(['expense_date', 'expense_category_id']);

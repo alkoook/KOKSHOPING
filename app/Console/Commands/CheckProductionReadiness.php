@@ -15,6 +15,8 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Database\Migrations\Migrator;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -35,7 +37,7 @@ class CheckProductionReadiness extends Command
             $failures[] = 'يتطلب النشر إصدار PHP 8.5 أو أحدث.';
         }
 
-        foreach (['bcmath', 'curl', 'mbstring', 'openssl', 'pdo_mysql'] as $extension) {
+        foreach (['bcmath', 'curl', 'mbstring', 'openssl', 'pdo_mysql', 'dom', 'fileinfo', 'gd', 'iconv', 'libxml', 'simplexml', 'xml', 'xmlreader', 'xmlwriter', 'zip', 'zlib'] as $extension) {
             if (! extension_loaded($extension)) {
                 $failures[] = "امتداد PHP المطلوب غير متاح: {$extension}.";
             }
@@ -61,6 +63,9 @@ class CheckProductionReadiness extends Command
 
         if (config('queue.default') !== 'database') {
             $failures[] = 'اضبط QUEUE_CONNECTION=database لمعالجة إشعارات Telegram عبر cron.';
+        }
+        if ((int) config('queue.connections.database.retry_after') <= 100) {
+            $failures[] = 'اضبط DB_QUEUE_RETRY_AFTER على قيمة أكبر من مهلة العامل 100 ثانية، مثل 180.';
         }
 
         if (config('cache.default') !== 'database') {
@@ -96,7 +101,7 @@ class CheckProductionReadiness extends Command
                 $failures[] = 'جدول migrations مفقود؛ أكمل التهيئة اليدوية أولًا.';
             }
 
-            foreach (['users', 'roles', 'jobs', 'failed_jobs', 'cache', 'cache_locks', 'settings', 'accounting_configurations', 'financial_periods'] as $table) {
+            foreach (['users', 'roles', 'jobs', 'failed_jobs', 'cache', 'cache_locks', 'settings', 'accounting_configurations', 'financial_periods', 'background_tasks', 'daily_business_summaries', 'promotions'] as $table) {
                 if (! Schema::hasTable($table)) {
                     $failures[] = "الجدول {$table} مفقود؛ راجع الترحيلات المعلقة والنسخة الاحتياطية.";
                 }
@@ -135,6 +140,15 @@ class CheckProductionReadiness extends Command
 
             if (Schema::hasTable('jobs')) {
                 $this->line('مهام الطابور المعلقة: '.DB::table('jobs')->count());
+            }
+            if (Schema::hasTable('jobs')) {
+                $lastWorker = Cache::get('background:worker:last_seen');
+                if (! $lastWorker || Carbon::parse($lastWorker)->lt(now()->subMinutes(3))) {
+                    $warnings[] = 'عامل المهام الخلفية غير نشط خلال آخر 3 دقائق؛ اضبط cron لتشغيل schedule:run كل دقيقة.';
+                    if (DB::table('jobs')->exists()) {
+                        $failures[] = 'مهام معلقة دون عامل نشط؛ تحقق من cron ثم أعد فحص الجاهزية.';
+                    }
+                }
             }
             if (Schema::hasTable('failed_jobs')) {
                 $failedJobs = DB::table('failed_jobs')->count();

@@ -6,6 +6,8 @@ use App\Models\Setting;
 use App\Services\AuditService;
 use App\Services\TelegramService;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
@@ -77,7 +79,7 @@ class Telegram extends Component
     {
         abort_unless(auth()->user()->can('settings.manage'), 403);
         try {
-            $this->status = $telegram->checkConnection() ? 'الاتصال بالبوت ناجح.' : 'تعذر الاتصال بالبوت؛ تحقق من الإعدادات.';
+            $this->status = $telegram->checkConnection() ? 'الاتصال بالبوت والمحادثة ناجح. اختبر إرسال رسالة للتأكد من صلاحية النشر.' : 'تعذر الوصول إلى البوت أو المحادثة المحددة؛ تحقق من الإعدادات ومعرّف المجموعة.';
         } catch (Throwable) {
             $this->status = 'تعذر فحص الاتصال؛ تحقق من الشبكة والإعدادات.';
         }
@@ -100,6 +102,11 @@ class Telegram extends Component
     {
         abort_unless(auth()->user()->can('settings.manage'), 403);
 
-        return view('livewire.admin.settings.telegram');
+        $lastWorker = Cache::get('background:worker:last_seen');
+        $queueWorkerActive = config('queue.default') === 'database'
+            && is_string($lastWorker)
+            && Carbon::parse($lastWorker)->gte(now()->subMinutes(3));
+
+        return view('livewire.admin.settings.telegram', ['queueWorkerActive' => $queueWorkerActive]);
     }
 }

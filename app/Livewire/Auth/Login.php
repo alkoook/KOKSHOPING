@@ -53,7 +53,7 @@ class Login extends Component
         session()->regenerate();
         $user->update(['last_login_at' => now()]);
 
-        $this->redirectRoute('admin.dashboard', navigate: true);
+        $this->redirectRoute(! $user->can('dashboard.view') && $user->can('delivery.view') ? 'courier.index' : 'admin.dashboard', navigate: true);
     }
 
     public function render()

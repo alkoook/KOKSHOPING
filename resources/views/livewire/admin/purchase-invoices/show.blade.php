@@ -1,6 +1,6 @@
 <div class="space-y-6">
     <x-page-header :title="$invoice->invoice_number" description="فاتورة شراء مترابطة مع المورد والمخزون والدفعات والمرتجعات.">
-        <div class="flex flex-wrap gap-2 print:hidden"><button type="button" x-on:click="window.print()" class="kok-btn kok-btn-secondary">طباعة</button><a href="{{ route('admin.purchases.index') }}" wire:navigate class="kok-btn kok-btn-secondary">العودة</a></div>
+        <div class="flex flex-wrap gap-2 print:hidden"><button type="button" x-on:click="window.kokiloPrintInvoice('thermal')" class="kok-btn kok-btn-secondary">طباعة حرارية</button><button type="button" x-on:click="window.kokiloPrintInvoice('a4')" class="kok-btn kok-btn-secondary">طباعة A4</button><a href="{{ route('admin.purchases.index') }}" wire:navigate class="kok-btn kok-btn-secondary">العودة</a></div>
     </x-page-header>
     @include('livewire.admin.invoices.print', ['invoice' => $invoice, 'documentPresentation' => $documentPresentation, 'documentType' => 'purchases'])
     @error('invoice')<div class="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-600">{{ $message }}</div>@enderror
@@ -10,13 +10,13 @@
             @if($accountingOverview['readiness']['status'] !== 'ready')
                 <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm"><strong>الفاتورة غير جاهزة للترحيل:</strong><ul class="mt-2 list-inside list-disc space-y-1">@foreach(array_merge($accountingOverview['readiness']['missing_configuration'], $accountingOverview['readiness']['business_decisions']) as $issue)<li>{{ $issue }}</li>@endforeach</ul><p class="mt-2">الإجراء التالي: {{ implode(' ', $accountingOverview['readiness']['next_actions']) }}</p></div>
             @endif
-            <label class="flex items-start gap-3 text-sm"><input type="checkbox" wire:model="goodsReceivedAndControlTransferred" class="mt-1 rounded"><span>أؤكد أن البضاعة استُلمت وفُحصت وأن السيطرة عليها انتقلت إلى المنشأة.</span></label>
+            <label class="flex items-start gap-3 text-sm"><input type="checkbox" wire:model.live="goodsReceivedAndControlTransferred" class="mt-1 rounded"><span>أؤكد أن البضاعة استُلمت وفُحصت وأن السيطرة عليها انتقلت إلى المنشأة.</span></label>
             @error('goodsReceivedAndControlTransferred')<p class="text-xs text-red-600">{{ $message }}</p>@enderror
             <button wire:click="post" wire:loading.attr="disabled" @disabled(! $goodsReceivedAndControlTransferred || $accountingOverview['readiness']['status'] !== 'ready') class="kok-btn kok-btn-primary">اعتماد الفاتورة والاستلام</button>
         </section>
     @endif
-    <section class="kok-card grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-5"><div><p class="text-xs text-[var(--kok-muted)]">الحالة</p><p class="mt-1 font-black">{{ $invoice->status->value }}</p></div><div><p class="text-xs text-[var(--kok-muted)]">المورد</p><p class="mt-1 font-black">{{ $invoice->supplier?->name ?? 'مورد غير متاح' }}</p></div><div><p class="text-xs text-[var(--kok-muted)]">المستودع</p><p class="mt-1 font-black">{{ $invoice->warehouse->name }}</p></div><div><p class="text-xs text-[var(--kok-muted)]">التاريخ</p><p class="mt-1 font-black" dir="ltr">{{ $invoice->invoice_date->format('Y-m-d') }}</p></div><div><p class="text-xs text-[var(--kok-muted)]">رقم المورد</p><p class="mt-1 font-black" dir="ltr">{{ $invoice->supplier_invoice_number ?: '—' }}</p></div></section>
-    <section class="kok-card grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-4">
+    <section class="kok-card grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-5"><div><p class="text-xs text-[var(--kok-muted)]">الحالة</p><p class="mt-1 font-black">{{ $invoice->status->label() }}</p></div><div><p class="text-xs text-[var(--kok-muted)]">المورد</p><p class="mt-1 font-black">{{ $invoice->supplier?->name ?? 'مورد غير متاح' }}</p></div><div><p class="text-xs text-[var(--kok-muted)]">المستودع</p><p class="mt-1 font-black">{{ $invoice->warehouse->name }}</p></div><div><p class="text-xs text-[var(--kok-muted)]">التاريخ</p><p class="mt-1 font-black" dir="ltr">{{ $invoice->invoice_date->format('Y-m-d') }}</p></div><div><p class="text-xs text-[var(--kok-muted)]">رقم المورد</p><p class="mt-1 font-black" dir="ltr">{{ $invoice->supplier_invoice_number ?: '—' }}</p></div></section>
+    <details class="kok-card p-5"><summary class="cursor-pointer font-bold">تفاصيل المحاسبة المتقدمة</summary><section class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div><p class="text-xs text-[var(--kok-muted)]">الاعتراف المحاسبي</p><p class="mt-1 font-black">{{ match($accountingOverview['status']) { 'recognized' => 'مرحّل', 'reversed' => 'معكوس', 'integrity_error' => 'يتطلب مراجعة', 'pending' => 'بانتظار الاعتماد', 'legacy_or_unintegrated' => 'فاتورة تاريخية / غير مرتبطة', default => 'غير معروف' } }}</p></div>
         <div><p class="text-xs text-[var(--kok-muted)]">حساب المورد المفتوح</p><p class="mt-1 font-black" dir="ltr">{{ $accountingOverview['payable']?->item_number ?? '—' }}</p></div>
         <div><p class="text-xs text-[var(--kok-muted)]">قيد اليومية</p><p class="mt-1 font-black" dir="ltr">{{ $accountingOverview['entry']?->entry_number ?? '—' }}</p></div>
@@ -24,21 +24,21 @@
         <div><p class="text-xs text-[var(--kok-muted)]">قيمة الذمة بالعملة الوظيفية</p><p class="mt-1 font-black" dir="ltr">{{ $accountingOverview['functional_amount'] ?? '—' }} {{ $accountingOverview['functional_currency'] ?? '' }}</p></div>
         <div><p class="text-xs text-[var(--kok-muted)]">عملة المستند / التسمية</p><p class="mt-1 font-black" dir="ltr">{{ $invoice->currency }}{{ $invoice->currency === 'SYP' ? ' · '.match($invoice->syp_denomination?->value) { 'old' => 'ليرة قديمة', 'new' => 'ليرة جديدة', default => 'تسمية غير معروفة تاريخياً' } : '' }}</p></div>
         <div><p class="text-xs text-[var(--kok-muted)]">قيمة المخزون المثبتة</p><p class="mt-1 font-black">{{ $accountingOverview['status'] === 'recognized' ? 'مثبتة بالقيد المرتبط' : ($accountingOverview['status'] === 'reversed' ? 'عُكست بالقيد المرتبط' : 'غير مثبتة محاسبياً') }}</p></div>
-    </section>
+    </section></details>
     <section class="kok-table-wrap"><table class="kok-table"><thead><tr><th>الصنف</th><th>SKU</th><th>الكمية</th><th>التكلفة</th><th>الإجمالي</th></tr></thead><tbody>@foreach($invoice->items as $item)<tr><td class="font-extrabold">{{ $item->product_name }}</td><td dir="ltr">{{ $item->sku }}</td><td dir="ltr">{{ $item->quantity }}</td><td dir="ltr">{{ number_format((float)$item->unit_cost, 2) }}</td><td dir="ltr">{{ number_format((float)$item->line_total, 2) }}</td></tr>@endforeach</tbody><tfoot><tr><th colspan="4">الإجمالي الفرعي</th><th dir="ltr">{{ number_format((float)$invoice->subtotal, 2) }}</th></tr>@if(bccomp($invoice->discount_total, '0', 4) !== 0)<tr><th colspan="4">الخصم</th><th dir="ltr">−{{ number_format((float)$invoice->discount_total, 2) }}</th></tr>@endif @if(bccomp($invoice->tax_total, '0', 4) !== 0)<tr><th colspan="4">الضريبة</th><th dir="ltr">{{ number_format((float)$invoice->tax_total, 2) }}</th></tr>@endif @if(bccomp($invoice->shipping_total, '0', 4) !== 0)<tr><th colspan="4">الشحن</th><th dir="ltr">{{ number_format((float)$invoice->shipping_total, 2) }}</th></tr>@endif<tr><th colspan="4">الإجمالي النهائي</th><th dir="ltr">{{ number_format((float)$invoice->grand_total, 2) }} {{ $invoice->currency }}</th></tr></tfoot></table></section>
     <section class="grid gap-4 sm:grid-cols-3"><article class="kok-card p-5"><p class="text-xs text-[var(--kok-muted)]">إجمالي الفاتورة</p><p class="mt-2 text-2xl font-black" dir="ltr">{{ number_format((float)$invoice->grand_total, 2) }}</p></article><article class="kok-card p-5"><p class="text-xs text-[var(--kok-muted)]">المدفوع</p><p class="mt-2 text-2xl font-black text-emerald-600" dir="ltr">{{ number_format((float)$invoice->paid_total, 2) }}</p></article><article class="kok-card p-5"><p class="text-xs text-[var(--kok-muted)]">المتبقي</p><p class="mt-2 text-2xl font-black" dir="ltr">{{ number_format((float)bcsub($invoice->grand_total, $invoice->paid_total, 4), 2) }}</p></article></section>
-    @if($invoice->status !== \App\Enums\DocumentStatus::Cancelled && auth()->user()->can('purchases.create'))<form wire:submit="cancelInvoice" class="kok-card flex flex-col gap-3 border-red-500/25 p-5 sm:flex-row sm:items-end print:hidden"><label class="kok-field flex-1"><span class="kok-label">سبب الإلغاء *</span><input wire:model="cancellationReason" class="kok-input" placeholder="سبب واضح وقابل للتدقيق">@error('cancellationReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label><button class="kok-btn kok-btn-danger" wire:confirm="تأكيد إلغاء الفاتورة؟ سيعكس المخزون إن كانت معتمدة." wire:loading.attr="disabled">إلغاء الفاتورة</button></form>@elseif($invoice->status === \App\Enums\DocumentStatus::Cancelled)<div class="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300"><strong>فاتورة ملغاة:</strong> {{ $invoice->cancellation_reason }}</div>@endif
+    @if($invoice->status !== \App\Enums\DocumentStatus::Cancelled && auth()->user()->can('purchases.create'))<details name="purchase-invoice-action" class="kok-card border-red-500/25 p-5 print:hidden"><summary class="cursor-pointer font-bold">إلغاء الفاتورة</summary><form wire:submit="cancelInvoice" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"><label class="kok-field flex-1"><span class="kok-label">سبب الإلغاء *</span><input wire:model="cancellationReason" class="kok-input" placeholder="سبب واضح وقابل للتدقيق">@error('cancellationReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label><button class="kok-btn kok-btn-danger" data-kok-confirm="تأكيد إلغاء الفاتورة؟ سيعكس المخزون إن كانت معتمدة." wire:loading.attr="disabled">إلغاء الفاتورة</button></form></details>@elseif($invoice->status === \App\Enums\DocumentStatus::Cancelled)<div class="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300"><strong>فاتورة ملغاة:</strong> {{ $invoice->cancellation_reason }}</div>@endif
 
     @if($invoice->status === \App\Enums\DocumentStatus::Posted)
         @if(auth()->user()->can('purchases.create') || auth()->user()->can('accounting.payments.manage'))
-            <form wire:submit="recordPayment" class="kok-card grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-3 print:hidden">
+            <details id="purchase-payment-action" name="purchase-invoice-action" @if(request()->query('action') === 'payment') open @endif class="kok-card p-5 print:hidden"><summary class="cursor-pointer font-bold">دفع مبلغ للمورد</summary><form wire:submit="recordPayment" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 <div class="sm:col-span-2 xl:col-span-3"><h2 class="font-black">تسجيل صرف وربطه بالذمم والخزينة</h2><p class="text-xs text-[var(--kok-muted)]">قيمة الفاتورة: <bdi>{{ number_format((float) $invoice->grand_total, 4) }} {{ $invoice->currency }}</bdi> · المدفوع: <bdi>{{ number_format((float) $invoice->paid_total, 4) }} {{ $invoice->currency }}</bdi> · المتبقي محاسبياً: <bdi>{{ number_format((float) ($accountingOverview['payable']?->outstanding_amount ?? 0), 4) }} {{ $invoice->currency }}</bdi></p></div>
                 @if($accountingOverview['status'] !== 'recognized' || $accountingOverview['payable'] === null)
                     <div class="sm:col-span-2 xl:col-span-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm" role="status">لا يمكن تسجيل دفعة محاسبية لهذه الفاتورة؛ لا يوجد رصيد ذمم مورد معترف به ومرتبط بقيد صالح. الفواتير التاريخية تحتاج إلى مطابقة مستقلة، ولا تُرحّل تلقائياً.</div>
                 @elseif(bccomp((string) $accountingOverview['payable']->outstanding_amount, '0', 4) <= 0)
                     <div class="sm:col-span-2 xl:col-span-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">تمت تسوية ذمم المورد لهذه الفاتورة.</div>
                 @else
-                    <label class="kok-field"><span class="kok-label">حساب الخزينة</span><select wire:model.live="treasuryAccountId" class="kok-input" required>@foreach($treasuryAccounts as $account)<option value="{{ $account->id }}">{{ $account->name }} · {{ $account->currency_code }} · {{ $account->type->value }}</option>@endforeach</select>@error('treasuryAccountId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    <label class="kok-field"><span class="kok-label">حساب الخزينة</span><select wire:model.live="treasuryAccountId" class="kok-input" required>@foreach($treasuryAccounts as $account)<option value="{{ $account->id }}">{{ $account->name }} · {{ $account->currency_code }} · {{ $account->type->label() }}</option>@endforeach</select>@error('treasuryAccountId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
                     <label class="kok-field"><span class="kok-label">المبلغ المصروف بعملة الحساب</span><input wire:model="paymentAmount" inputmode="decimal" dir="ltr" class="kok-input" required>@error('paymentAmount')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
                     @if($treasuryAccounts->firstWhere('id', (int) $treasuryAccountId)?->currency_code === 'SYP')
                         <label class="kok-field"><span class="kok-label">تسمية الليرة المدفوعة</span><select wire:model="paymentDenomination" class="kok-input"><option value="new">الليرة الجديدة</option><option value="old">الليرة القديمة</option></select>@error('paymentDenomination')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
@@ -56,11 +56,11 @@
                     @endif
                     <button class="kok-btn kok-btn-primary sm:col-span-2 xl:col-span-3" wire:loading.attr="disabled">تسجيل الصرف والقيد والتخصيص</button>
                 @endif
-            </form>
+            </form></details>
         @endif
         @can('purchases.return')
-            <section class="kok-card p-5 print:hidden">
-                <h2 class="font-black">إنشاء مرتجع مورد وإشعار مدين</h2>
+            <details name="purchase-invoice-action" class="kok-card p-5 print:hidden">
+                <summary class="cursor-pointer font-bold">إنشاء مرتجع مورد وإشعار مدين</summary>
                 <p class="mt-2 text-sm text-[var(--kok-muted)]">تُحسب قيمة البند بعد الخصم وتُعكس تكلفة الاستلام التاريخية. لا يمكن رد كمية غير متاحة في المستودع.</p>
                 <form wire:submit="createReturn" class="mt-4 grid gap-4">
                     @foreach($invoice->items as $item)
@@ -71,11 +71,11 @@
                     @error('returnQuantities')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
                     <button class="kok-btn kok-btn-primary justify-self-start" wire:loading.attr="disabled">ترحيل مرتجع المورد والإشعار المدين</button>
                 </form>
-            </section>
+            </details>
             @can('accounting.treasury.manage')
                 @if($invoice->returns->contains(fn ($return) => bccomp((string) $return->reimbursement_due, (string) $return->reimbursed_total, 4) > 0))
-                    <section class="kok-card p-5 print:hidden">
-                        <h2 class="font-black">تحصيل تعويض المورد</h2>
+                    <details name="purchase-invoice-action" class="kok-card p-5 print:hidden">
+                        <summary class="cursor-pointer font-bold">تحصيل تعويض المورد</summary>
                         <p class="mt-2 text-sm text-[var(--kok-muted)]">سجّل التحصيل بعد ظهور المبلغ فعلياً في الخزينة أو الحساب البنكي.</p>
                         <form wire:submit="receiveReimbursement" class="mt-4 grid gap-3 sm:grid-cols-2">
                             <p class="text-xs text-[var(--kok-muted)] sm:col-span-2">مبلغ الإشعار بعملة الفاتورة: {{ $invoice->currency }}. عند اختلاف عملة الخزينة، أدخل المبلغ المقبوض فعلياً بعملتها وفق سعر الصرف المحاسبي بتاريخ التحصيل.</p>
@@ -91,7 +91,7 @@
                             @error('reimbursementAmount')<p class="text-sm text-red-600 sm:col-span-2">{{ $message }}</p>@enderror
                             <button class="kok-btn kok-btn-primary sm:col-span-2" wire:loading.attr="disabled">إثبات التحصيل والقيد</button>
                         </form>
-                    </section>
+                    </details>
                 @endif
             @endcan
         @endcan

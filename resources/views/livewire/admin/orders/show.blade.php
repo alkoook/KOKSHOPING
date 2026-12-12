@@ -3,6 +3,35 @@
         <a href="{{ route('admin.orders.index') }}" wire:navigate class="kok-btn kok-btn-secondary">العودة للطلبات</a>
     </x-page-header>
 
+    @php
+        $stages = [\App\Enums\OrderStatus::Pending, \App\Enums\OrderStatus::Confirmed, \App\Enums\OrderStatus::Processing, \App\Enums\OrderStatus::Shipped, \App\Enums\OrderStatus::Delivered];
+        $currentStage = array_search($order->status, $stages, true);
+        $supplierItems = $order->items->filter(fn ($item) => $item->variant?->product?->fulfillment_mode === \App\Enums\FulfillmentMode::SupplierSourced);
+        $pendingProcurement = $supplierItems->filter(fn ($item) => $item->supplierReservation?->status === 'reserved');
+        $nextTransitions = $order->status->allowedTransitions();
+    @endphp
+    <section class="kok-card space-y-5 p-5" aria-label="مسار الطلب">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+            <div><h2 class="text-lg font-black">مرحلة الطلب: {{ $order->status->label() }}</h2><p class="kok-muted mt-1 text-sm">اختر الإجراء التالي بعد إتمام المتطلبات الفعلية. الدفع والتسوية مستقلان عن مرحلة التوصيل.</p></div>
+            @if($nextTransitions)
+                <div class="flex flex-wrap gap-2">@can('orders.update')@foreach($nextTransitions as $next)@if($next !== \App\Enums\OrderStatus::Delivered || auth()->user()->can('sales.create'))<button type="button" class="kok-btn {{ $next === \App\Enums\OrderStatus::Cancelled || $next === \App\Enums\OrderStatus::FailedDelivery ? 'kok-btn-danger' : 'kok-btn-primary' }}" wire:click="changeStatus('{{ $next->value }}')" data-kok-confirm="تأكيد نقل الطلب إلى {{ $next->label() }}؟" wire:loading.attr="disabled">{{ $next->label() }}</button>@endif @endforeach@endcan</div>
+            @endif
+        </div>
+        <ol class="grid gap-2 text-sm sm:grid-cols-5" aria-label="الجدول الزمني للطلب">
+            @foreach($stages as $index => $stage)
+                <li class="rounded-lg border p-3 {{ $order->status === $stage ? 'border-[var(--kok-accent)] bg-[var(--kok-surface-muted)] font-bold' : 'border-[var(--kok-border)]' }}" @if($order->status === $stage) aria-current="step" @endif><span class="block text-xs kok-muted">{{ $index + 1 }} / 5</span>{{ $stage->label() }}@if($currentStage !== false && $index < $currentStage)<span class="block text-xs">مكتملة</span>@endif</li>
+            @endforeach
+        </ol>
+        @if($currentStage === false)<p class="text-sm font-bold text-amber-700 dark:text-amber-300">توقفت الدورة المعتادة عند: {{ $order->status->label() }}. راجع سجل الحالات أدناه.</p>@endif
+        <dl class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <div><dt class="kok-muted">التوريد</dt><dd class="font-bold">{{ $supplierItems->isEmpty() ? 'لا يتطلب توريداً خارجياً' : ($pendingProcurement->isEmpty() ? 'مكتمل أو بانتظار التحقق النهائي' : 'يتطلب شراء فعلي: '.$pendingProcurement->count().' بند') }}</dd></div>
+            <div><dt class="kok-muted">الدفع</dt><dd><span class="kok-badge" data-status="{{ $order->payment_status->value }}">{{ $order->payment_status->label() }}</span></dd></div>
+            <div><dt class="kok-muted">التسليم</dt><dd class="font-bold">{{ $order->status === \App\Enums\OrderStatus::Delivered ? 'تم تأكيد التسليم' : ($order->status === \App\Enums\OrderStatus::FailedDelivery ? 'فشل التسليم — يلزم استلام وفحص' : 'لم يؤكد التسليم بعد') }}</dd></div>
+            <div><dt class="kok-muted">التسوية المالية</dt><dd class="font-bold">{{ $order->salesInvoice ? ($order->salesInvoice->payments->contains(fn ($payment) => $payment->settlementPayment?->treasuryAccount?->type === \App\Enums\TreasuryAccountType::Courier) ? 'قبض تاريخي بعهدة المندوب — راجع سجل التسوية' : ($order->payment_status === \App\Enums\PaymentStatus::Paid ? 'فاتورة ودفع مسجلان في خزينة المتجر' : 'فاتورة وذمة قائمة — لم يُقبض كامل المبلغ')) : ($order->payment_method === \App\Enums\PaymentMethod::ShamCash && $order->payment_status === \App\Enums\PaymentStatus::Paid ? 'مقدم عميل مسجل — ينتظر الفاتورة' : 'لا توجد فاتورة معتمدة بعد') }}</dd></div>
+        </dl>
+    </section>
+    @error('orderStatus')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
+
     @error('payment')<div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-bold text-red-700 dark:bg-red-950/20">{{ $message }}</div>@enderror
     @error('procurement')<div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-bold text-red-700 dark:bg-red-950/20">{{ $message }}</div>@enderror
 
@@ -13,7 +42,7 @@
             @can('orders.update')
                 <label class="kok-field"><span class="kok-label">محضر الاستلام والفحص *</span><textarea wire:model="inspectionNotes" rows="3" class="kok-input" placeholder="تاريخ الاستلام، نتيجة الفحص، واسم المستلم"></textarea></label>
                 @error('inspectionNotes')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
-                <button type="button" wire:click="confirmFailedShipmentReceipt" wire:confirm="هل استُلمت الشحنة فعلياً وفُحصت وثبت أنها صالحة للبيع؟" class="kok-btn kok-btn-primary">اعتماد الاستلام وتحرير الحجز</button>
+                <button type="button" wire:click="confirmFailedShipmentReceipt" data-kok-confirm="هل استُلمت الشحنة فعلياً وفُحصت وثبت أنها صالحة للبيع؟" class="kok-btn kok-btn-primary">اعتماد الاستلام وتحرير الحجز</button>
             @endcan
         </section>
     @endif
@@ -27,23 +56,22 @@
                 <label class="flex items-center gap-2 text-sm"><input type="checkbox" wire:model="refundTransferConfirmed"><span>أؤكد تنفيذ التحويل الخارجي واستلام المستفيد له</span></label>
                 @error('refundTransferReference')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
                 @error('refundTransferConfirmed')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
-                <button type="button" wire:click="confirmAdvanceRefund" wire:confirm="هل تم التحويل الخارجي فعلياً وتأكد وصوله؟" class="kok-btn kok-btn-danger">تسجيل استرداد المقدم</button>
+                <button type="button" wire:click="confirmAdvanceRefund" data-kok-confirm="هل تم التحويل الخارجي فعلياً وتأكد وصوله؟" class="kok-btn kok-btn-danger">تسجيل استرداد المقدم</button>
             @endif
         </section>
     @endif
 
-    @if($order->payment_method === \App\Enums\PaymentMethod::CashOnDelivery && $order->status === \App\Enums\OrderStatus::Delivered && $order->payment_status !== \App\Enums\PaymentStatus::Paid)
+    @if($order->payment_method === \App\Enums\PaymentMethod::CashOnDelivery && ($order->status === \App\Enums\OrderStatus::Delivered || ($order->status === \App\Enums\OrderStatus::Shipped && ! $order->deliveryAssignment?->active_order_id)) && $order->payment_status !== \App\Enums\PaymentStatus::Paid)
         <section class="kok-card space-y-3 p-5" aria-label="تحصيل الدفع عند التسليم">
-            <h2 class="font-black">تحصيل الدفع عند التسليم</h2>
-            <p class="text-sm kok-muted">اعتمد التحصيل فقط بعد قبض المندوب المبلغ فعلياً. سيبقى المبلغ في عهدته حتى تحويله إلى خزينة المتجر من صفحة الخزينة.</p>
+            <h2 class="font-black">تأكيد قبض المتجر</h2>
+            <p class="text-sm kok-muted">التسليم وحده لا يثبت قبضاً. سجّل المبلغ الذي وصل فعلياً إلى صندوق المتجر؛ ويمكن تأكيد التسليم والقبض معاً للطلب المشحون دون تكليف مندوب نشط.</p>
             @if(auth()->user()->can('orders.update') && (auth()->user()->can('sales.create') || auth()->user()->can('accounting.payments.manage')))
-                <div class="grid gap-3 md:grid-cols-2">
-                    <label class="kok-field"><span class="kok-label">عهدة المندوب *</span><select wire:model="courierTreasuryAccountId" class="kok-input"><option value="">اختر العهدة</option>@foreach($courierAccounts as $account)<option value="{{ $account->id }}">{{ $account->name }} — {{ $account->currency_code }}</option>@endforeach</select></label>
-                    <label class="kok-field"><span class="kok-label">مرجع إيصال التحصيل *</span><input wire:model="codReceiptReference" class="kok-input" autocomplete="off"></label>
-                </div>
-                @error('courierTreasuryAccountId')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
-                @error('codReceiptReference')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
-                <button type="button" wire:click="collectCod" wire:confirm="هل قبض المندوب المبلغ فعلياً وأصدر إيصال التحصيل؟" class="kok-btn kok-btn-primary">اعتماد التحصيل في عهدة المندوب</button>
+                <label class="kok-field"><span class="kok-label">صندوق الاستلام</span><select wire:model="codTreasuryAccountId" class="kok-input"><option value="">اختر الصندوق</option>@foreach($storeCashboxes as $cashbox)<option value="{{ $cashbox->id }}">{{ $cashbox->name }}</option>@endforeach</select></label>
+                <label class="kok-field"><span class="kok-label">المبلغ المقبوض {{ $order->currency }}</span><input wire:model="codAmount" type="number" min="0.0001" step="0.0001" inputmode="decimal" class="kok-input"></label>
+                @if($order->currency === 'SYP')<label class="kok-field"><span class="kok-label">فئة الليرة</span><select wire:model="codDenomination" class="kok-input"><option value="new">الليرة الجديدة</option><option value="old">الليرة القديمة</option></select></label>@endif
+                @error('codTreasuryAccountId')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
+                @error('codAmount')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
+                <button type="button" wire:click="collectCod" wire:loading.attr="disabled" data-kok-confirm="هل استلم المتجر المبلغ المحدد فعلياً في الصندوق المختار؟" class="kok-btn kok-btn-primary">تأكيد القبض الفعلي</button>
             @endif
         </section>
     @endif
@@ -51,10 +79,7 @@
     <div class="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,.65fr)]">
         <div class="space-y-6">
             <section class="kok-card p-5">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div><p class="text-xs text-[var(--kok-muted)]">حالة الطلب</p><span class="kok-badge mt-1" data-status="{{ $order->status->value }}">{{ $order->status->label() }}</span></div>
-                    <div class="text-end"><p class="text-xs text-[var(--kok-muted)]">حالة الدفع</p><span class="kok-badge mt-1" data-status="{{ $order->payment_status->value }}">{{ $order->payment_status->label() }}</span></div>
-                </div>
+                <h2 class="font-black">بيانات التشغيل</h2>
                 <dl class="mt-5 grid gap-4 text-sm sm:grid-cols-2">
                     <div><dt class="kok-muted">تاريخ الإنشاء</dt><dd class="mt-1 font-bold">{{ $order->created_at->format('Y-m-d H:i') }}</dd></div>
                     <div><dt class="kok-muted">المستودع</dt><dd class="mt-1 font-bold">{{ $order->warehouse?->name ?? '—' }}</dd></div>
@@ -122,7 +147,7 @@
                             @if($attempt->status === \App\Enums\PaymentAttemptStatus::PendingVerification)
                                 @can('orders.update')
                                     <div class="mt-4 grid gap-2 sm:grid-cols-[auto_minmax(10rem,1fr)_auto]">
-                                        <button type="button" wire:click="verifyPayment({{ $attempt->id }})" wire:confirm="هل تحققت من وصول الدفعة فعلياً؟" class="kok-btn kok-btn-primary">تأكيد الدفعة</button>
+                                        <button type="button" wire:click="verifyPayment({{ $attempt->id }})" data-kok-confirm="هل تحققت من وصول الدفعة فعلياً؟" class="kok-btn kok-btn-primary">تأكيد الدفعة</button>
                                         <input wire:model="rejectionReason" class="kok-input" placeholder="سبب الرفض">
                                         <button type="button" wire:click="rejectPayment({{ $attempt->id }})" class="kok-btn kok-btn-danger">رفض المرجع</button>
                                     </div>
@@ -145,7 +170,7 @@
                     @if($order->customer_alternative_phone)<div><dt class="kok-muted">هاتف بديل</dt><dd class="font-bold" dir="ltr">{{ $order->customer_alternative_phone }}</dd></div>@endif
                     <div><dt class="kok-muted">العنوان</dt><dd class="font-bold">{{ collect([$order->shipping_region, $order->shipping_city, $order->shipping_area, $order->shipping_address])->filter()->implode('، ') }}</dd></div>
                     @if($order->shipping_landmark)<div><dt class="kok-muted">علامة مميزة</dt><dd>{{ $order->shipping_landmark }}</dd></div>@endif
-                    @if($order->notes)<div><dt class="kok-muted">ملاحظات</dt><dd class="whitespace-pre-line">{{ $order->notes }}</dd></div>@endif
+                    @if($order->notes)<div><dt class="kok-muted">ملاحظات العميل على الطلب</dt><dd class="whitespace-pre-line">{{ $order->notes }}</dd></div>@endif
                 </dl>
             </section>
 

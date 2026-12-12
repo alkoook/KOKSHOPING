@@ -22,7 +22,7 @@ enum OrderStatus: string
             self::Confirmed => [self::Processing, self::Cancelled],
             self::Processing => [self::Shipped, self::Cancelled],
             self::Shipped => [self::Delivered, self::FailedDelivery],
-            self::FailedDelivery => [],
+            self::FailedDelivery => [self::Shipped],
             self::Delivered => [],
             self::Returned => [],
             self::Cancelled, self::Refunded => [],

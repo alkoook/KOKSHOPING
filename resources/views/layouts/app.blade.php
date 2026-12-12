@@ -34,36 +34,51 @@
             <div class="admin-sidebar-handle" aria-hidden="true" x-on:pointerdown="startSwipe($event)" x-on:pointermove.window="moveSwipe($event)" x-on:pointerup.window="endSwipe($event)" x-on:pointercancel.window="endSwipe($event)"><span></span></div>
 
             <nav class="admin-navigation overflow-y-auto">
-                <x-admin.nav-group name="overview" title="نظرة عامة" icon="dashboard" :active="request()->routeIs('admin.dashboard')">
+                <x-admin.nav-group name="overview" title="لوحة القيادة" icon="dashboard" :active="request()->routeIs('admin.dashboard')">
                     @can('dashboard.view') <x-nav-link :href="route('admin.dashboard')" :active="request()->routeIs('admin.dashboard')" icon="dashboard">لوحة القيادة</x-nav-link> @endcan
                 </x-admin.nav-group>
-                <x-admin.nav-group name="commerce" title="التجارة" icon="orders" :active="request()->routeIs('admin.orders.*', 'admin.sales.*')">
+                <x-admin.nav-group name="commerce" title="التجارة والمبيعات" icon="orders" :active="request()->routeIs('admin.orders.*', 'admin.sales.*')">
                     @can('orders.view') <x-nav-link :href="route('admin.orders.index')" :active="request()->routeIs('admin.orders.*')" icon="orders">الطلبات <span class="admin-nav-badge" x-data="{ count: {{ \App\Models\AdminNotification::query()->where('user_id', auth()->id())->where('kind', 'order')->whereNull('read_at')->count() }} }" x-on:kok:order-count.window="count = $event.detail.count" x-show="count > 0" x-text="count" aria-label="طلبات جديدة"></span></x-nav-link> @endcan
                     @can('sales.view') <x-nav-link :href="route('admin.sales.index')" :active="request()->routeIs('admin.sales.*')" icon="sales">المبيعات</x-nav-link> @endcan
                 </x-admin.nav-group>
-                <x-admin.nav-group name="catalog" title="الكتالوج" icon="products" :active="request()->routeIs('admin.products.*', 'admin.categories.*', 'admin.catalog.*')">
+                <x-admin.nav-group name="catalog" title="المنتجات والمخزون" icon="products" :active="request()->routeIs('admin.products.*', 'admin.categories.*', 'admin.catalog.*', 'admin.promotions.*', 'admin.inventory.*')">
                     @can('catalog.view') <x-nav-link :href="route('admin.products.index')" :active="request()->routeIs('admin.products.*')" icon="products">المنتجات</x-nav-link> @endcan
                     @can('categories.manage') <x-nav-link :href="route('admin.categories.index')" :active="request()->routeIs('admin.categories.*')" icon="categories">التصنيفات</x-nav-link> @endcan
+                    @can('promotions.manage') <x-nav-link :href="route('admin.promotions.index')" :active="request()->routeIs('admin.promotions.*')" icon="products">العروض</x-nav-link> @endcan
                     @canany(['brands.manage', 'attributes.manage']) <x-nav-link :href="route('admin.catalog.master-data')" :active="request()->routeIs('admin.catalog.*')" icon="catalog">بيانات الكتالوج</x-nav-link> @endcanany
-                </x-admin.nav-group>
-                <x-admin.nav-group name="supply" title="المخزون والتوريد" icon="inventory" :active="request()->routeIs('admin.inventory.*', 'admin.purchases.*', 'admin.suppliers.*')">
                     @can('inventory.view') <x-nav-link :href="route('admin.inventory.index')" :active="request()->routeIs('admin.inventory.*')" icon="inventory">المخزون</x-nav-link> @endcan
+                </x-admin.nav-group>
+                <x-admin.nav-group name="supply" title="المشتريات والتوريد" icon="purchases" :active="request()->routeIs('admin.purchases.*')">
                     @can('purchases.view') <x-nav-link :href="route('admin.purchases.index')" :active="request()->routeIs('admin.purchases.*')" icon="purchases">المشتريات</x-nav-link> @endcan
-                    @can('suppliers.manage') <x-nav-link :href="route('admin.suppliers.index')" :active="request()->routeIs('admin.suppliers.*')" icon="suppliers">الموردون</x-nav-link> @endcan
                 </x-admin.nav-group>
-                <x-admin.nav-group name="finance" title="المالية والتحليل" icon="reports" :active="request()->routeIs('admin.expenses.*', 'admin.reports.*', 'admin.accounting.*')">
+                <x-admin.nav-group name="shipping" title="الشحن والتوصيل" icon="orders" :active="request()->routeIs('admin.delivery.*', 'admin.couriers.*', 'admin.shipping.*')">
+                    @can('delivery.dispatch') <x-nav-link :href="route('admin.delivery.index')" :active="request()->routeIs('admin.delivery.*')" icon="orders">عمليات التوصيل</x-nav-link> @endcan
+                    @can('delivery.couriers.manage') <x-nav-link :href="route('admin.couriers.index')" :active="request()->routeIs('admin.couriers.*')" icon="users">المندوبون</x-nav-link> @endcan
+                    @can('settings.manage') <x-nav-link :href="route('admin.shipping.index')" :active="request()->routeIs('admin.shipping.*')" icon="settings">طرق الشحن</x-nav-link> @endcan
+                </x-admin.nav-group>
+                @canany(['customers.manage', 'suppliers.manage'])
+                    <x-admin.nav-group name="owed" title="إلي وعليي" icon="customers" :active="request()->routeIs('admin.customers.*', 'admin.suppliers.*')">
+                        @can('customers.manage') <x-nav-link :href="route('admin.customers.debts')" :active="request()->routeIs('admin.customers.debts')" icon="customers">إلي من العملاء</x-nav-link> @endcan
+                        @can('suppliers.manage') <x-nav-link :href="route('admin.suppliers.debts')" :active="request()->routeIs('admin.suppliers.debts')" icon="suppliers">عليي للموردين</x-nav-link> @endcan
+                        @can('customers.manage') <x-nav-link :href="route('admin.customers.index')" :active="request()->routeIs('admin.customers.index', 'admin.customers.show')" icon="customers">دليل العملاء</x-nav-link> @endcan
+                        @can('suppliers.manage') <x-nav-link :href="route('admin.suppliers.index')" :active="request()->routeIs('admin.suppliers.index', 'admin.suppliers.show')" icon="suppliers">دليل الموردين</x-nav-link> @endcan
+                    </x-admin.nav-group>
+                @endcanany
+                <x-admin.nav-group name="finance" title="المالية" icon="expenses" :active="request()->routeIs('admin.expenses.*', 'admin.accounting.treasury')">
                     @can('expenses.manage') <x-nav-link :href="route('admin.expenses.index')" :active="request()->routeIs('admin.expenses.*')" icon="expenses">المصروفات</x-nav-link> @endcan
-                    @can('reports.view') <x-nav-link :href="route('admin.reports.index')" :active="request()->routeIs('admin.reports.*')" icon="reports">التقارير</x-nav-link> @endcan
-                    @canany(['accounting.accounts.manage', 'accounting.periods.manage', 'accounting.treasury.configure', 'accounting.configuration.manage']) <x-nav-link :href="route('admin.accounting.configuration')" :active="request()->routeIs('admin.accounting.configuration')" icon="reports">إعداد المحاسبة</x-nav-link> @endcanany
-                    @canany(['accounting.treasury.configure', 'accounting.treasury.manage']) <x-nav-link :href="route('admin.accounting.treasury')" :active="request()->routeIs('admin.accounting.treasury')" icon="expenses">الخزينة</x-nav-link> @endcanany
+                    @canany(['accounting.treasury.configure', 'accounting.treasury.manage']) <x-nav-link :href="route('admin.accounting.treasury')" :active="request()->routeIs('admin.accounting.treasury')" icon="expenses">خزينة المتجر</x-nav-link> @endcanany
+                    @can('delivery.dispatch') @can('delivery.settle') <x-nav-link :href="route('admin.delivery.index', ['legacy' => 1]).'#courier-collections'" :active="false" icon="expenses">تسوية عهد تاريخية</x-nav-link> @endcan @endcan
                 </x-admin.nav-group>
-                <x-admin.nav-group name="management" title="العلاقات والإدارة" icon="users" :active="request()->routeIs('admin.merchants.*', 'admin.merchant-plans.*', 'admin.merchant-subscriptions.*', 'admin.customers.*', 'admin.users.*', 'admin.audit.*', 'admin.settings.*', 'admin.shipping.*')">
-                    @can('merchants.view') <x-nav-link :href="route('admin.merchants.index')" :active="request()->routeIs('admin.merchants.*', 'admin.merchant-plans.*', 'admin.merchant-subscriptions.*')" icon="store">إدارة التجار والإعلانات</x-nav-link> @endcan
-                    @can('customers.manage') <x-nav-link :href="route('admin.customers.index')" :active="request()->routeIs('admin.customers.*')" icon="customers">العملاء</x-nav-link> @endcan
+                <x-admin.nav-group name="analysis" title="التقارير والتحليلات" icon="reports" :active="request()->routeIs('admin.reports.*', 'admin.background-tasks.*')">
+                    @can('reports.view') <x-nav-link :href="route('admin.reports.center')" :active="request()->routeIs('admin.reports.*')" icon="reports">التقارير والتحليلات</x-nav-link> @endcan
+                    @canany(['reports.view', 'orders.view']) <x-nav-link :href="route('admin.background-tasks.index')" :active="request()->routeIs('admin.background-tasks.*')" icon="reports">ملفات التصدير</x-nav-link> @endcanany
+                </x-admin.nav-group>
+                <x-admin.nav-group name="system" title="إدارة النظام" icon="settings" :active="request()->routeIs('admin.users.*', 'admin.audit.*', 'admin.settings.*', 'admin.accounting.configuration', 'admin.accounting.exchange-rates')">
+                    @canany(['accounting.accounts.manage', 'accounting.periods.manage', 'accounting.treasury.configure', 'accounting.configuration.manage']) <x-nav-link :href="route('admin.accounting.configuration')" :active="request()->routeIs('admin.accounting.configuration')" icon="reports">إعداد المحاسبة</x-nav-link> @endcanany
+                    @can('accounting.exchange-rates.manage') <x-nav-link :href="route('admin.accounting.exchange-rates')" :active="request()->routeIs('admin.accounting.exchange-rates')" icon="reports">أسعار الصرف اليومية</x-nav-link> @endcan
                     @can('users.manage') <x-nav-link :href="route('admin.users.index')" :active="request()->routeIs('admin.users.*')" icon="users">المستخدمون</x-nav-link> @endcan
                     @can('audit.view') <x-nav-link :href="route('admin.audit.index')" :active="request()->routeIs('admin.audit.*')" icon="audit">سجل التدقيق</x-nav-link> @endcan
                     @can('settings.manage') <x-nav-link :href="route('admin.settings.index')" :active="request()->routeIs('admin.settings.*')" icon="settings">الإعدادات</x-nav-link> @endcan
-                    @can('settings.manage') <x-nav-link :href="route('admin.shipping.index')" :active="request()->routeIs('admin.shipping.*')" icon="settings">طرق الشحن</x-nav-link> @endcan
                 </x-admin.nav-group>
             </nav>
 
@@ -113,6 +128,7 @@
             </main>
         </div>
         <x-admin.toasts />
+        <x-admin.confirm-dialog />
     </div>
     @livewireScripts
 </body>

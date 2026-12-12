@@ -214,6 +214,28 @@ test('brand uploads are stored safely and replaced files are deleted only after 
         ->not->toContain($newPath);
 });
 
+test('ShamCash QR uploads remain currency specific and are removed without affecting payment state', function () {
+    Storage::fake('public');
+    $user = User::factory()->create(['is_active' => true, 'locale' => 'ar', 'theme' => 'system']);
+    Gate::define('settings.manage', fn (User $candidate): bool => $candidate->is($user));
+
+    Livewire::actingAs($user)->test(Index::class)
+        ->set('shamCashQrUsdUpload', UploadedFile::fake()->image('usd.png', 240, 240))
+        ->set('shamCashQrSypUpload', UploadedFile::fake()->image('syp.png', 240, 240))
+        ->call('save')->assertHasNoErrors();
+
+    $usdPath = Setting::query()->where('key', 'storefront.sham_cash_qr_path_usd')->value('value');
+    $sypPath = Setting::query()->where('key', 'storefront.sham_cash_qr_path_syp')->value('value');
+    Storage::disk('public')->assertExists($usdPath);
+    Storage::disk('public')->assertExists($sypPath);
+    expect(app(StorefrontSettings::class)->get('storefront.sham_cash_qr_url_usd'))->toContain($usdPath)
+        ->and(app(StorefrontSettings::class)->get('storefront.sham_cash_qr_url_syp'))->toContain($sypPath);
+
+    Livewire::actingAs($user)->test(Index::class)->call('removeAsset', 'shamCashQrUsd');
+    Storage::disk('public')->assertMissing($usdPath);
+    Storage::disk('public')->assertExists($sypPath);
+});
+
 test('removing one asset preserves a file still referenced by another brand setting', function () {
     Storage::fake('public');
     $user = User::factory()->create(['is_active' => true]);

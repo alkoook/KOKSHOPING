@@ -192,8 +192,8 @@ class Show extends Component
     public function render(InvoicePresentationService $presentation, PurchaseInvoiceAccountingService $accounting, PaymentService $payments): View
     {
         $invoice = $this->invoice()->load([
-            'supplier:id,name,phone,email', 'warehouse:id,name', 'creator:id,name', 'postedBy:id,name',
-            'items.variant:id,product_id,sku', 'payments.creator:id,name', 'payments.settlementPayment.treasuryAccount', 'returns.items',
+            'supplier:id,name,phone,email,status', 'warehouse:id,name', 'creator:id,name', 'postedBy:id,name',
+            'items.variant:id,product_id,sku,track_inventory', 'payments.creator:id,name', 'payments.settlementPayment.treasuryAccount', 'returns.items',
         ]);
 
         $treasuryAccounts = TreasuryAccount::query()

@@ -3,12 +3,14 @@
 namespace App\Services;
 
 use App\Enums\FulfillmentMode;
+use App\Enums\InventoryMovementType;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\StockMovement;
 use App\Models\User;
 use DomainException;
 use Illuminate\Support\Facades\DB;
+use Ramsey\Uuid\Uuid;
 
 class OrderService
 {
@@ -18,6 +20,7 @@ class OrderService
         private AdminNotificationService $notifications,
         private InvoiceCreationService $invoices,
         private SalesInvoiceService $sales,
+        private InventoryValuationService $valuation,
     ) {}
 
     public function transition(Order $order, OrderStatus $status, User $actor, ?string $notes = null): Order
@@ -77,24 +80,46 @@ class OrderService
             throw new DomainException('ليس لديك صلاحية اعتماد استلام الشحنة المرتجعة.');
         }
 
-        if ($inspection !== 'sellable' || mb_strlen(trim($notes)) < 10) {
-            throw new DomainException('يلزم إثبات استلام الشحنة وفحصها مع وصف من 10 أحرف على الأقل. لا يُتاح تحرير مخزون تالف أو معزول قبل تسجيل معالجة تقييمه.');
+        if (! in_array($inspection, ['sellable', 'damaged'], true) || mb_strlen(trim($notes)) < 10) {
+            throw new DomainException('يلزم إثبات الاستلام وفحص البضاعة وتوثيق النتيجة بعشرة أحرف على الأقل.');
+        }
+        if ($inspection === 'damaged' && (! $actor->can('inventory.adjust') || ! $actor->can('accounting.control-accounts.post'))) {
+            throw new DomainException('شطب بضاعة تالفة يتطلب صلاحيات تعديل المخزون والترحيل الرقابي.');
         }
 
-        return DB::transaction(function () use ($order, $actor, $notes): Order {
+        return DB::transaction(function () use ($order, $actor, $inspection, $notes): Order {
             $lockedOrder = Order::query()->with(['items.variant.product', 'warehouse'])->lockForUpdate()->findOrFail($order->id);
 
             if ($lockedOrder->status !== OrderStatus::FailedDelivery) {
                 throw new DomainException('لا يمكن اعتماد استلام شحنة لم تُسجل حالة فشل تسليمها.');
             }
 
-            $this->applyInventoryTransition($lockedOrder, OrderStatus::FailedDelivery, OrderStatus::Cancelled, $actor);
+            if ($inspection === 'sellable') {
+                $this->applyInventoryTransition($lockedOrder, OrderStatus::FailedDelivery, OrderStatus::Cancelled, $actor);
+            } else {
+                if ($lockedOrder->warehouse === null || $lockedOrder->items->contains(fn ($item): bool => $item->variant?->product?->fulfillment_mode === FulfillmentMode::SupplierSourced)) {
+                    throw new DomainException('يلزم تحديد ملكية البضاعة الموردة ومصدر المخزون قبل شطب هذا الطرد.');
+                }
+                foreach ($lockedOrder->items as $item) {
+                    $variant = $item->variant;
+                    if ($variant === null || ! $variant->track_inventory || ! $variant->product->track_inventory) {
+                        throw new DomainException('يتطلب شطب الطرد ربط كل بند بمخزون مملوك وقابل للتقييم.');
+                    }
+                    if (StockMovement::query()->where('reference_type', $lockedOrder->getMorphClass())->where('reference_id', $lockedOrder->id)->exists()) {
+                        throw new DomainException('للطلب حركة مخزون تاريخية؛ راجعها قبل شطب الطرد لمنع العكس المزدوج.');
+                    }
+                    $this->inventory->releaseReservation($variant, $lockedOrder->warehouse, (string) $item->quantity);
+                    $this->valuation->writeOff($variant, $lockedOrder->warehouse, (string) $item->quantity, InventoryMovementType::Damage,
+                        'تلف طرد الطلب '.$lockedOrder->order_number.': '.trim($notes), $actor,
+                        Uuid::uuid5(Uuid::NAMESPACE_DNS, "failed-parcel-damage:{$lockedOrder->id}:{$item->id}")->toString());
+                }
+            }
             $lockedOrder->update(['status' => OrderStatus::Cancelled, 'cancelled_at' => now()]);
             $lockedOrder->statusHistory()->create([
                 'from_status' => OrderStatus::FailedDelivery,
                 'to_status' => OrderStatus::Cancelled,
                 'changed_by' => $actor->id,
-                'notes' => 'استلام وفحص: صالح للبيع. '.trim($notes),
+                'notes' => 'استلام وفحص: '.($inspection === 'sellable' ? 'صالح للبيع' : 'تالف ومشطوب').'. '.trim($notes),
             ]);
 
             return $lockedOrder->refresh();

@@ -3,17 +3,15 @@
 namespace App\Services;
 
 use App\Enums\FulfillmentMode;
-use App\Enums\FundOwnership;
 use App\Enums\OrderStatus;
 use App\Enums\PartyStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
-use App\Enums\TreasuryAccountType;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\ProductVariant;
+use App\Models\Promotion;
 use App\Models\ShippingMethod;
-use App\Models\TreasuryAccount;
 use App\Models\Warehouse;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
@@ -35,6 +33,7 @@ class StorefrontOrderService
         private AdminNotificationService $notifications,
         private ShippingQuoteService $shipping,
         private StorefrontPaymentAvailability $paymentAvailability,
+        private PromotionPricingService $promotions,
     ) {}
 
     /**
@@ -85,7 +84,9 @@ class StorefrontOrderService
                 $normalizedPhone = $this->phones->normalize($customerData['phone']);
                 $customer = $this->findOrCreateCustomer($normalizedPhone, $customerData);
                 $subtotal = '0.0000';
+                $discountTotal = '0.0000';
                 $preparedLines = [];
+                $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
 
                 foreach ($cart as $variantId => $quantity) {
                     if ($quantity < 1 || $quantity > 99) {
@@ -95,14 +96,18 @@ class StorefrontOrderService
                     /** @var ProductVariant $variant */
                     $variant = $variants->get($variantId);
                     $this->supplierFulfillment->assertCanOrder($variant, (string) $quantity);
-                    $unitPrice = $variant->effectivePrice();
-                    $lineTotal = bcmul($unitPrice, (string) $quantity, 4);
-                    $subtotal = bcadd($subtotal, $lineTotal, 4);
+                    $offer = $this->promotions->quote($variant, $quantity, $currency, lock: true);
+                    $subtotal = bcadd($subtotal, bcmul($offer['original_unit_price'], (string) $quantity, 4), 4);
+                    $discountTotal = bcadd($discountTotal, $offer['discount_total'], 4);
                     $preparedLines[] = [
                         'variant' => $variant,
                         'quantity' => $quantity,
-                        'unit_price' => $unitPrice,
-                        'line_total' => $lineTotal,
+                        'unit_price' => $offer['original_unit_price'],
+                        'original_unit_price' => $offer['original_unit_price'],
+                        'effective_unit_price' => $offer['effective_unit_price'],
+                        'discount_total' => $offer['discount_total'],
+                        'promotion_id' => $offer['promotion_id'],
+                        'line_total' => $offer['line_total'],
                         'attributes_snapshot' => $variant->options->map(fn ($option): array => [
                             'attribute' => $option->attribute->name,
                             'value' => $option->label,
@@ -110,7 +115,6 @@ class StorefrontOrderService
                     ];
                 }
 
-                $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
                 $paymentMethod = PaymentMethod::tryFrom($customerData['payment_method'] ?? PaymentMethod::ShamCash->value);
 
                 if (! in_array($paymentMethod, [PaymentMethod::ShamCash, PaymentMethod::CashOnDelivery], true)) {
@@ -119,15 +123,6 @@ class StorefrontOrderService
 
                 if (! $this->paymentAvailability->available($paymentMethod, $currency)) {
                     throw new DomainException('طريقة الدفع المختارة غير مفعلة أو غير مهيأة لهذه العملة.');
-                }
-
-                if ($paymentMethod === PaymentMethod::CashOnDelivery && ! TreasuryAccount::query()
-                    ->where('type', TreasuryAccountType::Courier)
-                    ->where('fund_ownership', FundOwnership::Platform)
-                    ->where('currency_code', $currency)
-                    ->where('is_active', true)
-                    ->exists()) {
-                    throw new DomainException('الدفع عند التسليم غير متاح قبل تهيئة عهدة مندوب نشطة بعملة الطلب.');
                 }
 
                 if ($paymentMethod === PaymentMethod::ShamCash && mb_strlen(trim((string) ($customerData['payment_reference'] ?? ''))) < 4) {
@@ -164,8 +159,9 @@ class StorefrontOrderService
                     'channel' => 'storefront',
                     'currency' => $currency,
                     'subtotal' => $subtotal,
+                    'discount_total' => $discountTotal,
                     'shipping_total' => $shippingFee,
-                    'grand_total' => bcadd($subtotal, $shippingFee, 4),
+                    'grand_total' => bcadd(bcsub($subtotal, $discountTotal, 4), $shippingFee, 4),
                     'notes' => $customerData['notes'] ?? null,
                     'idempotency_key' => $idempotencyKey,
                 ]);
@@ -179,6 +175,10 @@ class StorefrontOrderService
                         'sku' => $variant->sku,
                         'quantity' => $line['quantity'],
                         'unit_price' => $line['unit_price'],
+                        'original_unit_price' => $line['original_unit_price'],
+                        'effective_unit_price' => $line['effective_unit_price'],
+                        'promotion_id' => $line['promotion_id'],
+                        'discount_total' => $line['discount_total'],
                         'line_total' => $line['line_total'],
                         'attributes_snapshot' => $line['attributes_snapshot'],
                     ]);
@@ -192,6 +192,10 @@ class StorefrontOrderService
 
                         $this->inventory->reserve($variant, $warehouse, (string) $line['quantity']);
                     }
+                }
+
+                foreach (collect($preparedLines)->pluck('promotion_id')->filter()->unique() as $promotionId) {
+                    Promotion::query()->whereKey($promotionId)->increment('usage_count');
                 }
 
                 $order->statusHistory()->create([

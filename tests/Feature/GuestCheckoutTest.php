@@ -160,12 +160,12 @@ test('COD checkout reserves stock without creating a Sham Cash attempt', functio
     [$variant, $level] = checkoutStock();
     $actor = User::factory()->create();
     $ledger = Account::query()->create([
-        'code' => 'TEST-COURIER', 'name' => 'Test courier custody',
+        'code' => 'TEST-STORE-CASH', 'name' => 'Test store cashbox',
         'type' => AccountType::Asset, 'normal_balance' => NormalBalance::Debit,
         'is_active' => true, 'is_control_account' => true, 'allows_posting' => false,
     ]);
     TreasuryAccount::query()->create([
-        'name' => 'Test courier', 'type' => TreasuryAccountType::Courier,
+        'name' => 'Test store cashbox', 'type' => TreasuryAccountType::Cashbox,
         'fund_ownership' => FundOwnership::Platform, 'currency_code' => 'USD',
         'ledger_account_id' => $ledger->id, 'is_active' => true, 'created_by' => $actor->id,
     ]);

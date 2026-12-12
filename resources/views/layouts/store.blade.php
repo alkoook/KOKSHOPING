@@ -258,6 +258,7 @@
         <span><x-storefront.icon name="check" /></span>
         <div><strong>تمت الإضافة إلى السلة</strong><small>يمكنك متابعة التسوق أو مراجعة السلة.</small></div>
     </div>
+    <div x-data="{ message: '', timer: null }" x-on:storefront-cart-error.window="message = $event.detail.message; clearTimeout(timer); timer = setTimeout(() => message = '', 5000)" x-cloak x-show="message" class="store-toast" role="alert" aria-live="assertive"><span><x-storefront.icon name="close" /></span><strong x-text="message"></strong><button type="button" x-on:click="message = ''" aria-label="إغلاق التنبيه">×</button></div>
     <div x-data="{ open: false, close() { this.open = false } }" x-on:storefront-cart-added.window="open = true; $nextTick(() => $refs.continueShopping?.focus())" x-on:keydown.escape.window="close()">
         <div x-cloak x-show="open" x-transition.opacity.duration.180ms x-trap.noscroll="open" class="store-cart-confirmation" role="dialog" aria-modal="true" aria-labelledby="store-cart-confirmation-title" x-on:click.self="close()">
             <div class="store-cart-confirmation-panel" x-show="open" x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="translate-y-3 opacity-0" x-transition:enter-end="translate-y-0 opacity-100">

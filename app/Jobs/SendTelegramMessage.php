@@ -35,6 +35,10 @@ class SendTelegramMessage implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
+        try {
+            Cache::forget('telegram.queued:'.hash('sha256', $this->eventKey));
+        } catch (Throwable) {
+        }
         Log::warning('تعذر إرسال إشعار Telegram', ['event' => $this->eventKey, 'type' => $exception ? $exception::class : null]);
     }
 }

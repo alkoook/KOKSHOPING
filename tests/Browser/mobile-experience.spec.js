@@ -23,8 +23,15 @@ test('mobile storefront stays usable and admin sidebar is checked when local cre
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
+    await expect(page.locator('.store-intro')).toBeHidden();
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expectNoHorizontalScroll(page, 390);
+    const firstProductImage = page.locator('.store-product-card img').first();
+    if (await firstProductImage.count()) {
+        await firstProductImage.scrollIntoViewIfNeeded();
+        await expect.poll(() => firstProductImage.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+        await page.evaluate(() => window.scrollTo(0, 0));
+    }
     await page.screenshot({ path: path.join(proofDirectory, 'mobile-home-390.png'), fullPage: true });
     const categoryUrl = await page.locator('.store-category-chips a').first().getAttribute('href');
     const productUrl = await page.locator('.store-product-card a[href*="/products/"]').first().getAttribute('href');
@@ -50,10 +57,10 @@ test('mobile storefront stays usable and admin sidebar is checked when local cre
     await expect(drawer.locator('.store-drawer-footer .store-theme-control button')).toHaveCount(3);
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(proofDirectory, 'mobile-drawer-open-390.png') });
-    await drawer.locator('.store-drawer-footer .store-theme-control button').last().click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await drawer.locator('.store-drawer-footer .store-theme-control button').nth(1).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await drawer.locator('.store-drawer-footer .store-theme-control').getByRole('button', { name: 'سحر الليل' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'midnight');
+    await drawer.locator('.store-drawer-footer .store-theme-control').getByRole('button', { name: 'ضوء القمر' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-store-theme', 'moonlight');
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
     await expect(menuTrigger).toBeFocused();
@@ -103,7 +110,7 @@ test('mobile storefront stays usable and admin sidebar is checked when local cre
     if (await purchaseButton.isEnabled()) {
         await page.evaluate(() => window.scrollTo(0, 0));
         await purchaseButton.click();
-        await expect(page.locator('.store-cart-trigger')).toContainText('1');
+        await expect(page.locator('.store-cart-trigger').first()).toContainText('1');
         await page.goto('/cart');
         await expect(page.locator('.store-cart-item')).toBeVisible();
         await expect(page.locator('.store-cart-bottom-bar')).toBeVisible();
@@ -113,7 +120,7 @@ test('mobile storefront stays usable and admin sidebar is checked when local cre
         const cartBar = page.locator('.store-cart-bottom-bar');
         const navBounds = await page.locator('.store-bottom-nav').boundingBox();
         const cartBounds = await cartBar.boundingBox();
-        expect(cartBounds.bottom).toBeLessThanOrEqual(navBounds.y + 1);
+        expect(cartBounds.y + cartBounds.height).toBeLessThanOrEqual(navBounds.y + 1);
         await cartBar.getByRole('link').click();
         await expect(page).toHaveURL(/\/checkout$/);
         await expect(page.locator('.store-bottom-nav')).toHaveCount(0);
@@ -134,11 +141,14 @@ test('mobile storefront stays usable and admin sidebar is checked when local cre
         for (const url of ['/', categoryUrl, productUrl, '/cart', '/checkout']) {
             await page.goto(url);
             await expectNoHorizontalScroll(page, width);
-        }
-        if (width < 768) {
-            await expect(page.locator('.store-bottom-nav')).toBeVisible();
-        } else {
-            await expect(page.locator('.store-bottom-nav')).toBeHidden();
+            if (width < 768 && page.url().endsWith('/checkout')) {
+                await expect(page.locator('.store-bottom-nav')).toHaveCount(0);
+                await expect(page.locator('.store-checkout-mobile-bar')).toBeVisible();
+            } else if (width < 768) {
+                await expect(page.locator('.store-bottom-nav')).toBeVisible();
+            } else {
+                await expect(page.locator('.store-bottom-nav')).toBeHidden();
+            }
         }
     }
 

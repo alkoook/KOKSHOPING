@@ -14,8 +14,7 @@ test('a super administrator can render every top-level admin module', function (
         'admin.products.create', 'admin.inventory.index', 'admin.customers.index', 'admin.suppliers.index',
         'admin.orders.index', 'admin.sales.index', 'admin.sales.create', 'admin.purchases.index',
         'admin.purchases.create', 'admin.expenses.index', 'admin.reports.index', 'admin.audit.index',
-        'admin.users.index', 'admin.settings.index', 'admin.merchants.index', 'admin.merchant-plans.index',
-        'admin.merchant-subscriptions.index',
+        'admin.users.index', 'admin.settings.index',
     ];
 
     foreach ($routes as $route) {

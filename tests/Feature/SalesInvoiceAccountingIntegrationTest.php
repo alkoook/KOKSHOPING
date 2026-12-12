@@ -20,6 +20,7 @@ use App\Models\Warehouse;
 use App\Services\AccountingAccountMappingService;
 use App\Services\AccountingConfigurationService;
 use App\Services\ExchangeRateService;
+use App\Services\SalesInvoiceAccountingService;
 use App\Services\SalesInvoiceService;
 use DomainException;
 use Ramsey\Uuid\Uuid;
@@ -96,6 +97,8 @@ test('administrative sales posting recognizes a single balanced journal and rece
         ->and($entry->lines()->where('account_id', $accounts['cogs']->id)->value('debit'))->toBe('8.0000')
         ->and($entry->lines()->where('account_id', $accounts['inventory']->id)->value('credit'))->toBe('8.0000')
         ->and($invoice->items()->first()->variant->stockMovements()->where('type', 'sale')->count())->toBe(1);
+
+    expect(app(SalesInvoiceAccountingService::class)->overview($posted, $actor)['cost_posting_status'])->toBe('posted');
 });
 
 test('posting requires explicit transferred-control confirmation and a customer', function () {

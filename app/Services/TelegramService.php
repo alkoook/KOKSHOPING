@@ -39,7 +39,14 @@ class TelegramService
             return false;
         }
 
-        return $this->request($token, 'getMe')->successful();
+        $bot = $this->request($token, 'getMe');
+        if (! $bot->successful() || $bot->json('ok') !== true) {
+            return false;
+        }
+
+        $chat = $this->request($token, 'getChat', ['chat_id' => $this->chatId()]);
+
+        return $chat->successful() && $chat->json('ok') === true;
     }
 
     public function send(string $message): void

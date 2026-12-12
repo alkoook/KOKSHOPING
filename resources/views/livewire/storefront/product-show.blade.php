@@ -42,7 +42,9 @@
             </div>
 
             <div class="store-product-price-row">
-                <x-storefront.price :amount="$this->currentVariant?->effectivePrice() ?? $product->price" :compare-at="$product->compare_at_price" :currency="$currency" size="large" />
+                <x-storefront.price :amount="$offer['effective_unit_price'] ?? $this->currentVariant?->effectivePrice() ?? $product->price" :compare-at="($offer['promotion_id'] ?? null) ? $offer['original_unit_price'] : $product->compare_at_price" :currency="$currency" size="large" />
+                @if($offer['promotion_id'] ?? null)<span class="store-product-badge">{{ $offer['badge'] ?: 'عرض خاص' }}</span>@endif
+                @if($offer['upcoming_minimum_quantity'] ?? null)<span class="store-product-badge">سعر العرض يبدأ من {{ $offer['upcoming_minimum_quantity'] }} قطع</span>@endif
                 <span @class(['store-stock-badge', 'is-available' => $this->currentVariant && bccomp($this->currentVariant->availableQuantity(), '0', 4) > 0])><i></i>{{ $this->currentVariant?->storefrontAvailabilityLabel() ?? 'اختر متغيراً للمتابعة' }}</span>
             </div>
 
@@ -69,7 +71,7 @@
     </div>
 
     <div x-data="{ visible: false, observer: null, init() { const target = this.$root.closest('.store-product-page')?.querySelector('.store-purchase-area'); if (! target || ! ('IntersectionObserver' in window)) return; this.observer = new IntersectionObserver(([entry]) => { this.visible = ! entry.isIntersecting && entry.boundingClientRect.top < 0 }, { threshold: 0 }); this.observer.observe(target) }, destroy() { this.observer?.disconnect() } }" x-cloak x-show="visible" x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="translate-y-3 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" x-transition:leave="transition-[opacity,transform] duration-150 ease-in" x-transition:leave-start="translate-y-0 opacity-100" x-transition:leave-end="translate-y-3 opacity-0" class="store-sticky-purchase">
-        <div class="store-sticky-purchase-price"><x-storefront.price :amount="$this->currentVariant?->effectivePrice() ?? $product->price" :currency="$currency" size="large" /><small>{{ $this->currentVariant?->storefrontAvailabilityLabel() ?? 'اختر متغيراً للمتابعة' }}</small></div>
+        <div class="store-sticky-purchase-price"><x-storefront.price :amount="$offer['effective_unit_price'] ?? $this->currentVariant?->effectivePrice() ?? $product->price" :currency="$currency" size="large" /><small>{{ $this->currentVariant?->storefrontAvailabilityLabel() ?? 'اختر متغيراً للمتابعة' }}</small></div>
         <label class="store-field store-sticky-quantity"><span class="sr-only">الكمية</span><input type="number" min="1" max="99" wire:model="quantity" class="store-input" inputmode="numeric" aria-label="الكمية"></label>
         <button type="button" wire:click="addToCart" wire:loading.attr="disabled" @disabled(! $this->currentVariant || bccomp($this->currentVariant->availableQuantity(), '0', 4) <= 0) class="store-btn store-btn-primary"><x-storefront.icon name="cart" /><span>أضف</span></button>
     </div>
@@ -82,7 +84,7 @@
     @endif
 
     @php
-        $schema = ['@context' => 'https://schema.org', '@type' => 'Product', 'name' => $product->name, 'description' => $product->seo_description ?: $product->short_description, 'sku' => $this->currentVariant?->sku ?? $product->sku_base, 'offers' => ['@type' => 'Offer', 'priceCurrency' => $currency, 'price' => $this->currentVariant?->effectivePrice() ?? $product->price, 'availability' => $this->currentVariant && bccomp($this->currentVariant->availableQuantity(), '0', 4) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', 'url' => route('storefront.products.show', $product)]];
+        $schema = ['@context' => 'https://schema.org', '@type' => 'Product', 'name' => $product->name, 'description' => $product->seo_description ?: $product->short_description, 'sku' => $this->currentVariant?->sku ?? $product->sku_base, 'offers' => ['@type' => 'Offer', 'priceCurrency' => $currency, 'price' => $offer['effective_unit_price'] ?? $this->currentVariant?->effectivePrice() ?? $product->price, 'availability' => $this->currentVariant && bccomp($this->currentVariant->availableQuantity(), '0', 4) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', 'url' => route('storefront.products.show', $product)]];
     @endphp
     <script type="application/ld+json">{!! json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
 </div>

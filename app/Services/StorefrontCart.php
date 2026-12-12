@@ -12,7 +12,7 @@ class StorefrontCart
 {
     private const SESSION_KEY = 'storefront.cart';
 
-    public function __construct(private StorefrontSettings $settings) {}
+    public function __construct(private StorefrontSettings $settings, private PromotionPricingService $promotions) {}
 
     /** @return array<int, int> */
     public function raw(): array
@@ -85,7 +85,7 @@ class StorefrontCart
     }
 
     /**
-     * @return Collection<int, array{variant: ProductVariant, quantity: int, unit_price: string, line_total: string, available: string}>
+     * @return Collection<int, array{variant: ProductVariant, quantity: int, unit_price: string, original_unit_price: string, discount_total: string, promotion_id: ?int, promotion_title: ?string, line_total: string, available: string}>
      */
     public function items(): Collection
     {
@@ -123,29 +123,34 @@ class StorefrontCart
                 return null;
             }
 
-            $unitPrice = $variant->effectivePrice();
+            $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
+            $offer = $this->promotions->quote($variant, $quantity, $currency);
 
             return [
                 'variant' => $variant,
                 'quantity' => $quantity,
-                'unit_price' => $unitPrice,
-                'line_total' => bcmul($unitPrice, (string) $quantity, 4),
+                'unit_price' => $offer['effective_unit_price'],
+                'original_unit_price' => $offer['original_unit_price'],
+                'discount_total' => $offer['discount_total'],
+                'promotion_id' => $offer['promotion_id'],
+                'promotion_title' => $offer['title'],
+                'line_total' => $offer['line_total'],
                 'available' => $variant->availableQuantity(),
             ];
         })->filter()->values();
     }
 
-    /** @return array{subtotal: string, grand_total: string, currency: string} */
+    /** @return array{subtotal: string, discount_total: string, grand_total: string, currency: string} */
     public function totals(): array
     {
-        $subtotal = $this->items()->reduce(
-            fn (string $total, array $item): string => bcadd($total, $item['line_total'], 4),
-            '0.0000',
-        );
+        $items = $this->items();
+        $subtotal = $items->reduce(fn (string $total, array $item): string => bcadd($total, bcmul($item['original_unit_price'], (string) $item['quantity'], 4), 4), '0.0000');
+        $discount = $items->reduce(fn (string $total, array $item): string => bcadd($total, $item['discount_total'], 4), '0.0000');
 
         return [
             'subtotal' => $subtotal,
-            'grand_total' => $subtotal,
+            'discount_total' => $discount,
+            'grand_total' => bcsub($subtotal, $discount, 4),
             'currency' => $this->settings->get('currency.default', 'USD') ?: 'USD',
         ];
     }

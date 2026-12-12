@@ -169,10 +169,11 @@
   .admin-shell :is([class*="text-amber"],[class*="text-yellow"]) { color: var(--lg-warning); }
   .admin-shell :is([class*="text-sky"],[class*="text-blue"],[class*="text-indigo"]) { color: var(--lg-gold-text); }
   .admin-shell .admin-popover a:hover { background: var(--lg-raised); }
-  .admin-shell .admin-toast { border: 1px solid var(--lg-line); border-inline-start: 4px solid var(--lg-gold); border-radius: 14px; background: var(--lg-surface); color: var(--lg-text); box-shadow: var(--lg-shadow-raised); }
-  .admin-shell .admin-toast.is-success { border-inline-start-color: var(--lg-success); }
-  .admin-shell .admin-toast.is-error { border-inline-start-color: var(--lg-danger); }
-  .admin-shell .admin-toast.is-warning { border-inline-start-color: var(--lg-warning); }
+  .admin-shell .admin-toast { --toast-accent: var(--lg-gold); border: 1px solid color-mix(in srgb,var(--toast-accent) 48%,var(--lg-line)); border-radius: 14px; background: color-mix(in srgb,var(--toast-accent) 5%,var(--lg-surface)); color: var(--lg-text); box-shadow: var(--lg-shadow-raised); }
+  .admin-shell .admin-toast.is-success { --toast-accent: var(--lg-success); }
+  .admin-shell .admin-toast.is-error { --toast-accent: var(--lg-danger); }
+  .admin-shell .admin-toast.is-warning { --toast-accent: var(--lg-warning); }
+  .admin-shell .admin-toast-progress { background: var(--toast-accent); }
   .admin-shell :is([role="dialog"],.admin-modal) { border-color: var(--lg-line); border-radius: 18px; background: var(--lg-surface); color: var(--lg-text); box-shadow: var(--lg-shadow-raised); }
   .admin-shell :is(.kok-card,.kok-table-wrap) [role="tablist"] { border-color: var(--lg-line); }
   .admin-shell [role="tab"][aria-selected="true"] { border-color: var(--lg-gold); color: var(--lg-gold-text); }
@@ -220,7 +221,7 @@
   .admin-shell .admin-page-context-copy strong { font-size: 15px; }
   .admin-shell .admin-theme-switch { gap: 0; padding: 2px; }
   .admin-shell .admin-theme-switch button { width: 29px; min-width: 29px; min-height: 32px; }
-  .admin-shell .admin-icon-button { min-width: 42px; min-height: 42px; }
+  .admin-shell .admin-icon-button { min-width: 44px; min-height: 44px; }
   .admin-shell .kok-table-wrap { max-width: calc(100vw - 28px); }
   .admin-shell .admin-content :is(button,a.kok-btn,input,select,textarea) { min-height: 44px; }
 }
@@ -249,3 +250,9 @@
   .admin-login .kok-btn-primary { border-color: var(--kok-accent); background: linear-gradient(135deg,#C9A45C,#866321); color: #FFFDF8; }
   .dark .admin-login .kok-btn-primary { color: #17130B; }
 }
+.admin-confirm-layer { position: fixed; inset: 0; z-index: 2100; display: grid; place-items: center; padding: 1rem; }
+.admin-confirm-backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / 65%); }
+.admin-confirm-dialog { position: relative; width: min(100%, 28rem); padding: 1.5rem; border: 1px solid var(--kok-border); border-radius: 1rem; background: var(--kok-surface); color: var(--kok-text); box-shadow: 0 24px 60px rgb(0 0 0 / 25%); }
+.admin-confirm-dialog h2 { font-size: 1.125rem; font-weight: 800; }
+.admin-confirm-dialog p { margin-block: 1rem 1.5rem; line-height: 1.8; }
+.admin-confirm-actions { display: flex; justify-content: flex-end; gap: .75rem; flex-wrap: wrap; }
