@@ -5,8 +5,9 @@ namespace App\Console\Commands;
 use App\Models\AccountingConfiguration;
 use App\Models\Currency;
 use App\Models\User;
+use App\Services\AccountingConfigurationService;
 use App\Services\AuditService;
-use Database\Seeders\KokiloAccountingSeeder;
+use App\Services\CommercialInitializationService;
 use DomainException;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -18,7 +19,7 @@ use Throwable;
 #[Description('فحص أو تهيئة الحسابات الإنتاجية دون أرصدة افتتاحية أو أسعار صرف مفترضة')]
 class InitializeProductionAccounting extends Command
 {
-    public function handle(KokiloAccountingSeeder $initializer, AuditService $audit): int
+    public function handle(CommercialInitializationService $initializer, AccountingConfigurationService $configurationService, AuditService $audit): int
     {
         if (! app()->isProduction()) {
             $this->error('هذا الأمر مخصص لبيئة الإنتاج فقط.');
@@ -37,14 +38,6 @@ class InitializeProductionAccounting extends Command
         foreach (['accounting.configuration.manage', 'accounting.accounts.manage', 'accounting.treasury.configure'] as $permission) {
             if (! $actor->can($permission)) {
                 $this->error('تنقص المدير صلاحية التهيئة: '.$permission);
-
-                return self::FAILURE;
-            }
-        }
-
-        foreach (['USD', 'SYP'] as $code) {
-            if (! Currency::query()->whereKey($code)->where('is_active', true)->exists()) {
-                $this->error('العملة '.$code.' غير مهيأة أو غير نشطة. أنشئها واعتمدها أولاً.');
 
                 return self::FAILURE;
             }
@@ -78,9 +71,19 @@ class InitializeProductionAccounting extends Command
             return self::FAILURE;
         }
 
+        if ($activateUsd && ! Currency::query()->whereKey('USD')->where('is_active', true)->exists()) {
+            $this->error('العملة USD غير مهيأة أو غير نشطة؛ لن يتم تفعيل المحاسبة.');
+
+            return self::FAILURE;
+        }
+
         try {
-            DB::transaction(function () use ($initializer, $audit, $actor, $activateUsd): void {
-                $initializer->initialize($actor, $activateUsd);
+            DB::transaction(function () use ($initializer, $configurationService, $audit, $actor, $activateUsd): void {
+                $initializer->initialize($actor);
+                if ($activateUsd) {
+                    $configurationService->setFunctionalCurrency('USD', $actor);
+                    $configurationService->activate($actor);
+                }
                 $audit->record('accounting.production_initialization', null, $actor, newValues: [
                     'functional_currency_activation_requested' => $activateUsd,
                 ]);

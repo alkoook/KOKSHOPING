@@ -229,7 +229,7 @@ class KokiloAccountingSeeder extends Seeder
         $treasury = app(TreasuryService::class);
         $changes = [];
 
-        foreach (['USD' => ['دولار', '1110', '1130', '1150'], 'SYP' => ['ليرة', '1120', '1140', '1160']] as $currency => [$label, $walletCode, $cashCode, $courierCode]) {
+        foreach (['USD' => ['دولار', '1110', '1130'], 'SYP' => ['ليرة', '1120', '1140']] as $currency => [$label, $walletCode, $cashCode]) {
             $settingKey = 'storefront.sham_cash_treasury_account_id_'.strtolower($currency);
             $configuredId = $settings->getManaged($settingKey);
             if (filled($configuredId)) {
@@ -246,13 +246,6 @@ class KokiloAccountingSeeder extends Seeder
 
             $this->ensureTreasury($treasury, $actor, $parent, $cashCode, 'صندوق النقد - '.$label, 'صندوق النقد - '.$label, TreasuryAccountType::Cashbox, $currency);
 
-            // Reuse the user's existing active SYP courier (or any equivalent valid custody account).
-            $existingCouriers = TreasuryAccount::query()->where('type', TreasuryAccountType::Courier)
-                ->where('fund_ownership', FundOwnership::Platform)->where('currency_code', $currency)
-                ->where('is_active', true)->get();
-            if (! $existingCouriers->contains(fn (TreasuryAccount $a): bool => $this->validTreasury($a, $currency, [TreasuryAccountType::Courier]))) {
-                $this->ensureTreasury($treasury, $actor, $parent, $courierCode, 'عهدة مندوبي التوصيل - '.$label, 'عهدة مندوبي التوصيل - '.$label, TreasuryAccountType::Courier, $currency);
-            }
         }
 
         try {

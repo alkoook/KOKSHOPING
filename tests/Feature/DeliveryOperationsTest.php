@@ -28,6 +28,7 @@ use App\Models\OrderItem;
 use App\Models\ProductVariant;
 use App\Models\SalesInvoice;
 use App\Models\Supplier;
+use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\AccountingAccountMappingService;
@@ -81,7 +82,7 @@ test('ordinary delivery overview hides legacy custody tools and denies courier a
     $this->actingAs($courier)->get(route('admin.delivery.index'))->assertForbidden();
 });
 
-test('adding couriers automatically provisions separate zero-balance custody accounts by active currency', function () {
+test('adding couriers never provisions financial custody accounts even with active currencies', function () {
     $this->seed(RolePermissionSeeder::class);
     $admin = User::factory()->create();
     $admin->assignRole('Admin');
@@ -96,10 +97,10 @@ test('adding couriers automatically provisions separate zero-balance custody acc
 
     $couriers = Courier::query()->with('treasuryAccounts')->orderBy('id')->get();
     expect($couriers)->toHaveCount(2)
-        ->and($couriers[0]->treasuryAccounts)->toHaveCount(2)
-        ->and($couriers[1]->treasuryAccounts)->toHaveCount(2)
-        ->and($couriers[0]->treasuryAccounts->pluck('id')->intersect($couriers[1]->treasuryAccounts->pluck('id')))->toBeEmpty()
-        ->and($couriers->flatMap->treasuryAccounts->every(fn ($account): bool => $account->balance === '0.0000' && $account->type === TreasuryAccountType::Courier))->toBeTrue();
+        ->and($couriers[0]->treasuryAccounts)->toBeEmpty()
+        ->and($couriers[1]->treasuryAccounts)->toBeEmpty()
+        ->and(TreasuryAccount::query()->where('type', TreasuryAccountType::Courier)->count())->toBe(0)
+        ->and(Account::query()->where('code', 'like', 'CRR-%')->count())->toBe(0);
 });
 
 test('courier management creates a restricted login only with matching credentials', function () {
@@ -120,7 +121,7 @@ test('courier management creates a restricted login only with matching credentia
     expect($courier->user->email)->toBe('courier@example.test')
         ->and($courier->user->hasRole('Courier'))->toBeTrue()
         ->and($courier->user->can('reports.view'))->toBeFalse()
-        ->and($courier->treasuryAccounts)->toHaveCount(Currency::query()->where('is_active', true)->count());
+        ->and($courier->treasuryAccounts)->toBeEmpty();
 });
 
 test('bulk preparation and dispatch are atomic and prevent duplicate assignment', function () {

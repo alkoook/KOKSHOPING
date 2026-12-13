@@ -26,10 +26,10 @@ class ReferenceDataSeeder extends Seeder
             ['name' => 'متر مربع', 'symbol' => 'm²', 'decimal_places' => 2],
             ['name' => 'خدمة', 'symbol' => 'service', 'decimal_places' => 0],
         ] as $unit) {
-            Unit::query()->updateOrCreate(['symbol' => $unit['symbol']], $unit + ['is_active' => true]);
+            Unit::query()->firstOrCreate(['symbol' => $unit['symbol']], $unit + ['is_active' => true]);
         }
 
-        Warehouse::query()->updateOrCreate(
+        Warehouse::query()->firstOrCreate(
             ['code' => 'MAIN'],
             ['name' => 'المستودع الرئيسي', 'is_active' => true],
         );
@@ -47,7 +47,7 @@ class ReferenceDataSeeder extends Seeder
         ];
 
         foreach ($categories as $slug => $name) {
-            Category::query()->updateOrCreate(['slug' => $slug], ['name' => $name, 'is_active' => true]);
+            Category::withTrashed()->firstOrCreate(['slug' => $slug], ['name' => $name, 'is_active' => true]);
         }
 
         $attributeDefinitions = [
@@ -63,11 +63,11 @@ class ReferenceDataSeeder extends Seeder
         ];
 
         foreach ($attributeDefinitions as $definition) {
-            Attribute::query()->updateOrCreate(['code' => $definition['code']], $definition);
+            Attribute::query()->firstOrCreate(['code' => $definition['code']], $definition);
         }
 
         foreach (['تشغيل', 'شحن وتوصيل', 'تسويق', 'صيانة', 'إيجار', 'رواتب', 'أخرى'] as $sortOrder => $name) {
-            ExpenseCategory::query()->updateOrCreate(['name' => $name], ['is_active' => true, 'sort_order' => $sortOrder]);
+            ExpenseCategory::query()->firstOrCreate(['name' => $name], ['is_active' => true, 'sort_order' => $sortOrder]);
         }
 
         foreach ([

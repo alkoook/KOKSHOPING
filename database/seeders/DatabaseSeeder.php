@@ -2,6 +2,8 @@
 
 namespace Database\Seeders;
 
+use App\Models\User;
+use App\Services\CommercialInitializationService;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
@@ -20,10 +22,11 @@ class DatabaseSeeder extends Seeder
 
         $this->call([
             RolePermissionSeeder::class,
-            ReferenceDataSeeder::class,
             StoreSettingsSeeder::class,
             AdminUserSeeder::class,
-            KokiloAccountingSeeder::class,
         ]);
+
+        $actor = User::query()->where('email', config('kokshoping.admin.email'))->firstOrFail();
+        app(CommercialInitializationService::class)->initialize($actor);
     }
 }

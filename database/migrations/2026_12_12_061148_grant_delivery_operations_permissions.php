@@ -15,6 +15,7 @@ return new class extends Migration
         foreach (['delivery.couriers.manage', 'delivery.dispatch', 'delivery.confirm', 'delivery.report', 'delivery.settle', 'delivery.view'] as $name) {
             Permission::findOrCreate($name, 'web');
         }
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
         foreach (['Admin', 'Super Admin'] as $name) {
             $role = Role::findOrCreate($name, 'web');
             $role->givePermissionTo(['delivery.couriers.manage', 'delivery.dispatch', 'delivery.confirm', 'delivery.report', 'delivery.settle', 'delivery.view']);

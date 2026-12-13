@@ -70,3 +70,24 @@ test('standard chart setup preserves a conflicting existing account without part
         ->and(DB::table('accounting_control_accounts')->count())->toBe(0)
         ->and(DB::table('accounting_account_mappings')->count())->toBe(0);
 });
+
+test('duplicate accounting account codes show an Arabic validation message', function () {
+    $this->seed(RolePermissionSeeder::class);
+    $admin = User::factory()->create();
+    $admin->assignRole('Super Admin');
+    Account::query()->create([
+        'code' => 'DUP-1', 'name' => 'حساب قائم', 'type' => AccountType::Asset,
+        'normal_balance' => NormalBalance::Debit, 'is_active' => true,
+        'is_control_account' => false, 'allows_posting' => true,
+    ]);
+    app()->setLocale('ar');
+
+    Livewire::actingAs($admin)->test(Configuration::class)
+        ->set('newAccountCode', 'DUP-1')
+        ->set('newAccountName', 'حساب جديد')
+        ->call('createAccount')
+        ->assertHasErrors(['newAccountCode' => 'unique'])
+        ->assertSee('رمز الحساب المحاسبي مستخدم مسبقاً.');
+
+    expect(Account::query()->count())->toBe(1);
+});

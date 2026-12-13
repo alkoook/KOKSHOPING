@@ -129,7 +129,7 @@ class RolePermissionSeeder extends Seeder
         |--------------------------------------------------------------------------
         */
         Role::findOrCreate('Super Admin', 'web')
-            ->syncPermissions($allPermissions);
+            ->givePermissionTo($allPermissions);
 
         /*
         |--------------------------------------------------------------------------
@@ -137,7 +137,7 @@ class RolePermissionSeeder extends Seeder
         |--------------------------------------------------------------------------
         */
         Role::findOrCreate('Admin', 'web')
-            ->syncPermissions($allPermissions);
+            ->givePermissionTo($allPermissions);
 
         /*
         |--------------------------------------------------------------------------
@@ -145,7 +145,7 @@ class RolePermissionSeeder extends Seeder
         |--------------------------------------------------------------------------
         */
         Role::findOrCreate('Sales', 'web')
-            ->syncPermissions([
+            ->givePermissionTo([
                 'dashboard.view',
                 'catalog.view',
                 'sales.view',
@@ -161,7 +161,7 @@ class RolePermissionSeeder extends Seeder
         |--------------------------------------------------------------------------
         */
         Role::findOrCreate('Inventory', 'web')
-            ->syncPermissions([
+            ->givePermissionTo([
                 'dashboard.view',
                 'catalog.view',
                 'products.create',
@@ -177,7 +177,7 @@ class RolePermissionSeeder extends Seeder
         |--------------------------------------------------------------------------
         */
         Role::findOrCreate('Purchasing', 'web')
-            ->syncPermissions([
+            ->givePermissionTo([
                 'dashboard.view',
                 'catalog.view',
                 'inventory.view',
@@ -193,7 +193,7 @@ class RolePermissionSeeder extends Seeder
         |--------------------------------------------------------------------------
         */
         Role::findOrCreate('Accounting', 'web')
-            ->syncPermissions([
+            ->givePermissionTo([
                 'dashboard.view',
                 'sales.view',
                 'purchases.view',
@@ -223,7 +223,7 @@ class RolePermissionSeeder extends Seeder
         |--------------------------------------------------------------------------
         */
         Role::findOrCreate('Support', 'web')
-            ->syncPermissions([
+            ->givePermissionTo([
                 'dashboard.view',
                 'catalog.view',
                 'orders.view',
@@ -232,7 +232,7 @@ class RolePermissionSeeder extends Seeder
             ]);
 
         Role::findOrCreate('Courier', 'web')
-            ->syncPermissions(['delivery.view', 'delivery.report']);
+            ->givePermissionTo(['delivery.view', 'delivery.report']);
 
         /*
         |--------------------------------------------------------------------------

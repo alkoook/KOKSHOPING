@@ -2,17 +2,10 @@
 
 namespace App\Livewire\Admin\Couriers;
 
-use App\Enums\AccountType;
-use App\Enums\FundOwnership;
-use App\Enums\NormalBalance;
-use App\Enums\TreasuryAccountType;
 use App\Models\Courier;
-use App\Models\Currency;
 use App\Models\ShippingArea;
 use App\Models\User;
-use App\Services\AccountService;
 use App\Services\AuditService;
-use App\Services\TreasuryService;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -84,7 +77,7 @@ class Index extends Component
         $this->isActive = true;
     }
 
-    public function save(AuditService $audit, AccountService $accounts, TreasuryService $treasury): void
+    public function save(AuditService $audit): void
     {
         abort_unless(auth()->user()->can('delivery.couriers.manage'), 403);
         $data = $this->validate([
@@ -109,7 +102,7 @@ class Index extends Component
             'image' => 'اختر ملف صورة صالحاً.',
         ]);
         try {
-            DB::transaction(function () use ($data, $audit, $accounts, $treasury): void {
+            DB::transaction(function () use ($data, $audit): void {
                 if ($data['createLogin'] && ! empty($data['userId'])) {
                     throw new DomainException('اختر حساب دخول موجوداً أو أنشئ حساباً جديداً، وليس كليهما.');
                 }
@@ -134,21 +127,6 @@ class Index extends Component
                 }
                 $courier->save();
                 $courier->areas()->sync($data['areaIds'] ?? []);
-                $currencies = Currency::query()->where('is_active', true)->orderBy('code')->pluck('code');
-                if ($currencies->isEmpty()) {
-                    throw new DomainException('فعّل عملة واحدة على الأقل قبل إضافة المندوب.');
-                }
-                $existingCurrencies = $courier->treasuryAccounts()->pluck('courier_treasury_accounts.currency_code')->all();
-                foreach ($currencies as $currency) {
-                    if (in_array($currency, $existingCurrencies, true)) {
-                        continue;
-                    }
-                    $ledger = $accounts->create('CRR-'.$courier->id.'-'.$currency, 'عهدة '.$courier->name.' · '.$currency,
-                        AccountType::Asset, NormalBalance::Debit, auth()->user(), allowsPosting: false, isControlAccount: true);
-                    $account = $treasury->createAccount('عهدة '.$courier->name.' · '.$currency, TreasuryAccountType::Courier,
-                        FundOwnership::Platform, $currency, $ledger, auth()->user());
-                    $courier->treasuryAccounts()->attach($account->id, ['currency_code' => $currency]);
-                }
                 $user?->assignRole('Courier');
                 $audit->record('delivery.courier_saved', $courier, auth()->user(), newValues: $courier->only(['name', 'phone', 'kind', 'is_active', 'user_id']), request: request());
             });

@@ -5,6 +5,7 @@ use App\Models\Setting;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 it('refuses production administrator creation without an explicit confirmation', function () {
@@ -54,6 +55,27 @@ it('creates an active super administrator with a hidden validated password', fun
             ->and($user->email_verified_at)->not->toBeNull()
             ->and(Hash::check('StrongPass2026!', $user->password))->toBeTrue()
             ->and(Role::query()->where('name', 'Super Admin')->exists())->toBeTrue();
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+});
+
+it('initializes missing standard role grants while creating the first production administrator', function () {
+    User::query()->count();
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        $this->artisan('production:create-super-admin', [
+            '--name' => 'مدير جديد', '--email' => 'fresh-owner@example.test', '--confirm' => true,
+        ])
+            ->expectsQuestion('كلمة مرور جديدة (لن تظهر)', 'StrongPass2026!')
+            ->expectsQuestion('تأكيد كلمة المرور', 'StrongPass2026!')
+            ->assertSuccessful();
+
+        $admin = User::query()->where('email', 'fresh-owner@example.test')->firstOrFail();
+        expect($admin->hasRole('Super Admin'))->toBeTrue()
+            ->and($admin->can('products.create'))->toBeTrue()
+            ->and(Permission::query()->where('name', 'products.create')->exists())->toBeTrue();
     } finally {
         app()->detectEnvironment(fn (): string => 'testing');
     }

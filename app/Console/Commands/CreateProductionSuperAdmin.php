@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -15,7 +16,7 @@ use Spatie\Permission\Models\Role;
 #[Description('إنشاء مدير أعلى للإنتاج بكلمة مرور مخفية، دون تشغيل بذور التطوير')]
 class CreateProductionSuperAdmin extends Command
 {
-    public function handle(): int
+    public function handle(RolePermissionSeeder $roles): int
     {
         if (! app()->isProduction() || ! $this->option('confirm')) {
             $this->error('هذا الأمر مخصص للإنتاج ويتطلب الخيار --confirm.');
@@ -41,14 +42,6 @@ class CreateProductionSuperAdmin extends Command
             return self::FAILURE;
         }
 
-        $role = Role::query()->where('name', 'Super Admin')->where('guard_name', 'web')->first();
-
-        if ($role === null) {
-            $this->error('دور Super Admin غير موجود. هيّئ الأدوار والصلاحيات أولًا باستخدام RolePermissionSeeder فقط.');
-
-            return self::FAILURE;
-        }
-
         $password = $this->secret('كلمة مرور جديدة (لن تظهر)');
         $confirmation = $this->secret('تأكيد كلمة المرور');
 
@@ -61,7 +54,9 @@ class CreateProductionSuperAdmin extends Command
         }
 
         try {
-            DB::transaction(function () use ($name, $email, $password, $role): void {
+            DB::transaction(function () use ($name, $email, $password, $roles): void {
+                $roles->run();
+                $role = Role::query()->where('name', 'Super Admin')->where('guard_name', 'web')->firstOrFail();
                 $user = User::query()->forceCreate([
                     'name' => $name,
                     'email' => $email,
