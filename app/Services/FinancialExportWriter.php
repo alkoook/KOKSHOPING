@@ -52,13 +52,7 @@ class FinancialExportWriter
         }
 
         [$headers, $rows, $numericFrom, $basis, $summary, $comparison] = $this->rows($task) + [null, null, null, $task->parameters['currency'], [], []];
-        $centerSlug = str_starts_with($task->kind, 'center:') ? substr($task->kind, 7) : null;
-        $reportTitle = match ($task->kind) {
-            'orders_manifest' => 'كشف شحن الطلبات',
-            'merchant_customer_debts' => 'إلي من العملاء',
-            'merchant_supplier_debts' => 'عليي للموردين',
-            default => $centerSlug === null ? 'تقرير كوكيلو' : ReportCenterService::CATALOG[$centerSlug][0],
-        };
+        $reportTitle = $task->displayKind();
         $summaryText = collect($summary)->map(fn (string $value, string $label): string => $label.': '.$value)->implode('، ');
         $comparisonText = collect($comparison)->map(fn (string $value, string $label): string => $label.': '.$value)->implode('، ');
         $selectedFilters = $this->filterDescription($task->parameters['filters'] ?? []);
@@ -106,7 +100,7 @@ class FinancialExportWriter
             }
             try {
                 foreach ($partFiles as $index => $file) {
-                    if (! $archive->addFile($file, 'kokilo-report-'.($index + 1).'.'.$format)) {
+                    if (! $archive->addFile($file, (string) preg_replace('/[^a-zA-Z0-9_-]+/', '-', $task->kind).'-'.($index + 1).'.'.$format)) {
                         throw new RuntimeException('تعذّر إضافة جزء التقرير إلى الأرشيف.');
                     }
                 }
@@ -140,13 +134,16 @@ class FinancialExportWriter
                 try {
                     $sheet = $spreadsheet->getActiveSheet();
                     $sheet->setRightToLeft(true);
-                    $sheet->setTitle('تقرير كوكيلو');
+                    $sheet->setTitle($this->sheetTitle($reportTitle));
+                    $spreadsheet->getProperties()->setTitle($reportTitle)->setSubject($reportTitle)->setCreator('KOKILO');
                     $this->setSheetRow($sheet, 1, [$reportTitle."\n".$partMetadata], PHP_INT_MAX);
                     $this->setSheetRow($sheet, 2, $headers, PHP_INT_MAX);
                     foreach ($rows as $index => $row) {
                         $this->setSheetRow($sheet, $index + 3, $row, $numericFrom);
                     }
                     $this->formatSheet($sheet, $headers, $rows, $reportTitle."\n".$partMetadata);
+                    $this->addReportInformation($spreadsheet, $reportTitle, $partMetadata, count($rows));
+                    $spreadsheet->setActiveSheetIndex(0);
                     (new Xlsx($spreadsheet))->save($temporary);
                 } finally {
                     $spreadsheet->disconnectWorksheets();
@@ -310,6 +307,40 @@ class FinancialExportWriter
         }
 
         return [['النوع', 'العملة', 'غير مستحق', '1–30', '31–60', '61–90', 'أكثر من 90', 'الإجمالي'], $rows, 3];
+    }
+
+    private function sheetTitle(string $title): string
+    {
+        $title = str_replace([':', '\\', '/', '?', '*', '[', ']'], ' ', $title);
+        $title = trim($title, " '\t\n\r");
+
+        return mb_substr($title !== '' ? $title : 'تفاصيل التقرير', 0, 31);
+    }
+
+    private function addReportInformation(Spreadsheet $spreadsheet, string $reportTitle, string $metadata, int $rowCount): void
+    {
+        $sheet = $spreadsheet->createSheet();
+        $sheet->setTitle('بيانات التقرير');
+        $sheet->setRightToLeft(true);
+        $rows = [
+            ['اسم التقرير', $reportTitle],
+            ['عدد صفوف هذا الجزء', (string) $rowCount],
+        ];
+        foreach (explode("\n", $metadata) as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            // Metadata can contain a date/time or several totals; split only a leading label.
+            $parts = explode(': ', $line, 2);
+            $rows[] = count($parts) === 2 ? $parts : ['بيان', $line];
+        }
+        $headers = ['البيان', 'التفاصيل'];
+        $this->setSheetRow($sheet, 1, [$reportTitle], PHP_INT_MAX);
+        $this->setSheetRow($sheet, 2, $headers, PHP_INT_MAX);
+        foreach ($rows as $index => $row) {
+            $this->setSheetRow($sheet, $index + 3, $row, PHP_INT_MAX);
+        }
+        $this->formatSheet($sheet, $headers, $rows, $reportTitle);
     }
 
     /** Use bounded content-based widths so long addresses wrap instead of stretching the entire report. */

@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\BackgroundTask;
 use App\Services\FinancialExportWriter;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
@@ -17,6 +18,11 @@ it('exports wide RTL Excel columns and preserves the report cell types', functio
         try {
             $sheet = $book->getActiveSheet();
             expect($sheet->getRightToLeft())->toBeTrue()
+                ->and($sheet->getTitle())->toBe('كشف شحن الطلبات')
+                ->and($book->getProperties()->getTitle())->toBe('كشف شحن الطلبات')
+                ->and($book->getSheetByName('بيانات التقرير')->getCell('B3')->getValue())->toBe('كشف شحن الطلبات')
+                ->and($book->getSheetByName('بيانات التقرير')->getCell('B4')->getValue())->toBe('1')
+                ->and($book->getSheetByName('بيانات التقرير')->getCell('B5')->getValue())->toBe('2026-12-13')
                 ->and($sheet->getColumnDimension('A')->getWidth())->toBeGreaterThanOrEqual(19)
                 ->and($sheet->getColumnDimension('B')->getWidth())->toBeGreaterThanOrEqual(19)
                 ->and($sheet->getColumnDimension('C')->getWidth())->toBeGreaterThanOrEqual(28)
@@ -45,5 +51,20 @@ it('renders an Arabic report with the new PDF engine', function () {
         expect(filesize($path))->toBeGreaterThan(1000);
     } finally {
         unlink($path);
+    }
+});
+
+it('uses specific titles for legacy and report center exports', function () {
+    foreach ([
+        'sales' => 'فواتير المبيعات',
+        'trial_balance' => 'ميزان المراجعة',
+        'income_statement' => 'قائمة الدخل',
+        'balance_sheet' => 'الميزانية العمومية',
+        'cash_flow' => 'التدفقات النقدية',
+        'aging' => 'أعمار الذمم',
+        'center:purchases' => 'المشتريات',
+        'center:inventory-movements' => 'حركة المخزون',
+    ] as $kind => $title) {
+        expect((new BackgroundTask(['kind' => $kind]))->displayKind())->toBe($title);
     }
 });
