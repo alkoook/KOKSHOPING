@@ -3,15 +3,24 @@
 namespace App\Services;
 
 use App\Enums\DocumentStatus;
+use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Models\BackgroundTask;
+use App\Models\Courier;
 use App\Models\DeliveryBatch;
+use App\Models\ExpenseCategory;
 use App\Models\SalesInvoice;
-use Dompdf\Dompdf;
-use Dompdf\Options;
+use App\Models\ShippingArea;
+use App\Models\ShippingMethod;
+use App\Models\Warehouse;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use RuntimeException;
 use ZipArchive;
@@ -52,8 +61,16 @@ class FinancialExportWriter
         };
         $summaryText = collect($summary)->map(fn (string $value, string $label): string => $label.': '.$value)->implode('، ');
         $comparisonText = collect($comparison)->map(fn (string $value, string $label): string => $label.': '.$value)->implode('، ');
-        $selectedFilters = collect($task->parameters['filters'] ?? [])->map(fn (string $value, string $key): string => $key.'='.$value)->implode('، ');
-        $metadata = $reportTitle.' | '.$task->parameters['from'].' — '.$task->parameters['to'].' | '.$basis.' | '.($task->parameters['search'] ?? '').' | '.$selectedFilters.' | '.now()->format('Y-m-d H:i').' | '.$summaryText.' | الفترة السابقة: '.$comparisonText;
+        $selectedFilters = $this->filterDescription($task->parameters['filters'] ?? []);
+        $metadata = implode("\n", array_filter([
+            'الفترة: '.$task->parameters['from'].' — '.$task->parameters['to'],
+            $basis,
+            filled($task->parameters['search'] ?? null) ? 'البحث: '.$task->parameters['search'] : '',
+            $selectedFilters,
+            'تاريخ التصدير: '.now()->timezone(config('app.business_timezone'))->format('Y-m-d H:i'),
+            $summaryText,
+            $comparisonText !== '' ? 'الفترة السابقة: '.$comparisonText : '',
+        ]));
         $path = 'private/background-reports/'.$task->id.'.'.$format;
         Storage::disk('local')->makeDirectory('private/background-reports');
 
@@ -117,45 +134,48 @@ class FinancialExportWriter
             throw new RuntimeException('تعذّر إنشاء ملف مؤقت للتقرير.');
         }
         try {
-            $partMetadata = $metadata.' | الجزء '.$part;
+            $partMetadata = $metadata."\n".'الجزء '.$part;
             if ($format === 'xlsx') {
                 $spreadsheet = new Spreadsheet;
                 try {
                     $sheet = $spreadsheet->getActiveSheet();
                     $sheet->setRightToLeft(true);
                     $sheet->setTitle('تقرير كوكيلو');
-                    $this->setSheetRow($sheet, 1, [$partMetadata], PHP_INT_MAX);
+                    $this->setSheetRow($sheet, 1, [$reportTitle."\n".$partMetadata], PHP_INT_MAX);
                     $this->setSheetRow($sheet, 2, $headers, PHP_INT_MAX);
                     foreach ($rows as $index => $row) {
                         $this->setSheetRow($sheet, $index + 3, $row, $numericFrom);
                     }
-                    $sheet->getStyle('A2:'.Coordinate::stringFromColumnIndex(count($headers)).'2')->getFont()->setBold(true);
+                    $this->formatSheet($sheet, $headers, $rows, $reportTitle."\n".$partMetadata);
                     (new Xlsx($spreadsheet))->save($temporary);
                 } finally {
                     $spreadsheet->disconnectWorksheets();
                 }
             } else {
-                $body = '<h1>'.e($reportTitle).'</h1><p>'.e($partMetadata).'</p><table><thead><tr>';
-                foreach ($headers as $header) {
-                    $body .= '<th>'.e($header).'</th>';
+                $body = '<h1>'.e($reportTitle).'</h1><p class="meta">'.nl2br(e($partMetadata)).'</p><table dir="rtl"><thead><tr>';
+                $widths = $this->columnWidths($headers, $rows);
+                $totalWidth = array_sum($widths);
+                foreach ($headers as $index => $header) {
+                    $width = round($widths[$index] / $totalWidth * 100, 2);
+                    $body .= '<th style="width:'.$width.'%">'.e($header).'</th>';
                 }
                 $body .= '</tr></thead><tbody>';
                 foreach ($rows as $row) {
                     $body .= '<tr>';
                     foreach ($row as $value) {
-                        $body .= '<td>'.e((string) $value).'</td>';
+                        $text = (string) $value;
+                        // Excel escaping is not needed in a PDF text cell.
+                        if (preg_match("/^'[=+@-]/u", $text) === 1) {
+                            $text = substr($text, 1);
+                        }
+                        $direction = preg_match('/\p{Arabic}/u', $text) === 1 ? 'rtl' : 'ltr';
+                        $body .= '<td dir="'.$direction.'">'.nl2br(e($text)).'</td>';
                     }
                     $body .= '</tr>';
                 }
-                $options = new Options;
-                $options->set('isRemoteEnabled', false);
-                $options->set('isPhpEnabled', false);
-                $options->set('defaultFont', 'DejaVu Sans');
-                $pdf = new Dompdf($options);
-                $pdf->loadHtml('<!doctype html><html lang="ar" dir="rtl"><meta charset="UTF-8"><style>body{font-family:DejaVu Sans,sans-serif;color:#29251f;font-size:10px}h1{color:#3b1877;font-size:20px}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border-bottom:1px solid #ddd;padding:6px;word-wrap:break-word;text-align:right}th{background:#f7f4ec}tr{page-break-inside:avoid}</style>'.$body.'</tbody></table></html>', 'UTF-8');
-                $pdf->setPaper('A4', 'landscape');
-                $pdf->render();
-                if (file_put_contents($temporary, $pdf->output()) === false) {
+                $html = '<!doctype html><html lang="ar" dir="rtl"><meta charset="UTF-8"><style>body{font-family:dejavusans;color:#29251f;font-size:10pt}h1{color:#3b1877;font-size:19pt;margin:0 0 4mm}.meta{font-size:10pt;line-height:1.5;color:#51465c}table{width:100%;border-collapse:collapse;overflow:wrap}th,td{border:0.2mm solid #ded5e3;padding:2mm;text-align:right;vertical-align:middle}th{background:#3b1877;color:#fff;font-weight:bold}td{background:#fff}tr{page-break-inside:avoid}</style>'.$body.'</tbody></table></html>';
+                $pdf = app(ArabicReportPdf::class)->render($html, count($headers) > 10 ? 'A3' : 'A4');
+                if (file_put_contents($temporary, $pdf) === false) {
                     throw new RuntimeException('تعذّرت كتابة جزء PDF.');
                 }
             }
@@ -290,6 +310,99 @@ class FinancialExportWriter
         }
 
         return [['النوع', 'العملة', 'غير مستحق', '1–30', '31–60', '61–90', 'أكثر من 90', 'الإجمالي'], $rows, 3];
+    }
+
+    /** Use bounded content-based widths so long addresses wrap instead of stretching the entire report. */
+    private function columnWidths(array $headers, array $rows): array
+    {
+        $widths = [];
+        foreach ($headers as $index => $header) {
+            $minimum = match ($header) {
+                'العنوان التفصيلي', 'العنوان', 'المنتجات والكميات', 'ملاحظات العميل' => 28,
+                'اسم العميل', 'العميل', 'المورد', 'الحساب', 'البند' => 22,
+                'رقم الطلب', 'رقم الفاتورة', 'الهاتف', 'التاريخ', 'حالة التوصيل' => 19,
+                default => 13,
+            };
+            $widths[$index] = max($minimum, min(48, mb_strwidth($header, 'UTF-8') + 4));
+        }
+        foreach ($rows as $row) {
+            foreach ($headers as $index => $header) {
+                $lines = preg_split('/\R/u', (string) ($row[$index] ?? '')) ?: [''];
+                foreach ($lines as $line) {
+                    $widths[$index] = max($widths[$index], min(48, mb_strwidth($line, 'UTF-8') + 4));
+                }
+            }
+        }
+
+        return $widths;
+    }
+
+    private function formatSheet(Worksheet $sheet, array $headers, array $rows, string $metadata): void
+    {
+        $lastColumn = Coordinate::stringFromColumnIndex(count($headers));
+        $lastRow = count($rows) + 2;
+        $widths = $this->columnWidths($headers, $rows);
+        foreach ($widths as $index => $width) {
+            $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($index + 1))->setWidth($width);
+        }
+        $sheet->mergeCells('A1:'.$lastColumn.'1');
+        $sheet->getStyle('A1:'.$lastColumn.$lastRow)->getAlignment()
+            ->setWrapText(true)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle('A1:'.$lastColumn.'1')->getFont()->setBold(true)->getColor()->setARGB('FF3B1877');
+        $headerStyle = $sheet->getStyle('A2:'.$lastColumn.'2');
+        $headerStyle->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+        $headerStyle->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FF3B1877');
+        $sheet->getRowDimension(2)->setRowHeight(34);
+        $metaLines = 0;
+        foreach (explode("\n", $metadata) as $line) {
+            $metaLines += max(1, (int) ceil(mb_strwidth($line, 'UTF-8') / max(10, array_sum($widths) * 0.8)));
+        }
+        $sheet->getRowDimension(1)->setRowHeight(min(409, max(32, $metaLines * 17 + 8)));
+        foreach ($rows as $index => $row) {
+            $lines = 1;
+            foreach ($headers as $column => $header) {
+                $cellLines = 0;
+                foreach (preg_split('/\R/u', (string) ($row[$column] ?? '')) ?: [''] as $line) {
+                    $cellLines += max(1, (int) ceil(mb_strwidth($line, 'UTF-8') / max(1, $widths[$column] - 4)));
+                }
+                $lines = max($lines, $cellLines);
+            }
+            $sheet->getRowDimension($index + 3)->setRowHeight(min(409, max(24, 17 * $lines + 6)));
+        }
+        $sheet->freezePane('A3');
+        $sheet->setAutoFilter('A2:'.$lastColumn.$lastRow);
+    }
+
+    private function filterDescription(array $filters): string
+    {
+        $labels = [
+            'search' => 'البحث', 'status' => 'حالة الطلب', 'payment_status' => 'حالة الدفع',
+            'from' => 'من', 'to' => 'إلى', 'area_id' => 'المنطقة',
+            'shipping_method_id' => 'طريقة الشحن', 'warehouse_id' => 'المستودع',
+            'payment_method' => 'طريقة الدفع', 'courier_id' => 'المندوب',
+            'category_id' => 'فئة المصروف', 'currency' => 'العملة',
+        ];
+        $parts = [];
+        foreach ($filters as $key => $value) {
+            if (! isset($labels[$key]) || ! filled($value)) {
+                continue;
+            }
+            $value = (string) $value;
+            $display = match ($key) {
+                'status' => OrderStatus::tryFrom($value)?->label(),
+                'payment_status' => PaymentStatus::tryFrom($value)?->label(),
+                'payment_method' => PaymentMethod::tryFrom($value)?->label(),
+                'area_id' => ShippingArea::query()->find($value)?->name,
+                'shipping_method_id' => ShippingMethod::query()->find($value)?->name,
+                'warehouse_id' => Warehouse::query()->find($value)?->name,
+                'courier_id' => Courier::query()->find($value)?->name,
+                'category_id' => ExpenseCategory::query()->find($value)?->name,
+                default => $value,
+            };
+            $parts[] = $labels[$key].': '.($display ?? 'غير متاح');
+        }
+
+        return implode(' | ', $parts);
     }
 
     private function setSheetRow($sheet, int $number, array $values, int $numericFrom): void
