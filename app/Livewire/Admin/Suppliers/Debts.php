@@ -23,7 +23,7 @@ class Debts extends Component
         abort_unless(auth()->user()->can('suppliers.manage') && in_array($format, ['pdf', 'xlsx'], true), 403);
         $validated = $this->validate(['search' => ['nullable', 'string', 'max:120'], 'currency' => ['nullable', 'in:USD,SYP']]);
         $parameters = ['from' => 'الحالي', 'to' => 'الحالي', 'currency' => 'حسب الطرف', 'search' => trim($validated['search']), 'filters' => ['currency' => $validated['currency']]];
-        $hash = hash('sha256', auth()->id().'|merchant_supplier_debts|'.$format.'|'.json_encode($parameters).'|'.now()->format('YmdHi'));
+        $hash = hash('sha256', BackgroundTask::EXPORT_LAYOUT_VERSION.'|'.auth()->id().'|merchant_supplier_debts|'.$format.'|'.json_encode($parameters).'|'.now()->format('YmdHi'));
         $task = BackgroundTask::query()->firstOrCreate(['request_hash' => $hash], [
             'user_id' => auth()->id(), 'kind' => 'merchant_supplier_debts', 'format' => $format,
             'status' => 'pending', 'parameters' => $parameters,

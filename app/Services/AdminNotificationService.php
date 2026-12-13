@@ -69,7 +69,7 @@ class AdminNotificationService
     public function newOrder(Order $order): void
     {
         $order->loadMissing('items');
-        $lines = $order->items->map(fn ($item): string => '• '.$this->telegramText($item->product_name)
+        $lines = $order->items->map(fn ($item): string => '• '.$this->telegramText($item->fulfillmentLabel())
             .' × '.$this->telegramAmount((string) $item->quantity)
             .' — '.$this->telegramAmount((string) $item->unit_price)
             .' × '.$this->telegramAmount((string) $item->quantity)

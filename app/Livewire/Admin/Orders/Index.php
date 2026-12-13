@@ -79,7 +79,7 @@ class Index extends Component
             'currency' => 'متعدد العملات', 'filters' => $filters,
             'selected_ids' => $scope === 'selected' ? array_values(array_map('intval', $this->selectedIds)) : [],
         ];
-        $hash = hash('sha256', auth()->id().'|orders_manifest|'.$format.'|'.json_encode($parameters).'|'.now()->format('YmdHi'));
+        $hash = hash('sha256', BackgroundTask::EXPORT_LAYOUT_VERSION.'|'.auth()->id().'|orders_manifest|'.$format.'|'.json_encode($parameters).'|'.now()->format('YmdHi'));
         $task = BackgroundTask::query()->firstOrCreate(['request_hash' => $hash], [
             'user_id' => auth()->id(), 'kind' => 'orders_manifest', 'format' => $format,
             'status' => 'pending', 'parameters' => $parameters,

@@ -109,7 +109,7 @@ class Center extends Component
         $parameters = ['from' => $validated['from'], 'to' => $validated['to'], 'currency' => strtoupper($validated['currency']), 'search' => trim($validated['search']),
             'filters' => $this->activeFilters()];
         $kind = 'center:'.$this->slug;
-        $hash = hash('sha256', auth()->id().'|'.$kind.'|'.$format.'|'.json_encode($parameters).'|'.now()->toDateString());
+        $hash = hash('sha256', BackgroundTask::EXPORT_LAYOUT_VERSION.'|'.auth()->id().'|'.$kind.'|'.$format.'|'.json_encode($parameters).'|'.now()->toDateString());
         $task = BackgroundTask::query()->firstOrCreate(['request_hash' => $hash], [
             'user_id' => auth()->id(), 'kind' => $kind, 'format' => $format,
             'status' => 'pending', 'parameters' => $parameters,

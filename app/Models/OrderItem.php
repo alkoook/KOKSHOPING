@@ -16,6 +16,20 @@ class OrderItem extends Model
         return ['quantity' => 'decimal:4', 'unit_price' => 'decimal:4', 'original_unit_price' => 'decimal:4', 'effective_unit_price' => 'decimal:4', 'discount_total' => 'decimal:4', 'tax_total' => 'decimal:4', 'line_total' => 'decimal:4', 'attributes_snapshot' => 'array'];
     }
 
+    public function fulfillmentLabel(): string
+    {
+        $options = collect($this->attributes_snapshot ?? [])
+            ->pluck('value')
+            ->filter(fn ($value): bool => is_string($value) && trim($value) !== '')
+            ->map(fn (string $value): string => trim($value))
+            ->unique()
+            ->implode('، ');
+
+        $label = $this->product_name.($options !== '' ? ' — '.$options : '');
+
+        return $label.($this->sku ? ' ['.$this->sku.']' : '');
+    }
+
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

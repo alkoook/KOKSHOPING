@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class BackgroundTask extends Model
 {
+    public const EXPORT_LAYOUT_VERSION = 'report-details-v2';
+
     protected $fillable = ['user_id', 'kind', 'format', 'status', 'request_hash', 'parameters', 'progress', 'attempts', 'file_path', 'error_message', 'finished_at'];
 
     protected function casts(): array

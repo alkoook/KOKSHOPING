@@ -45,7 +45,7 @@ class Index extends Component
                 return;
             }
         }
-        $hash = hash('sha256', auth()->id().'|'.$data['kind'].'|'.$data['format'].'|'.json_encode($parameters).'|'.now()->toDateString());
+        $hash = hash('sha256', BackgroundTask::EXPORT_LAYOUT_VERSION.'|'.auth()->id().'|'.$data['kind'].'|'.$data['format'].'|'.json_encode($parameters).'|'.now()->toDateString());
         $task = BackgroundTask::query()->firstOrCreate(['request_hash' => $hash], [
             'user_id' => auth()->id(), 'kind' => $data['kind'], 'format' => $data['format'], 'status' => 'pending', 'parameters' => $parameters,
         ]);

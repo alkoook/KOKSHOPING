@@ -88,7 +88,7 @@ class OrderShippingManifestService
                 (string) $order->shipping_city,
                 (string) ($order->shipping_area ?: $order->shipping_region),
                 (string) $order->shipping_address,
-                $order->items->map(fn ($item): string => $item->product_name.' × '.$item->quantity)->implode('، '),
+                $order->items->map(fn ($item): string => $item->fulfillmentLabel().' × '.$item->quantity)->implode('، '),
                 (string) $order->notes,
                 (string) $order->shipping_method_name,
                 $order->payment_method->label(),
