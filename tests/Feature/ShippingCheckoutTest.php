@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\OrderStatus;
+use App\Enums\TreasuryAccountType;
 use App\Livewire\Admin\Shipping\Index as ShippingIndex;
 use App\Livewire\Storefront\Checkout;
 use App\Models\Currency;
@@ -12,9 +13,14 @@ use App\Models\ShippingArea;
 use App\Models\ShippingMethod;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\AccountingConfigurationService;
+use App\Services\CommercialInitializationService;
+use App\Services\FinancialPeriodService;
 use App\Services\InvoiceCreationService;
 use App\Services\ShippingQuoteService;
 use App\Services\StorefrontOrderService;
+use App\Services\StorefrontTreasurySetupService;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -94,6 +100,14 @@ test('checkout requires three-part name and shipping selection', function () {
 
 test('checkout preserves optional customer delivery notes separately from internal notes', function () {
     [, , $variant, , $method, $area] = shippingFixture();
+    $this->seed(RolePermissionSeeder::class);
+    $admin = User::factory()->create(['is_active' => true]);
+    $admin->assignRole('Super Admin');
+    app(CommercialInitializationService::class)->initialize($admin);
+    app(AccountingConfigurationService::class)->setFunctionalCurrency('USD', $admin);
+    app(AccountingConfigurationService::class)->activate($admin);
+    app(FinancialPeriodService::class)->create('فترة الاختبار', today()->subDay()->toDateString(), today()->addMonth()->toDateString(), $admin);
+    app(StorefrontTreasurySetupService::class)->enable('USD', TreasuryAccountType::Wallet, $admin);
     $this->withSession(['storefront.cart' => [$variant->id => 1]]);
 
     Livewire::test(Checkout::class)

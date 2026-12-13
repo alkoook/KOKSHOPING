@@ -73,7 +73,8 @@
                     @can('reports.view') <x-nav-link :href="route('admin.reports.center')" :active="request()->routeIs('admin.reports.*')" icon="reports">التقارير والتحليلات</x-nav-link> @endcan
                     @canany(['reports.view', 'orders.view']) <x-nav-link :href="route('admin.background-tasks.index')" :active="request()->routeIs('admin.background-tasks.*')" icon="reports">ملفات التصدير</x-nav-link> @endcanany
                 </x-admin.nav-group>
-                <x-admin.nav-group name="system" title="إدارة النظام" icon="settings" :active="request()->routeIs('admin.users.*', 'admin.audit.*', 'admin.settings.*', 'admin.accounting.configuration', 'admin.accounting.exchange-rates')">
+                <x-admin.nav-group name="system" title="إدارة النظام" icon="settings" :active="request()->routeIs('admin.users.*', 'admin.audit.*', 'admin.settings.*', 'admin.setup.*', 'admin.accounting.configuration', 'admin.accounting.exchange-rates')">
+                    @if(auth()->user()?->hasRole('Super Admin')) <x-nav-link :href="route('admin.setup.readiness')" :active="request()->routeIs('admin.setup.*')" icon="settings">{{ __('setup.navigation') }}</x-nav-link> @endif
                     @canany(['accounting.accounts.manage', 'accounting.periods.manage', 'accounting.treasury.configure', 'accounting.configuration.manage']) <x-nav-link :href="route('admin.accounting.configuration')" :active="request()->routeIs('admin.accounting.configuration')" icon="reports">إعداد المحاسبة</x-nav-link> @endcanany
                     @can('accounting.exchange-rates.manage') <x-nav-link :href="route('admin.accounting.exchange-rates')" :active="request()->routeIs('admin.accounting.exchange-rates')" icon="reports">أسعار الصرف اليومية</x-nav-link> @endcan
                     @can('users.manage') <x-nav-link :href="route('admin.users.index')" :active="request()->routeIs('admin.users.*')" icon="users">المستخدمون</x-nav-link> @endcan

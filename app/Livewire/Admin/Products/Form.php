@@ -602,7 +602,7 @@ class Form extends Component
             'brandId' => ['nullable', Rule::exists('brands', 'id')->whereNull('deleted_at')],
             'unitId' => ['nullable', 'exists:units,id'], 'type' => ['required', Rule::enum(ProductType::class)],
             'status' => ['required', Rule::enum(ProductStatus::class)], 'cost' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
-            'price' => ['required', 'numeric', 'min:0', 'decimal:0,4'], 'compareAtPrice' => ['nullable', 'numeric', 'gte:price', 'decimal:0,4'],
+            'price' => ['required', 'numeric', 'min:0', 'decimal:0,4'], 'compareAtPrice' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
             'shortDescription' => ['nullable', 'string', 'max:1000'], 'description' => ['nullable', 'string', 'max:20000'],
             'seoTitle' => ['nullable', 'string', 'max:255'], 'seoDescription' => ['nullable', 'string', 'max:1000'],
             'trackInventory' => ['boolean'], 'fulfillmentMode' => ['required', Rule::enum(FulfillmentMode::class)], 'isFeatured' => ['boolean'],

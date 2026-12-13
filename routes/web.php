@@ -39,6 +39,8 @@ use App\Livewire\Admin\SalesInvoices\Form as SalesInvoiceForm;
 use App\Livewire\Admin\SalesInvoices\Index as SalesInvoicesIndex;
 use App\Livewire\Admin\SalesInvoices\Show as SalesInvoiceShow;
 use App\Livewire\Admin\Settings\Index as SettingsIndex;
+use App\Livewire\Admin\Setup\Readiness as SetupReadiness;
+use App\Livewire\Admin\Setup\Wizard as SetupWizard;
 use App\Livewire\Admin\Shipping\Index as ShippingIndex;
 use App\Livewire\Admin\Suppliers\Debts as SupplierDebts;
 use App\Livewire\Admin\Suppliers\Index as SuppliersIndex;
@@ -128,6 +130,8 @@ Route::prefix('admin')->middleware(['auth', 'user.active'])->name('admin.')->gro
     Route::livewire('/background-tasks', BackgroundTasksIndex::class)->middleware('permission:reports.view|orders.view|customers.manage|suppliers.manage')->name('background-tasks.index');
     Route::get('/background-tasks/{backgroundTask}/download', BackgroundTaskDownloadController::class)->middleware('permission:reports.view|orders.view|customers.manage|suppliers.manage')->name('background-tasks.download');
     Route::livewire('/accounting/configuration', AccountingConfiguration::class)->middleware('permission:accounting.accounts.manage|accounting.periods.manage|accounting.treasury.configure|accounting.configuration.manage')->name('accounting.configuration');
+    Route::livewire('/setup', SetupWizard::class)->middleware('permission:accounting.configuration.manage')->name('setup.index');
+    Route::livewire('/setup/readiness', SetupReadiness::class)->middleware('permission:accounting.configuration.manage')->name('setup.readiness');
     Route::livewire('/accounting/exchange-rates', DailyExchangeRates::class)->middleware('permission:accounting.exchange-rates.manage')->name('accounting.exchange-rates');
     Route::livewire('/accounting/treasury', TreasuryIndex::class)->middleware('permission:accounting.treasury.configure|accounting.treasury.manage')->name('accounting.treasury');
     Route::livewire('/audit-logs', AuditLogsIndex::class)->middleware('permission:audit.view')->name('audit.index');

@@ -4,6 +4,7 @@ namespace App\Livewire\Storefront;
 
 use App\Enums\PaymentMethod;
 use App\Models\ShippingMethod;
+use App\Services\CommercialReadinessService;
 use App\Services\PhoneNormalizer;
 use App\Services\ShippingQuoteService;
 use App\Services\StorefrontCart;
@@ -56,6 +57,7 @@ class Checkout extends Component
         StorefrontCart $cart,
         StorefrontOrderService $orders,
         PhoneNormalizer $phones,
+        CommercialReadinessService $readiness,
     ): mixed {
         $validated = $this->validate([
             'name' => ['required', 'string', 'max:120', 'regex:/^\s*\S+\s+\S+\s+\S+(?:\s+\S+)*\s*$/u'],
@@ -86,6 +88,13 @@ class Checkout extends Component
 
         if (! $phones->isValid($validated['phone'])) {
             $this->addError('phone', 'يرجى إدخال رقم هاتف صحيح مع رمز الدولة أو الرقم المحلي.');
+
+            return null;
+        }
+
+        $blockers = $readiness->checkoutBlockers(PaymentMethod::from($validated['paymentMethod']));
+        if ($blockers !== []) {
+            $this->addError('checkout', __('setup.errors.checkout', ['items' => implode('، ', $blockers)]));
 
             return null;
         }
@@ -123,7 +132,7 @@ class Checkout extends Component
         return $this->redirectRoute('storefront.orders.success', ['token' => $order->tracking_token], navigate: true);
     }
 
-    public function render(StorefrontCart $cart, StorefrontSettings $settings, ShippingQuoteService $shipping, StorefrontPaymentAvailability $payments): View
+    public function render(StorefrontCart $cart, StorefrontSettings $settings, ShippingQuoteService $shipping, StorefrontPaymentAvailability $payments, CommercialReadinessService $readiness): View
     {
         $currency = $settings->get('currency.default', 'USD') ?: 'USD';
         $shamCashAvailable = $payments->available(PaymentMethod::ShamCash, $currency)
@@ -148,6 +157,7 @@ class Checkout extends Component
                 $shippingFee = null;
             }
         }
+        $selectedPaymentMethod = PaymentMethod::tryFrom($this->paymentMethod);
 
         return view('livewire.storefront.checkout', [
             'items' => $cart->items(),
@@ -159,6 +169,7 @@ class Checkout extends Component
             'shamCashQrUrl' => $settings->get('storefront.sham_cash_qr_url_'.strtolower($totals['currency'])),
             'shamCashAvailable' => $shamCashAvailable,
             'codAvailable' => $codAvailable,
+            'readinessBlockers' => $selectedPaymentMethod ? $readiness->checkoutBlockers($selectedPaymentMethod) : [],
         ])->layout('layouts.store', ['title' => 'إتمام الطلب']);
     }
 }
