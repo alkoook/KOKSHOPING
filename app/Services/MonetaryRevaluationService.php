@@ -10,6 +10,7 @@ use App\Enums\FundOwnership;
 use App\Enums\OpenItemType;
 use App\Models\AccountingAccountMapping;
 use App\Models\AccountingConfiguration;
+use App\Models\DeliveryCompany;
 use App\Models\ExchangeRate;
 use App\Models\FinancialPeriod;
 use App\Models\JournalEntry;
@@ -79,7 +80,12 @@ class MonetaryRevaluationService
                 $rate = $this->rates->effectiveRate($item->currency_code, $functional, ExchangeRateType::Accounting, $date);
                 $newValue = $this->conversion->convert((string) $item->outstanding_amount, (string) $rate->rate);
                 $delta = bcsub($newValue, (string) $item->outstanding_functional_amount, 4);
-                $control = $this->controls->account($item->type === OpenItemType::Receivable ? ControlAccountPurpose::Receivables : ControlAccountPurpose::Payables);
+                $purpose = match (true) {
+                    $item->type === OpenItemType::Payable => ControlAccountPurpose::Payables,
+                    $item->party_type === (new DeliveryCompany)->getMorphClass() => ControlAccountPurpose::DeliveryCompanyReceivables,
+                    default => ControlAccountPurpose::Receivables,
+                };
+                $control = $this->controls->account($purpose);
                 $this->appendAdjustment($lines, $control->id, $delta, $item->type === OpenItemType::Payable, $gainAccount, $lossAccount);
                 $itemUpdates[] = [$item, $newValue];
             }
@@ -147,6 +153,16 @@ class MonetaryRevaluationService
             ->whereHas('treasuryAccount', fn ($query) => $query->where('currency_code', '!=', $functional))->exists()
             || OpenItem::query()->where('currency_code', '!=', $functional)
                 ->whereHas('allocations', fn ($query) => $query->whereDate('allocated_on', '>', $date))->exists()
+            || DB::table('delivery_company_collections as collection')
+                ->join('journal_entries as entry', 'entry.id', '=', 'collection.journal_entry_id')
+                ->where('collection.currency_code', '!=', $functional)
+                ->whereDate('entry.entry_date', '>', $date)->exists()
+            || DB::table('delivery_company_settlement_allocations as allocation')
+                ->join('delivery_company_collections as collection', 'collection.id', '=', 'allocation.delivery_company_collection_id')
+                ->join('delivery_company_settlements as settlement', 'settlement.id', '=', 'allocation.delivery_company_settlement_id')
+                ->join('treasury_movements as movement', 'movement.id', '=', 'settlement.treasury_movement_id')
+                ->where('collection.currency_code', '!=', $functional)
+                ->whereDate('movement.occurred_on', '>', $date)->exists()
             || SalesReturn::query()->join('sales_invoices', 'sales_invoices.id', '=', 'sales_returns.sales_invoice_id')
                 ->where('sales_invoices.currency', '!=', $functional)->whereDate('sales_returns.return_date', '>', $date)->exists()
             || PurchaseReturn::query()->join('purchase_invoices', 'purchase_invoices.id', '=', 'purchase_returns.purchase_invoice_id')

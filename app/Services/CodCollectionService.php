@@ -12,6 +12,7 @@ use App\Enums\TreasuryAccountType;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\SalesInvoice;
+use App\Models\ShippingMethod;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use DomainException;
@@ -97,6 +98,9 @@ class CodCollectionService
 
     public function collectForAssignedCourier(Order $order, User $actor, ?string $externalReference = null): Payment
     {
+        if ($order->shipping_method_id !== null && ShippingMethod::query()->whereKey($order->shipping_method_id)->whereNotNull('delivery_company_id')->exists()) {
+            throw new DomainException('تحصيل شركة التوصيل المسجلة يُنقل إلى ذمتها؛ لا تستخدم خزينة عهدة مندوب لهذا الطلب.');
+        }
         $assignment = $order->deliveryAssignment()->with('courier')->first();
         if ($assignment?->status !== 'confirmed' || ! $assignment->courier?->is_active) {
             throw new DomainException('لا يوجد تسليم مؤكد لمندوب نشط؛ راجع تكليف الطلب قبل اعتماد التحصيل.');
@@ -114,6 +118,9 @@ class CodCollectionService
 
     public function collect(Order $order, TreasuryAccount $courierAccount, User $actor, string $receiptReference, ?SypDenomination $denomination = null, ?string $cashAmount = null): Payment
     {
+        if ($order->shipping_method_id !== null && ShippingMethod::query()->whereKey($order->shipping_method_id)->whereNotNull('delivery_company_id')->exists()) {
+            throw new DomainException('تحصيل شركة التوصيل المسجلة يُنقل إلى ذمتها؛ لا تستخدم خزينة عهدة مندوب لهذا الطلب.');
+        }
         if (! $actor->can('orders.update') || (! $actor->can('sales.create') && ! $actor->can('accounting.payments.manage'))) {
             throw new DomainException('ليس لديك صلاحية اعتماد تحصيل الدفع عند التسليم.');
         }

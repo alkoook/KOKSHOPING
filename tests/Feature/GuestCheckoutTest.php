@@ -11,12 +11,15 @@ use App\Enums\TreasuryAccountType;
 use App\Livewire\Storefront\Checkout;
 use App\Models\Account;
 use App\Models\Customer;
+use App\Models\DeliveryCompany;
 use App\Models\InventoryLevel;
 use App\Models\Order;
 use App\Models\PaymentAttempt;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Setting;
+use App\Models\ShippingArea;
+use App\Models\ShippingMethod;
 use App\Models\StockMovement;
 use App\Models\TreasuryAccount;
 use App\Models\User;
@@ -169,7 +172,12 @@ test('COD checkout reserves stock without creating a Sham Cash attempt', functio
         'fund_ownership' => FundOwnership::Platform, 'currency_code' => 'USD',
         'ledger_account_id' => $ledger->id, 'is_active' => true, 'created_by' => $actor->id,
     ]);
+    $company = DeliveryCompany::query()->create(['name' => 'شركة توصيل تجريبية', 'is_active' => true]);
+    $shipping = ShippingMethod::query()->create(['name' => 'توصيل تجريبي', 'is_active' => true, 'delivery_company_id' => $company->id]);
+    $area = ShippingArea::query()->create(['shipping_method_id' => $shipping->id, 'name' => 'دمشق', 'price' => '0.0000', 'currency_code' => 'USD', 'is_active' => true]);
     $customerData = checkoutCustomerData();
+    $customerData['shipping_method_id'] = $shipping->id;
+    $customerData['shipping_area_id'] = $area->id;
     $customerData['payment_method'] = PaymentMethod::CashOnDelivery->value;
     unset($customerData['payment_reference']);
 

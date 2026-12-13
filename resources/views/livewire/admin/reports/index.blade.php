@@ -25,7 +25,7 @@
         <section class="kok-table-wrap overflow-x-auto">
             <div class="border-b p-4"><h2 class="font-black">أعمار الذمم بتاريخ التقرير</h2><p class="text-xs text-[var(--kok-muted)]">الرصيد في نهاية الفترة المحددة بعد التخصيصات والإشعارات المنشورة حتى ذلك التاريخ، مع فصل العملات.</p></div>
             <table class="kok-table min-w-[680px]"><thead><tr><th>النوع / العملة</th><th>غير مستحق</th><th>1–30</th><th>31–60</th><th>61–90</th><th>أكثر من 90</th><th>الإجمالي</th></tr></thead><tbody>
-                @forelse($currentAging as $row)<tr><td>{{ $row['type'] === 'receivable' ? 'عملاء' : 'موردون' }} <bdi dir="ltr">{{ $row['currency'] }}</bdi></td><td dir="ltr">{{ $row['not_due'] }}</td><td dir="ltr">{{ $row['days_1_30'] }}</td><td dir="ltr">{{ $row['days_31_60'] }}</td><td dir="ltr">{{ $row['days_61_90'] }}</td><td dir="ltr">{{ $row['days_over_90'] }}</td><td dir="ltr">{{ $row['total'] }}</td></tr>@empty<tr><td colspan="7">لا توجد ذمم مفتوحة حالياً.</td></tr>@endforelse
+                @forelse($currentAging as $row)<tr><td>{{ $row['type'] === 'receivable' ? 'ذمم مدينة (عملاء وشركات توصيل)' : 'موردون' }} <bdi dir="ltr">{{ $row['currency'] }}</bdi></td><td dir="ltr">{{ $row['not_due'] }}</td><td dir="ltr">{{ $row['days_1_30'] }}</td><td dir="ltr">{{ $row['days_31_60'] }}</td><td dir="ltr">{{ $row['days_61_90'] }}</td><td dir="ltr">{{ $row['days_over_90'] }}</td><td dir="ltr">{{ $row['total'] }}</td></tr>@empty<tr><td colspan="7">لا توجد ذمم مفتوحة حالياً.</td></tr>@endforelse
             </tbody></table>
         </section>
     </div>

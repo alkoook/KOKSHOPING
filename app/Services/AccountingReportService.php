@@ -20,6 +20,7 @@ use App\Models\TreasuryMovement;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class AccountingReportService
 {
@@ -32,6 +33,7 @@ class AccountingReportService
         }
         $operatingControls = AccountingControlAccount::query()->whereIn('purpose', [
             ControlAccountPurpose::Receivables->value, ControlAccountPurpose::Payables->value,
+            ControlAccountPurpose::DeliveryCompanyReceivables->value,
             ControlAccountPurpose::CustomerAdvances->value, ControlAccountPurpose::SupplierAdvances->value,
             ControlAccountPurpose::CustomerRefundsPayable->value, ControlAccountPurpose::InventoryAsset->value,
         ])->pluck('account_id')->all();
@@ -140,12 +142,34 @@ class AccountingReportService
                 $purchaseDebits = PurchaseReturn::query()->whereIn('purchase_invoice_id', $purchaseIds)
                     ->where('status', DocumentStatus::Posted)->whereDate('return_date', '<=', $asOf->toDateString())
                     ->get()->groupBy('purchase_invoice_id');
+                // Company collections transfer a customer exposure, not a second sale.
+                // Reconstruct both sides at the report date using posted document dates.
+                $itemIds = $items->pluck('id')->all();
+                $companyTransfers = DB::table('delivery_company_collections as collection')
+                    ->join('journal_entries as entry', 'entry.id', '=', 'collection.journal_entry_id')
+                    ->whereIn('collection.customer_open_item_id', $itemIds)
+                    ->where('entry.status', JournalEntryStatus::Posted->value)
+                    ->whereDate('entry.entry_date', '<=', $asOf->toDateString())
+                    ->groupBy('collection.customer_open_item_id')
+                    ->selectRaw('collection.customer_open_item_id, SUM(collection.normalized_amount) as total')
+                    ->pluck('total', 'customer_open_item_id');
+                $companySettlements = DB::table('delivery_company_settlement_allocations as allocation')
+                    ->join('delivery_company_collections as collection', 'collection.id', '=', 'allocation.delivery_company_collection_id')
+                    ->join('delivery_company_settlements as settlement', 'settlement.id', '=', 'allocation.delivery_company_settlement_id')
+                    ->join('treasury_movements as movement', 'movement.id', '=', 'settlement.treasury_movement_id')
+                    ->whereIn('collection.company_open_item_id', $itemIds)
+                    ->where('movement.status', 'posted')
+                    ->whereDate('movement.occurred_on', '<=', $asOf->toDateString())
+                    ->groupBy('collection.company_open_item_id')
+                    ->selectRaw('collection.company_open_item_id, SUM(allocation.normalized_amount) as total')
+                    ->pluck('total', 'company_open_item_id');
                 foreach ($items as $item) {
                     $reversal = $item->recognitionJournalEntry?->reversal;
                     if ($reversal?->status === JournalEntryStatus::Posted && $reversal->entry_date->toDateString() <= $asOf->toDateString()) {
                         continue;
                     }
-                    $remaining = (string) $item->normalized_amount;
+                    $remaining = bcsub((string) $item->normalized_amount, (string) ($companyTransfers->get($item->id) ?? '0'), 4);
+                    $remaining = bcsub($remaining, (string) ($companySettlements->get($item->id) ?? '0'), 4);
                     foreach ($item->allocations as $allocation) {
                         $remaining = bcsub($remaining, (string) $allocation->document_amount, 4);
                     }

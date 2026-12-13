@@ -22,6 +22,7 @@ use App\Livewire\Admin\Customers\Index as CustomersIndex;
 use App\Livewire\Admin\Customers\Show as CustomerShow;
 use App\Livewire\Admin\Dashboard;
 use App\Livewire\Admin\Delivery\BatchShow as DeliveryBatchShow;
+use App\Livewire\Admin\Delivery\Companies as DeliveryCompanies;
 use App\Livewire\Admin\Delivery\Index as DeliveryIndex;
 use App\Livewire\Admin\Expenses\Index as ExpensesIndex;
 use App\Livewire\Admin\Inventory\Index as InventoryIndex;
@@ -110,6 +111,7 @@ Route::prefix('admin')->middleware(['auth', 'user.active'])->name('admin.')->gro
     Route::livewire('/orders/{order}', Show::class)->middleware('permission:orders.view')->name('orders.show');
     Route::livewire('/couriers', CouriersIndex::class)->middleware('permission:delivery.couriers.manage')->name('couriers.index');
     Route::livewire('/delivery', DeliveryIndex::class)->middleware('permission:delivery.dispatch')->name('delivery.index');
+    Route::livewire('/delivery/companies', DeliveryCompanies::class)->middleware('permission:delivery.settle|settings.manage')->name('delivery.companies');
     Route::livewire('/delivery/batches/{batch}', DeliveryBatchShow::class)->middleware('permission:delivery.dispatch')->name('delivery.batches.show');
     Route::get('/delivery/batches/{batch}/labels', DeliveryLabelController::class)->middleware('permission:delivery.dispatch')->name('delivery.labels');
     Route::get('/delivery/batches/{batch}/manifest', DeliveryManifestController::class)->middleware('permission:delivery.view')->name('delivery.manifest');

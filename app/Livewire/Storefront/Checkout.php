@@ -78,6 +78,7 @@ class Checkout extends Component
             'shippingMethodId.required' => 'اختر طريقة الشحن.',
             'shippingAreaId.required' => 'اختر منطقة التوصيل.',
             'paymentReference.required_if' => 'أدخل مرجع تحويل شام كاش.',
+            'paymentMethod.required' => 'اختر طريقة دفع متاحة.',
             'paymentMethod.in' => 'طريقة الدفع غير متاحة.',
             'integer' => 'الخيار المحدد غير صالح.',
             'string' => 'قيمة الحقل غير صالحة.',
@@ -137,9 +138,10 @@ class Checkout extends Component
         $currency = $settings->get('currency.default', 'USD') ?: 'USD';
         $shamCashAvailable = $payments->available(PaymentMethod::ShamCash, $currency)
             && filled($settings->get('storefront.sham_cash_destination'));
-        $codAvailable = $payments->available(PaymentMethod::CashOnDelivery, $currency);
+        $codAvailable = $payments->codAvailableForShipping($currency, $this->shippingMethodId);
         if (($this->paymentMethod === 'sham_cash' && ! $shamCashAvailable)
-            || ($this->paymentMethod === 'cash_on_delivery' && ! $codAvailable)) {
+            || ($this->paymentMethod === 'cash_on_delivery' && ! $codAvailable)
+            || $this->paymentMethod === '') {
             $this->paymentMethod = $shamCashAvailable ? 'sham_cash' : ($codAvailable ? 'cash_on_delivery' : '');
         }
 
@@ -169,7 +171,9 @@ class Checkout extends Component
             'shamCashQrUrl' => $settings->get('storefront.sham_cash_qr_url_'.strtolower($totals['currency'])),
             'shamCashAvailable' => $shamCashAvailable,
             'codAvailable' => $codAvailable,
-            'readinessBlockers' => $selectedPaymentMethod ? $readiness->checkoutBlockers($selectedPaymentMethod) : [],
+            'readinessBlockers' => $selectedPaymentMethod
+                ? $readiness->checkoutBlockers($selectedPaymentMethod)
+                : [__('setup.readiness.payment_method.title')],
         ])->layout('layouts.store', ['title' => 'إتمام الطلب']);
     }
 }

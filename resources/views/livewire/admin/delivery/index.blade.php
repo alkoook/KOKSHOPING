@@ -1,4 +1,5 @@
 <div class="space-y-6" dir="rtl">
+    @can('delivery.settle')<a class="kok-btn kok-btn-secondary" href="{{ route('admin.delivery.companies') }}">ذمم شركات التوصيل وتسوياتها</a>@endcan
     <x-page-header title="عمليات التوصيل" description="تجهيز الطلبات وفرزها ثم إرسالها ضمن دفعات موثقة."></x-page-header>
     @error('delivery') <p role="alert" class="text-red-600">{{ $message }}</p> @enderror
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">

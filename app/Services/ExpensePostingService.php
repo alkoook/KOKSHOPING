@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\AccountType;
+use App\Enums\ControlAccountPurpose;
 use App\Enums\DocumentStatus;
 use App\Enums\FundOwnership;
 use App\Enums\NormalBalance;
@@ -13,6 +14,7 @@ use App\Enums\TreasuryAccountType;
 use App\Models\Account;
 use App\Models\AccountingConfiguration;
 use App\Models\CourierFinancialAdjustment;
+use App\Models\DeliveryCompanySettlement;
 use App\Models\ExchangeRate;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
@@ -27,7 +29,59 @@ use Ramsey\Uuid\Uuid;
 
 class ExpensePostingService
 {
-    public function __construct(private TreasuryService $treasury, private AuditService $audit, private OpenItemService $openItems, private PaymentAllocationService $allocations, private CurrencyConversionService $conversion) {}
+    public function __construct(private TreasuryService $treasury, private AuditService $audit, private OpenItemService $openItems, private PaymentAllocationService $allocations, private CurrencyConversionService $conversion, private AccountingPostingService $posting, private AccountingControlAccountService $controls) {}
+
+    public function postDeliveryCompanyFee(Expense $expense, DeliveryCompanySettlement $settlement, User $actor, ?ExchangeRate $rate = null): Expense
+    {
+        if (! $actor->can('delivery.settle') || ! $actor->can('expenses.manage') || ! $actor->can('accounting.control-accounts.post')) {
+            throw new DomainException('خصم أجر شركة التوصيل يتطلب صلاحيات التسوية والمصروفات والترحيل الرقابي.');
+        }
+
+        return DB::transaction(function () use ($expense, $settlement, $actor, $rate): Expense {
+            $locked = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+            $companySettlement = DeliveryCompanySettlement::query()->lockForUpdate()->findOrFail($settlement->id);
+            if ($locked->status === DocumentStatus::Posted) {
+                if ($companySettlement->fee_expense_id !== $locked->id || $locked->journal_entry_id === null) {
+                    throw new DomainException('أجر شركة التوصيل المرحّل لا يطابق هذه التسوية.');
+                }
+
+                return $locked;
+            }
+            $category = ExpenseCategory::query()->with('ledgerAccount')->findOrFail($locked->expense_category_id);
+            $account = $category->ledgerAccount;
+            if ($locked->status !== DocumentStatus::Draft || $locked->journal_entry_id !== null || $locked->treasury_movement_id !== null
+                || ! $category->is_active || $account === null || ! $account->is_active || $account->type !== AccountType::Expense
+                || $account->normal_balance !== NormalBalance::Debit || ! $account->allows_posting || $account->is_control_account
+                || $account->children()->exists() || $locked->currency !== $companySettlement->currency_code
+                || $locked->syp_denomination !== $companySettlement->syp_denomination) {
+                throw new DomainException('أجر شركة التوصيل يتطلب مسودة مصروف وتصنيفاً وحساباً صالحين بنفس عملة التسوية وفئتها.');
+            }
+            $companyAccount = $this->controls->account(ControlAccountPurpose::DeliveryCompanyReceivables);
+            $line = function (int $accountId, bool $debit) use ($locked, $rate): array {
+                $row = ['account_id' => $accountId, 'transaction_currency_code' => $locked->currency,
+                    'transaction_debit' => $debit ? (string) $locked->amount : '0',
+                    'transaction_credit' => $debit ? '0' : (string) $locked->amount];
+                if ($locked->currency === 'SYP') {
+                    $row['syp_denomination'] = $locked->syp_denomination->value;
+                }
+                if ($rate !== null) {
+                    $row['exchange_rate_id'] = $rate->id;
+                }
+
+                return $row;
+            };
+            $entry = $this->posting->post($locked, 'delivery_company.fee', $locked->expense_date->toDateString(),
+                'أجر شركة التوصيل للتسوية '.$companySettlement->reference,
+                [$line($account->id, true), $line($companyAccount->id, false)], $actor,
+                Uuid::uuid5(Uuid::NAMESPACE_DNS, 'delivery-company-fee:'.$locked->id)->toString(), allowControlAccountPosting: true);
+            $locked->update(['status' => DocumentStatus::Posted, 'journal_entry_id' => $entry->id,
+                'posted_by' => $actor->id, 'posted_at' => now()]);
+            $this->audit->record('expense.posted_delivery_company_fee', $locked, $actor,
+                newValues: ['delivery_company_settlement_id' => $companySettlement->id, 'journal_entry_id' => $entry->id], request: request());
+
+            return $locked->refresh();
+        }, attempts: 3);
+    }
 
     public function configureCategory(ExpenseCategory $category, Account $account, User $actor): ExpenseCategory
     {

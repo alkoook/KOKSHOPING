@@ -18,6 +18,7 @@ use App\Models\ExpenseCategory;
 use App\Models\InventoryLevel;
 use App\Models\Order;
 use App\Models\SalesInvoice;
+use App\Models\ShippingMethod;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -37,6 +38,7 @@ class DeliveryOperationsService
         private CurrencyConversionService $conversion,
         private ExpenseDraftService $expenseDrafts,
         private ExpensePostingService $expensePosting,
+        private DeliveryCompanyReceivableService $companyReceivables,
     ) {}
 
     /** @param list<int> $orderIds */
@@ -232,6 +234,15 @@ class DeliveryOperationsService
                     throw new DomainException('اعتماد التسليم يحتاج صلاحية ترحيل البيع.');
                 }
                 $order = $this->orders->transition($locked->order, OrderStatus::Delivered, $actor, $locked->outcome_notes);
+                if ($order->payment_method === PaymentMethod::CashOnDelivery && $locked->reported_amount !== null
+                    && $order->shipping_method_id !== null) {
+                    if (! ShippingMethod::query()->whereKey($order->shipping_method_id)->whereNotNull('delivery_company_id')->exists()) {
+                        throw new DomainException('اربط طريقة الشحن بشركة التوصيل في شاشة ذمم الشركات قبل اعتماد تحصيل COD.');
+                    }
+                    $this->companyReceivables->collect($order, (string) $locked->reported_amount,
+                        $locked->reported_denomination === null ? null : SypDenomination::from($locked->reported_denomination),
+                        $actor, Uuid::uuid5(Uuid::NAMESPACE_DNS, 'delivery-company-collection:'.$order->id)->toString());
+                }
                 $locked->update(['status' => 'confirmed', 'confirmed_at' => now(), 'confirmed_by' => $actor->id]);
             } else {
                 $this->orders->transition($locked->order, OrderStatus::FailedDelivery, $actor, $locked->outcome_notes);

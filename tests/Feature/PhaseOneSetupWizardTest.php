@@ -11,6 +11,7 @@ use App\Models\Account;
 use App\Models\AccountingAccountMapping;
 use App\Models\AccountingConfiguration;
 use App\Models\Category;
+use App\Models\DeliveryCompany;
 use App\Models\FinancialPeriod;
 use App\Models\InventoryLevel;
 use App\Models\JournalEntry;
@@ -119,7 +120,8 @@ test('checkout ignores an unrelated missing accounting mapping while sales posti
     $warehouse = Warehouse::query()->where('code', 'MAIN')->firstOrFail();
     InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'reserved_quantity' => '0.0000']);
     Setting::query()->updateOrCreate(['key' => 'currency.default'], ['value' => 'USD', 'type' => 'string', 'group' => 'finance', 'is_public' => true]);
-    $shipping = ShippingMethod::query()->create(['name' => 'توصيل تجريبي', 'is_active' => true]);
+    $company = DeliveryCompany::query()->create(['name' => 'شركة توصيل تجريبية', 'is_active' => true]);
+    $shipping = ShippingMethod::query()->create(['name' => 'توصيل تجريبي', 'is_active' => true, 'delivery_company_id' => $company->id]);
     $area = ShippingArea::query()->create(['shipping_method_id' => $shipping->id, 'name' => 'دمشق', 'price' => '2.0000', 'currency_code' => 'USD', 'is_active' => true]);
     $this->withSession(['storefront.cart' => [$variant->id => 1]]);
 

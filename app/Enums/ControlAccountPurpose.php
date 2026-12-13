@@ -5,6 +5,7 @@ namespace App\Enums;
 enum ControlAccountPurpose: string
 {
     case Receivables = 'receivables';
+    case DeliveryCompanyReceivables = 'delivery_company_receivables';
     case Payables = 'payables';
     case CustomerAdvances = 'customer_advances';
     case SupplierAdvances = 'supplier_advances';
@@ -22,6 +23,7 @@ enum ControlAccountPurpose: string
     {
         return match ($this) {
             self::Receivables => 'ذمم العملاء',
+            self::DeliveryCompanyReceivables => 'ذمم شركات التوصيل',
             self::Payables => 'ذمم الموردين',
             self::CustomerAdvances => 'سلف العملاء',
             self::SupplierAdvances => 'سلف الموردين',
@@ -40,7 +42,7 @@ enum ControlAccountPurpose: string
     public function accountType(): AccountType
     {
         return match ($this) {
-            self::Receivables, self::SupplierAdvances, self::InventoryAsset, self::QuarantinedInventory, self::RecoverablePurchaseTax => AccountType::Asset,
+            self::Receivables, self::DeliveryCompanyReceivables, self::SupplierAdvances, self::InventoryAsset, self::QuarantinedInventory, self::RecoverablePurchaseTax => AccountType::Asset,
             self::Payables, self::CustomerAdvances, self::ThirdPartyFunds,
             self::GoodsReceivedNotInvoiced, self::CustomerRefundsPayable, self::SalesTaxPayable => AccountType::Liability,
             self::RealizedFxGain => AccountType::Revenue,
@@ -51,7 +53,7 @@ enum ControlAccountPurpose: string
     public function normalBalance(): NormalBalance
     {
         return match ($this) {
-            self::Receivables, self::SupplierAdvances, self::InventoryAsset, self::QuarantinedInventory, self::RecoverablePurchaseTax,
+            self::Receivables, self::DeliveryCompanyReceivables, self::SupplierAdvances, self::InventoryAsset, self::QuarantinedInventory, self::RecoverablePurchaseTax,
             self::RealizedFxLoss => NormalBalance::Debit,
             self::Payables, self::CustomerAdvances, self::ThirdPartyFunds, self::GoodsReceivedNotInvoiced,
             self::CustomerRefundsPayable, self::SalesTaxPayable, self::RealizedFxGain => NormalBalance::Credit,

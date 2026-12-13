@@ -8,7 +8,10 @@ use App\Enums\JournalEntryStatus;
 use App\Enums\SypDenomination;
 use App\Models\Account;
 use App\Models\Currency;
+use App\Models\DeliveryCompanyCollection;
+use App\Models\DeliveryCompanySettlement;
 use App\Models\ExchangeRate;
+use App\Models\Expense;
 use App\Models\FinancialPeriod;
 use App\Models\InventoryInspection;
 use App\Models\JournalEntry;
@@ -501,6 +504,17 @@ class AccountingPostingService
 
     private function canPostSystemControlSource(Model $source, string $postingType, User $actor): bool
     {
+        if ($source instanceof DeliveryCompanyCollection && $postingType === 'delivery_company.collection') {
+            return $actor->can('delivery.confirm') && $actor->can('sales.create');
+        }
+
+        if ($source instanceof DeliveryCompanySettlement && $postingType === 'delivery_company.realized_fx') {
+            return $actor->can('delivery.settle') && $actor->can('accounting.control-accounts.post');
+        }
+
+        if ($source instanceof Expense && $postingType === 'delivery_company.fee') {
+            return $actor->can('delivery.settle') && $actor->can('expenses.manage') && $actor->can('accounting.control-accounts.post');
+        }
         if ($source instanceof FinancialPeriod && str_starts_with($postingType, 'period.fx_revaluation.')) {
             return $actor->can('accounting.periods.manage') && $actor->can('accounting.periods.override');
         }

@@ -19,19 +19,19 @@ class StandardChartSetupService
     ) {}
 
     /** @return array{created:int, existing:int, skipped:int} */
-    public function provision(User $actor): array
+    public function provision(User $actor, ?ControlAccountPurpose $onlyControlPurpose = null): array
     {
         if (! $actor->can('accounting.accounts.manage') || ! $actor->can('accounting.treasury.configure')) {
             throw new DomainException('لا تملك صلاحية تجهيز الحسابات والربط المحاسبي.');
         }
 
-        return DB::transaction(function () use ($actor): array {
+        return DB::transaction(function () use ($actor, $onlyControlPurpose): array {
             $overview = collect($this->mappings->overview())->keyBy('purpose');
             $created = 0;
             $existing = 0;
             $skipped = 0;
 
-            foreach ([...ControlAccountPurpose::cases(), ...FinancialAccountPurpose::cases()] as $purpose) {
+            foreach ($onlyControlPurpose === null ? [...ControlAccountPurpose::cases(), ...FinancialAccountPurpose::cases()] : [$onlyControlPurpose] as $purpose) {
                 $row = $overview->get($purpose->value);
                 if ($row['status'] === 'valid') {
                     $existing++;
@@ -58,6 +58,10 @@ class StandardChartSetupService
                     $actor, allowsPosting: ! $isControl, isControlAccount: $isControl);
                 $this->mappings->configure($purpose->value, $account->id, $actor);
                 $created++;
+            }
+
+            if ($onlyControlPurpose !== null) {
+                return compact('created', 'existing', 'skipped');
             }
 
             $capital = Account::query()->where('name', 'رأس المال')->where('type', AccountType::Equity)

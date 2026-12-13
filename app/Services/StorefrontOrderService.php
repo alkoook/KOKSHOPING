@@ -135,6 +135,10 @@ class StorefrontOrderService
                 if ($shipping === null && ShippingMethod::query()->exists()) {
                     throw new DomainException('يرجى اختيار طريقة الشحن ومنطقة التوصيل.');
                 }
+                if ($paymentMethod === PaymentMethod::CashOnDelivery
+                    && ($shipping === null || ! $this->paymentAvailability->codAvailableForShipping($currency, $shipping['method_id']))) {
+                    throw new DomainException('الدفع عند الاستلام غير متاح لطريقة الشحن المختارة. اختر طريقة شحن أو دفع أخرى.');
+                }
                 $shippingFee = $shipping['fee'] ?? '0.0000';
 
                 $order = Order::query()->create([

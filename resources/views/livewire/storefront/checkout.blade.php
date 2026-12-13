@@ -28,7 +28,7 @@
                     @if($shamCashQrUrl)<div class="mt-4 flex flex-wrap items-center gap-4"><a href="{{ $shamCashQrUrl }}" target="_blank" rel="noopener" aria-label="تكبير رمز الدفع" class="block max-w-40"><img src="{{ $shamCashQrUrl }}" alt="رمز دفع شام كاش {{ $totals['currency'] }}" class="h-auto w-full object-contain" loading="lazy"></a><a href="{{ $shamCashQrUrl }}" download class="store-btn store-btn-secondary">حفظ رمز الدفع</a></div><p>عرض الرمز أو مسحه لا يؤكد الدفع؛ أرسل رقم العملية ليتم التحقق منه.</p>@endif</div>
                     <label class="store-field"><span>رقم العملية أو مرجع التحويل *</span><input wire:model="paymentReference" dir="ltr" class="store-input" autocomplete="off" required>@error('paymentReference')<small class="store-field-error">{{ $message }}</small>@enderror</label>
                     @else<div class="store-alert store-alert-danger">الدفع عبر شام كاش غير مهيأ حالياً.</div>@endif
-                @else<p>يُثبت التسليم أولاً، ثم يسجل المتجر القبض الفعلي في صندوقه المختار.</p>@endif
+                @elseif($paymentMethod === 'cash_on_delivery')<p>ادفع قيمة الطلب عند استلامه من شركة التوصيل.</p>@endif
             </div></section>
         </div>
 

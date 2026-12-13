@@ -13,6 +13,7 @@ use App\Enums\PaymentStatus;
 use App\Enums\SypDenomination;
 use App\Models\AccountingAccountMapping;
 use App\Models\AccountingConfiguration;
+use App\Models\DeliveryCompanyCollection;
 use App\Models\ExchangeRate;
 use App\Models\JournalEntryLine;
 use App\Models\OpenItem;
@@ -509,7 +510,8 @@ class ReturnService
 
     private function assertReturnProjection(SalesInvoice|PurchaseInvoice $invoice, OpenItem $openItem): void
     {
-        if ($invoice->payments()->whereNull('settlement_payment_id')->exists()) {
+        if ($invoice->payments()->whereNull('settlement_payment_id')
+            ->whereNotIn('id', DeliveryCompanyCollection::query()->whereNotNull('payment_id')->select('payment_id'))->exists()) {
             throw new DomainException('دفعات الفاتورة التاريخية غير مربوطة بالخزينة؛ يلزم مطابقتها قبل المرتجع.');
         }
         $returned = '0.0000';

@@ -225,7 +225,7 @@ class DailyBusinessSummaryService
             $lines[] = 'نقد '.$currency.': وارد '.$flow['receipts'].' / صادر '.$flow['disbursements'];
         }
         foreach ($data['aging'] as $row) {
-            $lines[] = 'ذمم '.($row['type'] === 'receivable' ? 'عملاء' : 'موردين').' '.$row['currency'].': '.$row['total'];
+            $lines[] = 'ذمم '.($row['type'] === 'receivable' ? 'مدينة (عملاء وشركات توصيل)' : 'موردين').' '.$row['currency'].': '.$row['total'];
         }
         foreach ($data['top_products'] as $product) {
             $lines[] = 'الأكثر مبيعاً: '.$product->product_name.' — '.$product->quantity;

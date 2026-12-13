@@ -11,6 +11,7 @@ use App\Enums\PaymentStatus;
 use App\Enums\SettlementDirection;
 use App\Enums\SypDenomination;
 use App\Models\Customer;
+use App\Models\DeliveryCompanyCollection;
 use App\Models\ExchangeRate;
 use App\Models\OpenItem;
 use App\Models\Payment;
@@ -574,7 +575,8 @@ class PaymentService
             throw new DomainException('The invoice payment status does not reconcile to its accounting open item.');
         }
 
-        if ($invoice->payments()->whereNull('settlement_payment_id')->exists()) {
+        if ($invoice->payments()->whereNull('settlement_payment_id')
+            ->whereNotIn('id', DeliveryCompanyCollection::query()->whereNotNull('payment_id')->select('payment_id'))->exists()) {
             throw new DomainException('Legacy payments are not integrated with treasury/accounting. Reconcile them before any new settlement.');
         }
     }
