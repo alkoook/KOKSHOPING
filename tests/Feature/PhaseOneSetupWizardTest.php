@@ -1,16 +1,21 @@
 <?php
 
+use App\Enums\FinancialAccountPurpose;
+use App\Enums\PaymentMethod;
 use App\Enums\TreasuryAccountType;
 use App\Livewire\Admin\Products\Form as ProductForm;
+use App\Livewire\Admin\Setup\Readiness;
 use App\Livewire\Admin\Setup\Wizard;
 use App\Livewire\Storefront\Checkout;
 use App\Models\Account;
+use App\Models\AccountingAccountMapping;
 use App\Models\AccountingConfiguration;
 use App\Models\Category;
 use App\Models\FinancialPeriod;
 use App\Models\InventoryLevel;
 use App\Models\JournalEntry;
 use App\Models\Order;
+use App\Models\PaymentAttempt;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Setting;
@@ -24,6 +29,8 @@ use App\Services\AccountingConfigurationService;
 use App\Services\CommercialInitializationService;
 use App\Services\CommercialReadinessService;
 use App\Services\FinancialPeriodService;
+use App\Services\FinancialReadinessService;
+use App\Services\StandardChartSetupService;
 use App\Services\StorefrontTreasurySetupService;
 use Database\Seeders\RolePermissionSeeder;
 use Livewire\Livewire;
@@ -69,7 +76,7 @@ test('a product can be created and published before any accounting or treasury s
     $this->get(route('storefront.products.show', $product))->assertOk()->assertDontSee('<del>', false);
 });
 
-test('checkout with complete customer input explains missing accounting in Arabic and creates no order', function () {
+test('checkout with complete customer input creates an order without accounting setup or treasury balances', function () {
     $product = Product::factory()->create();
     $variant = ProductVariant::factory()->for($product)->create();
     $warehouse = Warehouse::factory()->create(['code' => 'MAIN']);
@@ -85,10 +92,83 @@ test('checkout with complete customer input explains missing accounting in Arabi
         ->set('address', 'دمشق شارع النصر بناء 12')
         ->set('shippingMethodId', $shipping->id)->set('shippingAreaId', $area->id)
         ->set('paymentMethod', 'sham_cash')->set('paymentReference', 'SC-1234')
-        ->call('submit')->assertHasErrors(['checkout']);
+        ->call('submit')->assertHasNoErrors();
 
-    expect(Order::query()->count())->toBe(0);
-    $this->get(route('storefront.checkout'))->assertOk()->assertSee('العملة الوظيفية وتفعيل المحاسبة');
+    expect(Order::query()->count())->toBe(1)
+        ->and(PaymentAttempt::query()->count())->toBe(1)
+        ->and(JournalEntry::query()->count())->toBe(0)
+        ->and(FinancialPeriod::query()->count())->toBe(0);
+});
+
+test('customers see a generic store setup message rather than accounting mapping details', function () {
+    $variant = ProductVariant::factory()->create();
+    $this->withSession(['storefront.cart' => [$variant->id => 1]]);
+
+    $this->get(route('storefront.checkout'))
+        ->assertSee(__('setup.errors.checkout'))
+        ->assertDontSee('دليل الحسابات والربط القياسي')
+        ->assertDontSee('ربط الحساب المطلوب');
+});
+
+test('checkout ignores an unrelated missing accounting mapping while sales posting still checks its own mappings', function () {
+    $admin = phaseOneAdmin();
+    phaseOneFinancialSetup($admin);
+    AccountingAccountMapping::query()->where('purpose', FinancialAccountPurpose::PurchaseRelatedExpenses->value)->delete();
+    $product = Product::factory()->create();
+    $variant = ProductVariant::factory()->for($product)->create();
+    $warehouse = Warehouse::query()->where('code', 'MAIN')->firstOrFail();
+    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'reserved_quantity' => '0.0000']);
+    Setting::query()->updateOrCreate(['key' => 'currency.default'], ['value' => 'USD', 'type' => 'string', 'group' => 'finance', 'is_public' => true]);
+    $shipping = ShippingMethod::query()->create(['name' => 'توصيل تجريبي', 'is_active' => true]);
+    $area = ShippingArea::query()->create(['shipping_method_id' => $shipping->id, 'name' => 'دمشق', 'price' => '2.0000', 'currency_code' => 'USD', 'is_active' => true]);
+    $this->withSession(['storefront.cart' => [$variant->id => 1]]);
+
+    expect(collect(app(CommercialReadinessService::class)->incomplete()['financial'])->pluck('key')->all())
+        ->toContain('mapping_'.FinancialAccountPurpose::PurchaseRelatedExpenses->value);
+    expect(app(CommercialReadinessService::class)->checkoutBlockers(PaymentMethod::CashOnDelivery))->toBe([]);
+    expect(app(FinancialReadinessService::class)->assess('sales_invoice', today()->toDateString(), 'USD')['missing_configuration'])->toBe([]);
+    Livewire::test(Checkout::class)
+        ->set('name', 'أحمد محمد علي')->set('phone', '0944123456')
+        ->set('address', 'دمشق شارع النصر بناء 12')
+        ->set('shippingMethodId', $shipping->id)->set('shippingAreaId', $area->id)
+        ->set('paymentMethod', 'cash_on_delivery')
+        ->call('submit')->assertHasNoErrors();
+
+    expect(Order::query()->count())->toBe(1)
+        ->and(JournalEntry::query()->count())->toBe(0)
+        ->and(TreasuryAccount::query()->count())->toBe(0);
+});
+
+test('financial posting still refuses a missing sales mapping after order creation is allowed', function () {
+    $admin = phaseOneAdmin();
+    phaseOneFinancialSetup($admin);
+    AccountingAccountMapping::query()->where('purpose', FinancialAccountPurpose::ProductSalesRevenue->value)->delete();
+
+    $missing = app(FinancialReadinessService::class)->assess('sales_invoice', today()->toDateString(), 'USD')['missing_configuration'];
+
+    expect($missing)->toContain('ربط الحساب المطلوب: '.FinancialAccountPurpose::ProductSalesRevenue->label());
+});
+
+test('authorized readiness action adds missing standard mappings and preserves an invalid existing optional mapping', function () {
+    $admin = phaseOneAdmin();
+    $purpose = FinancialAccountPurpose::PurchaseRelatedExpenses;
+    $account = Account::query()->create([
+        'code' => 'EXISTING-OPTIONAL', 'name' => 'حساب قائم غير نشط', 'type' => $purpose->accountType(),
+        'normal_balance' => $purpose->normalBalance(), 'is_active' => false,
+        'allows_posting' => true, 'is_control_account' => false,
+    ]);
+    AccountingAccountMapping::query()->create(['purpose' => $purpose, 'account_id' => $account->id, 'configured_by' => $admin->id]);
+
+    Livewire::actingAs($admin)->test(Readiness::class)
+        ->assertSee($purpose->label())->assertSee('الحساب غير نشط')
+        ->call('initializeMissingStandard')->assertHasErrors(['confirmStandard'])
+        ->set('confirmStandard', true)->call('initializeMissingStandard')->assertHasNoErrors();
+
+    expect(AccountingAccountMapping::query()->where('purpose', $purpose->value)->value('account_id'))->toBe($account->id)
+        ->and(Account::query()->findOrFail($account->id)->is_active)->toBeFalse()
+        ->and(collect(app(CommercialReadinessService::class)->incomplete()['financial'])->pluck('key')->all())
+        ->toContain('mapping_'.$purpose->value);
+    expect(app(StandardChartSetupService::class)->provision($admin)['created'])->toBe(0);
 });
 
 test('wizard requires explicit confirmations and repeats without accounts periods or treasuries duplicates', function () {
@@ -117,6 +197,58 @@ test('wizard requires explicit confirmations and repeats without accounts period
 
     expect([Account::query()->count(), FinancialPeriod::query()->count(), TreasuryAccount::query()->count()])->toBe($counts)
         ->and(TreasuryAccount::query()->firstOrFail()->balance)->toBe('0.0000');
+});
+
+test('wizard reuses an explicitly selected open period and preserves activated accounting configuration', function () {
+    $admin = phaseOneAdmin();
+    phaseOneFinancialSetup($admin);
+    $period = FinancialPeriod::query()->firstOrFail();
+    $configuration = AccountingConfiguration::query()->firstOrFail();
+    $activatedAt = $configuration->activated_at?->toDateTimeString();
+    $activatedBy = $configuration->activated_by;
+
+    Livewire::actingAs($admin)->test(Wizard::class)
+        ->set('confirmStandard', true)->call('initializeStandard')
+        ->set('functionalCurrencyCode', 'USD')->set('confirmCurrency', true)->call('saveCurrency')
+        ->assertSet('step', 3)->assertSee($period->name)
+        ->set('existingPeriodId', (string) $period->id)->set('confirmPeriod', true)
+        ->call('savePeriod')->assertHasNoErrors()->assertSet('step', 4);
+
+    expect(FinancialPeriod::query()->count())->toBe(1);
+    expect($configuration->refresh()->functional_currency_code)->toBe('USD')
+        ->and($configuration->activated_at?->toDateTimeString())->toBe($activatedAt)
+        ->and($configuration->activated_by)->toBe($activatedBy);
+});
+
+test('wizard reports the existing overlapping period by name without creating another period', function () {
+    $admin = phaseOneAdmin();
+    phaseOneFinancialSetup($admin);
+    $period = FinancialPeriod::query()->firstOrFail();
+
+    Livewire::actingAs($admin)->test(Wizard::class)
+        ->set('confirmStandard', true)->call('initializeStandard')
+        ->set('functionalCurrencyCode', 'USD')->set('confirmCurrency', true)->call('saveCurrency')
+        ->set('periodName', 'فترة أخرى')->set('periodStartsOn', today()->toDateString())
+        ->set('periodEndsOn', today()->addDays(3)->toDateString())->set('confirmPeriod', true)
+        ->call('savePeriod')->assertHasErrors(['periodStartsOn'])
+        ->assertSee('تتداخل التواريخ');
+
+    expect(FinancialPeriod::query()->count())->toBe(1);
+});
+
+test('wizard refuses a period that was closed after selection', function () {
+    $admin = phaseOneAdmin();
+    phaseOneFinancialSetup($admin);
+    $period = FinancialPeriod::query()->firstOrFail();
+    $wizard = Livewire::actingAs($admin)->test(Wizard::class)
+        ->set('confirmStandard', true)->call('initializeStandard')
+        ->set('functionalCurrencyCode', 'USD')->set('confirmCurrency', true)->call('saveCurrency')
+        ->set('existingPeriodId', (string) $period->id)->set('confirmPeriod', true);
+    $period->update(['status' => 'soft_closed']);
+
+    $wizard->call('savePeriod')->assertHasErrors(['existingPeriodId'])
+        ->assertSee(__('setup.errors.period_not_open'));
+    expect(FinancialPeriod::query()->count())->toBe(1);
 });
 
 test('each selected storefront treasury type reuses one correct ledger account without courier accounts', function () {
@@ -211,7 +343,7 @@ test('readiness lists missing settings in an empty system and clears after expli
     config()->set('app.key', 'base64:'.base64_encode(str_repeat('a', 32)));
     $readiness = app(CommercialReadinessService::class);
     $empty = $readiness->incomplete();
-    expect(collect($empty['financial'])->pluck('key')->all())->toContain('chart', 'functional_currency', 'period', 'store_currency')
+    expect(collect($empty['financial'])->pluck('key')->all())->toContain('mapping_product_sales_revenue', 'functional_currency', 'period')
         ->and(collect($empty['commercial'])->pluck('key')->all())->toContain('warehouse', 'shipping');
     $this->actingAs($admin)->get(route('admin.setup.readiness'))->assertOk()->assertSee('نشر المنتجات لا يتوقف');
 

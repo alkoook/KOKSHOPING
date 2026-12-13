@@ -32,9 +32,15 @@
     @elseif($step === 3)
         <form wire:submit="savePeriod" class="kok-card grid gap-5 p-5 sm:grid-cols-2 sm:p-7">
             <div class="sm:col-span-2"><h2 class="text-lg font-bold">{{ __('setup.steps.3') }}</h2><p class="text-sm text-[var(--kok-muted)]">{{ __('setup.help.period') }}</p></div>
-            <label class="kok-field sm:col-span-2"><span class="kok-label">{{ __('setup.fields.period_name') }}</span><input wire:model="periodName" class="kok-input" required></label>
-            <label class="kok-field"><span class="kok-label">{{ __('setup.fields.starts_on') }}</span><input type="date" wire:model="periodStartsOn" class="kok-input" required></label>
-            <label class="kok-field"><span class="kok-label">{{ __('setup.fields.ends_on') }}</span><input type="date" wire:model="periodEndsOn" class="kok-input" required></label>
+            @if($openPeriods->isNotEmpty())
+                <label class="kok-field sm:col-span-2"><span class="kok-label">{{ __('setup.fields.existing_period') }}</span><select wire:model.live="existingPeriodId" class="kok-input"><option value="">{{ __('setup.fields.create_period') }}</option>@foreach($openPeriods as $period)<option wire:key="open-period-{{ $period->id }}" value="{{ $period->id }}">{{ $period->name }} ({{ $period->starts_on->format('Y-m-d') }} — {{ $period->ends_on->format('Y-m-d') }})</option>@endforeach</select></label>
+            @endif
+            @error('existingPeriodId')<p role="alert" class="text-sm text-red-700 dark:text-red-300 sm:col-span-2">{{ $message }}</p>@enderror
+            @if(blank($existingPeriodId))
+                <label class="kok-field sm:col-span-2"><span class="kok-label">{{ __('setup.fields.period_name') }}</span><input wire:model="periodName" class="kok-input" required></label>
+                <label class="kok-field"><span class="kok-label">{{ __('setup.fields.starts_on') }}</span><input type="date" wire:model="periodStartsOn" class="kok-input" required></label>
+                <label class="kok-field"><span class="kok-label">{{ __('setup.fields.ends_on') }}</span><input type="date" wire:model="periodEndsOn" class="kok-input" required></label>
+            @endif
             @error('periodName')<p role="alert" class="text-sm text-red-700 dark:text-red-300 sm:col-span-2">{{ $message }}</p>@enderror
             @error('periodStartsOn')<p role="alert" class="text-sm text-red-700 dark:text-red-300 sm:col-span-2">{{ $message }}</p>@enderror
             @error('periodEndsOn')<p role="alert" class="text-sm text-red-700 dark:text-red-300 sm:col-span-2">{{ $message }}</p>@enderror

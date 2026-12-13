@@ -3,6 +3,7 @@
 namespace App\Livewire\Admin\Setup;
 
 use App\Enums\AccountType;
+use App\Enums\FinancialPeriodStatus;
 use App\Enums\NormalBalance;
 use App\Enums\SypDenomination;
 use App\Enums\TreasuryAccountType;
@@ -13,7 +14,6 @@ use App\Models\ExchangeRate;
 use App\Models\FinancialPeriod;
 use App\Models\TreasuryAccount;
 use App\Models\TreasuryMovement;
-use App\Services\AccountingAccountMappingService;
 use App\Services\AccountingConfigurationService;
 use App\Services\CommercialInitializationService;
 use App\Services\FinancialPeriodService;
@@ -37,6 +37,8 @@ class Wizard extends Component
     public bool $confirmCurrency = false;
 
     public string $periodName = '';
+
+    public string $existingPeriodId = '';
 
     public string $periodStartsOn = '';
 
@@ -89,15 +91,10 @@ class Wizard extends Component
         }
     }
 
-    public function saveCurrency(AccountingConfigurationService $configuration, AccountingAccountMappingService $mappings): void
+    public function saveCurrency(AccountingConfigurationService $configuration): void
     {
         $this->authorizeAccess();
         abort_unless($this->step === 2, 403);
-        if (collect($mappings->overview())->contains(fn (array $row): bool => $row['status'] !== 'valid')) {
-            $this->addError('functionalCurrencyCode', __('setup.readiness.chart.title'));
-
-            return;
-        }
         $validated = $this->validate([
             'functionalCurrencyCode' => ['required', Rule::exists('currencies', 'code')->where('is_active', true)],
             'confirmCurrency' => ['accepted'],
@@ -125,30 +122,63 @@ class Wizard extends Component
         $this->authorizeAccess();
         abort_unless($this->step === 3, 403);
         $validated = $this->validate([
-            'periodName' => ['required', 'string', 'max:255'],
-            'periodStartsOn' => ['required', 'date'],
-            'periodEndsOn' => ['required', 'date', 'after_or_equal:periodStartsOn'],
+            'existingPeriodId' => ['nullable', 'integer', Rule::exists('financial_periods', 'id')],
+            'periodName' => [blank($this->existingPeriodId) ? 'required' : 'nullable', 'string', 'max:255'],
+            'periodStartsOn' => [blank($this->existingPeriodId) ? 'required' : 'nullable', 'date'],
+            'periodEndsOn' => [blank($this->existingPeriodId) ? 'required' : 'nullable', 'date', 'after_or_equal:periodStartsOn'],
             'confirmPeriod' => ['accepted'],
+        ], [], [
+            'existingPeriodId' => __('setup.fields.existing_period'),
+            'periodName' => __('setup.fields.period_name'),
+            'periodStartsOn' => __('setup.fields.starts_on'),
+            'periodEndsOn' => __('setup.fields.ends_on'),
+            'confirmPeriod' => __('setup.confirm.period'),
         ]);
 
         if (! AccountingConfiguration::query()->where('singleton_key', 1)->whereNotNull('activated_at')->exists()) {
-            $this->addError('periodName', __('setup.errors.currency_failed'));
+            $this->addError('periodName', __('setup.errors.period_currency_required'));
 
             return;
         }
 
         try {
             DB::transaction(function () use ($periods, $validated): void {
-                $existing = FinancialPeriod::query()->where('name', trim($validated['periodName']))
-                    ->whereDate('starts_on', $validated['periodStartsOn'])->whereDate('ends_on', $validated['periodEndsOn'])->first();
-                if ($existing === null) {
-                    $periods->create($validated['periodName'], $validated['periodStartsOn'], $validated['periodEndsOn'], auth()->user());
+                if (filled($validated['existingPeriodId'] ?? null)) {
+                    $existing = FinancialPeriod::query()->lockForUpdate()->findOrFail((int) $validated['existingPeriodId']);
+                    if ($existing->status !== FinancialPeriodStatus::Open) {
+                        throw new DomainException(__('setup.errors.period_not_open'));
+                    }
+                    if ($existing->starts_on->toDateString() > today()->toDateString()
+                        || $existing->ends_on->toDateString() < today()->toDateString()) {
+                        throw new DomainException(__('setup.errors.period_not_current'));
+                    }
+
+                    return;
                 }
+
+                $overlap = FinancialPeriod::query()
+                    ->whereDate('starts_on', '<=', $validated['periodEndsOn'])
+                    ->whereDate('ends_on', '>=', $validated['periodStartsOn'])
+                    ->lockForUpdate()->first();
+                if ($overlap !== null) {
+                    if ($overlap->status === FinancialPeriodStatus::Open
+                        && $overlap->name === trim($validated['periodName'])
+                        && $overlap->starts_on->toDateString() === $validated['periodStartsOn']
+                        && $overlap->ends_on->toDateString() === $validated['periodEndsOn']) {
+                        return;
+                    }
+                    throw new DomainException(__('setup.errors.period_overlap', ['name' => $overlap->name]));
+                }
+                $periods->create($validated['periodName'], $validated['periodStartsOn'], $validated['periodEndsOn'], auth()->user());
             }, attempts: 3);
             $this->step = 4;
             $this->notify('period');
         } catch (DomainException $exception) {
-            $this->addError('periodStartsOn', __('setup.errors.period_failed'));
+            $message = $exception->getMessage();
+            $specific = in_array($message, [__('setup.errors.period_not_open'), __('setup.errors.period_not_current')], true)
+                || str_starts_with($message, explode(':name', __('setup.errors.period_overlap'))[0]);
+            $this->addError(filled($validated['existingPeriodId'] ?? null) ? 'existingPeriodId' : 'periodStartsOn',
+                $specific ? $message : __('setup.errors.period_failed'));
         }
     }
 
@@ -251,8 +281,12 @@ class Wizard extends Component
         $offsetAccounts = Account::query()->where('is_active', true)->where('allows_posting', true)
             ->where('type', AccountType::Equity)->where('normal_balance', NormalBalance::Credit)->orderBy('code')->get();
         $rates = ExchangeRate::query()->orderByDesc('effective_on')->limit(100)->get();
+        $openPeriods = FinancialPeriod::query()->where('status', FinancialPeriodStatus::Open)
+            ->whereDate('starts_on', '<=', today()->toDateString())
+            ->whereDate('ends_on', '>=', today()->toDateString())
+            ->orderByDesc('starts_on')->get();
 
-        return view('livewire.admin.setup.wizard', compact('currencies', 'treasuries', 'offsetAccounts', 'rates'))
+        return view('livewire.admin.setup.wizard', compact('currencies', 'treasuries', 'offsetAccounts', 'rates', 'openPeriods'))
             ->layout('layouts.app', ['title' => __('setup.wizard_title')]);
     }
 

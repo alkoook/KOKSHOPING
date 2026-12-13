@@ -18,7 +18,7 @@ class CommercialInitializationService
         private StandardChartSetupService $chart,
     ) {}
 
-    /** @return array{created:int, existing:int} */
+    /** @return array{created:int, existing:int, skipped:int} */
     public function initialize(User $actor): array
     {
         if (! $actor->is_active || ! $actor->hasRole('Super Admin') || ! $actor->can('accounting.configuration.manage')) {

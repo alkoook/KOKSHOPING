@@ -94,7 +94,7 @@ class Checkout extends Component
 
         $blockers = $readiness->checkoutBlockers(PaymentMethod::from($validated['paymentMethod']));
         if ($blockers !== []) {
-            $this->addError('checkout', __('setup.errors.checkout', ['items' => implode('، ', $blockers)]));
+            $this->addError('checkout', __('setup.errors.checkout'));
 
             return null;
         }

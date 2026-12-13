@@ -2,10 +2,7 @@
 
 namespace App\Services;
 
-use App\Enums\FundOwnership;
 use App\Enums\PaymentMethod;
-use App\Enums\TreasuryAccountType;
-use App\Models\TreasuryAccount;
 
 class StorefrontPaymentAvailability
 {
@@ -19,13 +16,7 @@ class StorefrontPaymentAvailability
         }
 
         if ($method === PaymentMethod::CashOnDelivery) {
-            return $this->settings->getManaged('storefront.payment.cod_enabled', '1') === '1'
-                && TreasuryAccount::query()
-                    ->where('type', TreasuryAccountType::Cashbox)
-                    ->where('fund_ownership', FundOwnership::Platform)
-                    ->where('currency_code', $currency)
-                    ->where('is_active', true)
-                    ->exists();
+            return $this->settings->getManaged('storefront.payment.cod_enabled', '1') === '1';
         }
 
         return false;

@@ -18,7 +18,7 @@ class StandardChartSetupService
         private AccountingAccountMappingService $mappings,
     ) {}
 
-    /** @return array{created:int, existing:int} */
+    /** @return array{created:int, existing:int, skipped:int} */
     public function provision(User $actor): array
     {
         if (! $actor->can('accounting.accounts.manage') || ! $actor->can('accounting.treasury.configure')) {
@@ -29,6 +29,7 @@ class StandardChartSetupService
             $overview = collect($this->mappings->overview())->keyBy('purpose');
             $created = 0;
             $existing = 0;
+            $skipped = 0;
 
             foreach ([...ControlAccountPurpose::cases(), ...FinancialAccountPurpose::cases()] as $purpose) {
                 $row = $overview->get($purpose->value);
@@ -38,7 +39,9 @@ class StandardChartSetupService
                     continue;
                 }
                 if ($row['status'] === 'invalid' || $row['account'] !== null) {
-                    throw new DomainException('يوجد ربط يحتاج مراجعة قبل الإعداد التلقائي: '.$purpose->label());
+                    $skipped++;
+
+                    continue;
                 }
 
                 $isControl = $purpose instanceof ControlAccountPurpose;
@@ -71,7 +74,7 @@ class StandardChartSetupService
                 $created++;
             }
 
-            return compact('created', 'existing');
+            return compact('created', 'existing', 'skipped');
         }, attempts: 3);
     }
 }
