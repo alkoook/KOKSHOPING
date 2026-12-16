@@ -2,10 +2,13 @@
 
 namespace Database\Seeders;
 
+use App\Enums\TreasuryAccountType;
 use App\Models\User;
 use App\Services\CommercialInitializationService;
+use App\Services\StorefrontTreasurySetupService;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 
 class DatabaseSeeder extends Seeder
 {
@@ -27,6 +30,14 @@ class DatabaseSeeder extends Seeder
         ]);
 
         $actor = User::query()->where('email', config('kokshoping.admin.email'))->firstOrFail();
-        app(CommercialInitializationService::class)->initialize($actor);
+        DB::transaction(function () use ($actor): void {
+            app(CommercialInitializationService::class)->initialize($actor);
+
+            $treasuries = app(StorefrontTreasurySetupService::class);
+            foreach (['USD', 'SYP'] as $currency) {
+                $treasuries->enable($currency, TreasuryAccountType::Cashbox, $actor);
+                $treasuries->enable($currency, TreasuryAccountType::Wallet, $actor);
+            }
+        }, attempts: 3);
     }
 }

@@ -1,11 +1,17 @@
 <?php
 
+use App\Enums\ControlAccountPurpose;
+use App\Enums\FinancialAccountPurpose;
 use App\Models\Account;
+use App\Models\AccountingAccountMapping;
 use App\Models\AccountingConfiguration;
+use App\Models\AccountingControlAccount;
 use App\Models\AuditLog;
 use App\Models\Category;
+use App\Models\ExchangeRate;
 use App\Models\FinancialPeriod;
 use App\Models\JournalEntry;
+use App\Models\Setting;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Services\CommercialInitializationService;
@@ -126,7 +132,7 @@ test('production currency activation requires both approvals and never creates o
     }
 });
 
-test('local database seeding initializes the standard chart without invoking the local accounting demo', function () {
+test('local database seeding prepares four distinct zero-balance storefront treasuries and is repeatable', function () {
     Storage::fake('public');
     config()->set('kokshoping.admin.email', 'setup@example.test');
     config()->set('kokshoping.admin.password', 'A-local-setup-password-2026!');
@@ -134,11 +140,54 @@ test('local database seeding initializes the standard chart without invoking the
 
     $this->seed(DatabaseSeeder::class);
     $accountCount = Account::query()->count();
+    $treasuryIds = TreasuryAccount::query()->orderBy('id')->pluck('id')->all();
     $this->seed(DatabaseSeeder::class);
 
     expect($accountCount)->toBeGreaterThan(0)
         ->and(Account::query()->count())->toBe($accountCount)
         ->and(User::query()->where('email', 'setup@example.test')->firstOrFail()->hasRole('Super Admin'))->toBeTrue()
         ->and(FinancialPeriod::query()->count())->toBe(0)
-        ->and(TreasuryAccount::query()->count())->toBe(0);
+        ->and(AccountingConfiguration::query()->count())->toBe(0)
+        ->and(ExchangeRate::query()->count())->toBe(0)
+        ->and(JournalEntry::query()->count())->toBe(0)
+        ->and(TreasuryAccount::query()->orderBy('id')->pluck('id')->all())->toBe($treasuryIds)
+        ->and(TreasuryAccount::query()->count())->toBe(4)
+        ->and(TreasuryAccount::query()->pluck('ledger_account_id')->unique()->count())->toBe(4)
+        ->and(AccountingControlAccount::query()->count())->toBe(count(ControlAccountPurpose::cases()))
+        ->and(AccountingAccountMapping::query()->count())->toBe(count(FinancialAccountPurpose::cases()));
+
+    foreach (['USD', 'SYP'] as $currency) {
+        foreach (['cashbox', 'wallet'] as $type) {
+            $treasury = TreasuryAccount::query()->with('ledgerAccount')->where('currency_code', $currency)->where('type', $type)->sole();
+            expect($treasury->balance)->toBe('0.0000')
+                ->and($treasury->ledgerAccount->is_control_account)->toBeTrue()
+                ->and($treasury->ledgerAccount->allows_posting)->toBeFalse();
+
+            if ($type === 'wallet') {
+                expect(Setting::query()->where('key', 'storefront.sham_cash_treasury_account_id_'.strtolower($currency))->value('value'))
+                    ->toBe((string) $treasury->id);
+            }
+        }
+    }
+
+    expect(Setting::query()->where('key', 'storefront.customer_advances_account_id')->value('value'))
+        ->toBe((string) AccountingControlAccount::query()->where('purpose', ControlAccountPurpose::CustomerAdvances)->value('account_id'))
+        ->and(Setting::query()->where('key', 'storefront.payment.sham_cash_enabled')->value('value'))->toBe('1')
+        ->and(Setting::query()->where('key', 'storefront.payment.cod_enabled')->value('value'))->toBe('1');
+});
+
+test('a conflicting treasury ledger blocks local financial seeding without partial treasury creation', function () {
+    Storage::fake('public');
+    config()->set('kokshoping.admin.email', 'setup-conflict@example.test');
+    config()->set('kokshoping.admin.password', 'A-local-setup-password-2026!');
+
+    Account::query()->create([
+        'code' => 'KOK-T-SHAM-USD', 'name' => 'حساب متعارض', 'type' => 'expense',
+        'normal_balance' => 'debit', 'is_active' => true, 'allows_posting' => true, 'is_control_account' => false,
+    ]);
+
+    expect(fn () => $this->seed(DatabaseSeeder::class))->toThrow(DomainException::class);
+    expect(TreasuryAccount::query()->count())->toBe(0)
+        ->and(Account::query()->count())->toBe(1)
+        ->and(Setting::query()->where('key', 'storefront.sham_cash_treasury_account_id_usd')->exists())->toBeFalse();
 });
