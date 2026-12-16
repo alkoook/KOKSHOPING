@@ -2894,13 +2894,16 @@ html[data-store-theme='midnight'] .storefront-body .store-celestial-field i { op
 @media (max-width: 639px) { .storefront-body .store-cart-confirmation-actions { flex-direction: column; } }
 @media (prefers-reduced-motion: reduce) { .storefront-body .store-cart-confirmation-panel { transition: none; } }
 
-/* Product cards follow the source image ratio so landscape photos have no empty bands. */
-.storefront-body .store-product-media { display: block; height: auto; aspect-ratio: auto; background: var(--kok-surface-2); }
-.storefront-body .store-product-media > .store-product-image:not(.store-product-image-secondary) { display: block; width: 100%; height: auto; max-height: none; object-fit: initial; }
+/* Preserve the entire product silhouette at every source aspect ratio. */
+.storefront-body .store-product-card .store-product-media { display: block; height: auto; aspect-ratio: auto; background: var(--kok-surface-2); }
+.storefront-body .store-product-media > .store-product-image:not(.store-product-image-secondary) { position: relative; inset: auto; display: block; width: 100%; height: auto; max-height: none; object-fit: contain; }
 .storefront-body .store-product-media > .store-product-image-secondary { object-fit: contain; }
-.storefront-body .store-gallery-main { display: grid; place-items: center; }
-.storefront-body .store-gallery-main > img, .storefront-body .store-gallery-current { width: 100%; height: 100%; max-height: 100%; object-fit: contain; }
-.storefront-body .store-gallery-thumb img { object-fit: contain; }
+.storefront-body .store-product-card:hover .store-product-image,
+.storefront-body .store-gallery-main:hover > img { transform: none; }
+.storefront-body .store-gallery-main { display: block; width: 100%; height: auto; min-height: 0; max-height: none; aspect-ratio: auto; background: transparent; text-align: center; }
+.storefront-body .store-gallery-main > img,
+.storefront-body .store-gallery-current { display: block; width: auto; max-width: min(100%, calc(var(--image-ratio, 1) * min(70dvh, 42rem))); height: auto; max-height: min(70dvh, 42rem); margin-inline: auto; object-fit: contain; }
+.storefront-body .store-gallery-thumb img { object-fit: contain; transform: none; }
 .storefront-body .store-cart-media img, .storefront-body .store-checkout-item-media img { object-fit: contain; }
 .storefront-body .store-hero-media, .storefront-body .store-hero-media img { width: 100%; height: auto; min-height: 0; max-height: none; aspect-ratio: auto; object-fit: contain; }
-@media (max-width: 639px) { .storefront-body .store-product-media { aspect-ratio: auto; } }
+@media (max-width: 639px) { .storefront-body .store-gallery-current { max-width: min(100%, calc(var(--image-ratio, 1) * min(62dvh, 34rem))); max-height: min(62dvh, 34rem); } }
