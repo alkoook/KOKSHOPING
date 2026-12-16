@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\DeliveryManifestController;
 use App\Http\Controllers\Admin\DeliveryProofDownloadController;
 use App\Http\Controllers\Admin\DeliverySettlementReceiptController;
 use App\Http\Controllers\Admin\OrderShippingPrintController;
+use App\Http\Controllers\Admin\OrderThermalLabelController;
 use App\Http\Controllers\ExpenseAttachmentController;
 use App\Http\Controllers\InvoiceDocumentAssetController;
 use App\Http\Controllers\SitemapController;
@@ -108,6 +109,7 @@ Route::prefix('admin')->middleware(['auth', 'user.active'])->name('admin.')->gro
     Route::livewire('/suppliers/{supplier}', SupplierShow::class)->middleware('permission:suppliers.manage')->name('suppliers.show');
     Route::livewire('/orders', OrdersIndex::class)->middleware('permission:orders.view')->name('orders.index');
     Route::get('/orders/print', OrderShippingPrintController::class)->middleware('permission:orders.view')->name('orders.print');
+    Route::get('/orders/labels', OrderThermalLabelController::class)->middleware('permission:orders.view')->name('orders.labels');
     Route::livewire('/orders/{order}', Show::class)->middleware('permission:orders.view')->name('orders.show');
     Route::livewire('/couriers', CouriersIndex::class)->middleware('permission:delivery.couriers.manage')->name('couriers.index');
     Route::livewire('/delivery', DeliveryIndex::class)->middleware('permission:delivery.dispatch')->name('delivery.index');

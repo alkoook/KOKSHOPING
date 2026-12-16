@@ -20,6 +20,20 @@
             @if($selectedIds !== [])<a href="{{ route('admin.orders.print', ['filters' => $this->activeFilters(), 'selected_ids' => $selectedIds]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">طباعة المحدد ({{ count($selectedIds) }})</a><button type="button" wire:click="requestExport('pdf', 'selected')" class="kok-btn kok-btn-secondary">PDF للمحدد</button><button type="button" wire:click="requestExport('xlsx', 'selected')" class="kok-btn kok-btn-secondary">XLSX للمحدد</button>@endif
             <a href="{{ route('admin.background-tasks.index') }}" wire:navigate class="kok-btn kok-btn-secondary">ملفات التصدير</a></div>
         @error('selectedIds')<p role="alert" class="text-red-600">{{ $message }}</p>@enderror
+        @if($selectedIds !== [])<a href="{{ route('admin.orders.labels', ['selected_ids' => $selectedIds]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">ملصقات الطلبات المحددة ({{ count($selectedIds) }})</a>@endif
+    </section>
+
+    <section class="kok-card space-y-3 p-4" aria-label="إدارة الطلبات المحددة">
+        <div class="flex flex-wrap items-center gap-2"><strong>الطلبات المحددة: {{ count($selectedIds) }}</strong><button type="button" wire:click="selectPage" class="kok-btn kok-btn-secondary">تحديد كل طلبات الصفحة</button><button type="button" wire:click="clearSelection" class="kok-btn kok-btn-secondary">إلغاء التحديد</button></div>
+        @can('orders.update')
+            <div class="flex flex-wrap items-end gap-3">
+                <label class="kok-field"><span class="kok-label">المرحلة التالية</span><select wire:model="bulkStatus" class="kok-input"><option value="">اختر الحالة</option>@foreach($statuses as $item)@if(in_array($item->value, ['confirmed', 'processing', 'shipped', 'delivered', 'failed_delivery', 'cancelled'], true))<option value="{{ $item->value }}">{{ $item->label() }}</option>@endif @endforeach</select></label>
+                <button type="button" wire:click="changeSelectedStatus" wire:loading.attr="disabled" class="kok-btn kok-btn-primary">تحديث حالة المحدد</button>
+                <label class="kok-field"><span class="kok-label">شركة التوصيل</span><select wire:model="bulkShippingMethodId" class="kok-input"><option value="">اختر الشركة</option>@foreach($companyMethods as $method)<option value="{{ $method->id }}">{{ $method->name }}</option>@endforeach</select></label>
+                <button type="button" wire:click="assignSelectedShippingMethod" wire:loading.attr="disabled" class="kok-btn kok-btn-secondary">إسناد الشركة للمحدد</button>
+            </div>
+            <p class="text-sm kok-muted">تُنفّذ انتقالات الحالة المسموحة فقط، ويُعرض سبب فشل كل طلب.</p>
+        @endcan
     </section>
 
     <div class="kok-table-wrap">
@@ -28,14 +42,14 @@
             <tbody>
                 @forelse($orders as $order)
                     <tr>
-                        <td><input type="checkbox" wire:model.live="selectedIds" value="{{ $order->id }}" aria-label="تحديد الطلب {{ $order->order_number }}"></td>
+                        <td><input type="checkbox" wire:model.live="selectedIds" value="{{ $order->id }}" wire:key="order-select-{{ $order->id }}" aria-label="تحديد الطلب {{ $order->order_number }}"></td>
                         <td><a href="{{ route('admin.orders.show', $order) }}" wire:navigate class="font-extrabold hover:text-[var(--kok-accent-strong)]">{{ $order->order_number }}</a><p class="text-xs text-[var(--kok-muted)]">{{ $order->created_at->format('Y-m-d H:i') }}</p></td>
                         <td><p>{{ $order->customer_name }}</p><p class="text-xs text-[var(--kok-muted)]" dir="ltr">{{ $order->customer_phone }}</p></td>
                         <td>{{ $order->items_count }}</td>
                         <td dir="ltr">{{ number_format((float) $order->grand_total, 2) }} {{ $order->currency }}</td>
                         <td><span class="kok-badge" data-status="{{ $order->payment_status->value }}">{{ $order->payment_status->label() }}</span></td>
                         <td><span class="kok-badge" data-status="{{ $order->status->value }}">{{ $order->status->label() }}</span></td>
-                        <td><a href="{{ route('admin.orders.show', $order) }}" wire:navigate class="kok-btn kok-btn-secondary">إدارة الطلب</a></td>
+                        <td class="space-y-1"><a href="{{ route('admin.orders.show', $order) }}" wire:navigate class="kok-btn kok-btn-secondary">إدارة الطلب</a>@if($order->status === \App\Enums\OrderStatus::Confirmed)<a href="{{ route('admin.orders.labels', ['selected_ids' => [$order->id]]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">طباعة ملصق</a>@endif</td>
                     </tr>
                 @empty
                     <tr><td colspan="8"><x-empty-state title="لا توجد طلبات" description="ستظهر الطلبات هنا عند تسجيلها." /></td></tr>

@@ -6,10 +6,15 @@ use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Jobs\GenerateReportExport;
 use App\Models\BackgroundTask;
+use App\Models\Order;
 use App\Models\ShippingArea;
 use App\Models\ShippingMethod;
+use App\Services\AuditService;
+use App\Services\OrderService;
 use App\Services\OrderShippingManifestService;
+use DomainException;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -33,6 +38,96 @@ class Index extends Component
 
     /** @var list<int> */
     public array $selectedIds = [];
+
+    public string $bulkStatus = '';
+
+    public string $bulkShippingMethodId = '';
+
+    public function selectPage(): void
+    {
+        abort_unless(auth()->user()->can('orders.view'), 403);
+        $ids = app(OrderShippingManifestService::class)->query($this->activeFilters())
+            ->latest('id')->forPage($this->getPage(), 20)->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $this->selectedIds = array_values(array_unique([...$this->selectedIds, ...$ids]));
+    }
+
+    public function clearSelection(): void
+    {
+        $this->selectedIds = [];
+    }
+
+    private function selectedOrders(): array
+    {
+        $this->validate(['selectedIds' => ['required', 'array', 'min:1', 'max:500'], 'selectedIds.*' => ['required', 'integer', 'distinct']]);
+        $ids = array_values(array_unique(array_map('intval', $this->selectedIds)));
+        $allowed = app(OrderShippingManifestService::class)->query($this->activeFilters())->whereKey($ids)->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        if (count($allowed) !== count($ids)) {
+            throw new DomainException('تغيّر بعض الطلبات المحددة أو لم تعد تطابق المرشحات. حدّث القائمة وأعد التحديد.');
+        }
+
+        return $ids;
+    }
+
+    public function changeSelectedStatus(OrderService $orders): void
+    {
+        abort_unless(auth()->user()->can('orders.update'), 403);
+        $this->validate(['bulkStatus' => ['required', 'in:confirmed,processing,shipped,delivered,failed_delivery,cancelled']]);
+        $next = OrderStatus::from($this->bulkStatus);
+        abort_if($next === OrderStatus::Delivered && ! auth()->user()->can('sales.create'), 403);
+        $this->processSelected(function (int $id) use ($orders, $next): void {
+            $orders->transition(Order::query()->findOrFail($id), $next, auth()->user());
+        });
+    }
+
+    public function assignSelectedShippingMethod(AuditService $audit): void
+    {
+        abort_unless(auth()->user()->can('orders.update'), 403);
+        $this->validate(['bulkShippingMethodId' => ['required', 'integer', 'exists:shipping_methods,id']]);
+        $method = ShippingMethod::query()->where('is_active', true)->whereNotNull('delivery_company_id')->findOrFail((int) $this->bulkShippingMethodId);
+        $this->processSelected(function (int $id) use ($method, $audit): void {
+            DB::transaction(function () use ($id, $method, $audit): void {
+                $order = Order::query()->lockForUpdate()->findOrFail($id);
+                if (! in_array($order->status, [OrderStatus::Pending, OrderStatus::Confirmed, OrderStatus::Processing], true)
+                    || $order->salesInvoice()->exists() || $order->deliveryAssignment()->exists()) {
+                    throw new DomainException('لا يمكن تغيير شركة التوصيل بعد الإرسال أو الترحيل أو إنشاء دفعة توصيل.');
+                }
+                $area = $method->areas()->where('is_active', true)->where('name', $order->shipping_area)->first();
+                if ($area === null) {
+                    throw new DomainException('منطقة الطلب غير متاحة لدى شركة التوصيل المحددة.');
+                }
+                $previous = $order->shipping_method_name;
+                $order->update(['shipping_method_id' => $method->id, 'shipping_area_id' => $area->id, 'shipping_method_name' => $method->name]);
+                $audit->record('order.shipping_company_assigned', $order, auth()->user(), oldValues: ['shipping_method_name' => $previous], newValues: ['shipping_method_name' => $method->name], request: request());
+            }, attempts: 3);
+        });
+    }
+
+    private function processSelected(callable $action): void
+    {
+        try {
+            $ids = $this->selectedOrders();
+        } catch (DomainException $exception) {
+            $this->addError('selectedIds', $exception->getMessage());
+
+            return;
+        }
+        $failed = [];
+        foreach ($ids as $id) {
+            try {
+                $action($id);
+            } catch (\Throwable $exception) {
+                $number = Order::query()->whereKey($id)->value('order_number') ?? (string) $id;
+                $failed[] = $number.': '.($exception instanceof DomainException ? $exception->getMessage() : 'تعذّر تنفيذ العملية. راجع الطلب.');
+            }
+        }
+        $this->selectedIds = [];
+        if ($failed !== []) {
+            $this->addError('selectedIds', implode(' | ', $failed));
+            $this->dispatch('kok-toast', type: 'warning', message: 'اكتملت بعض العمليات، وتعذّر تنفيذ '.count($failed).' طلب.');
+        } else {
+            $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث '.count($ids).' طلب بنجاح.');
+        }
+    }
 
     public function updated(string $property): void
     {
@@ -99,6 +194,7 @@ class Index extends Component
             'orders' => $orders, 'statuses' => OrderStatus::cases(), 'paymentStatuses' => PaymentStatus::cases(),
             'areas' => ShippingArea::query()->orderBy('name')->get(['id', 'name']),
             'shippingMethods' => ShippingMethod::query()->orderBy('name')->get(['id', 'name']),
+            'companyMethods' => ShippingMethod::query()->where('is_active', true)->whereNotNull('delivery_company_id')->orderBy('name')->get(['id', 'name']),
         ])->layout('layouts.app', ['title' => 'الطلبات']);
     }
 }

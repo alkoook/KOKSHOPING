@@ -1,0 +1,71 @@
+<?php
+
+use App\Enums\OrderStatus;
+use App\Livewire\Admin\Orders\Index;
+use App\Models\DeliveryCompany;
+use App\Models\Order;
+use App\Models\ShippingArea;
+use App\Models\ShippingMethod;
+use App\Models\User;
+use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
+
+test('thermal labels only render confirmed orders for authorized administrators without changing orders', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    $confirmed = Order::factory()->create(['status' => OrderStatus::Confirmed, 'customer_name' => 'أحمد محمد علي', 'shipping_address' => 'شارع النصر، البناء الثاني']);
+    $pending = Order::factory()->create(['status' => OrderStatus::Pending]);
+
+    $this->actingAs($user)->get(route('admin.orders.labels', ['selected_ids' => [$confirmed->id]]))
+        ->assertOk()->assertSee($confirmed->order_number)->assertSee('أحمد محمد علي')->assertSee('30 × 20');
+    $this->get(route('admin.orders.labels', ['selected_ids' => [$pending->id]]))->assertUnprocessable();
+    expect($confirmed->fresh()->status)->toBe(OrderStatus::Confirmed);
+});
+
+test('unauthorized users cannot print labels or bulk change order status', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    $order = Order::factory()->create(['status' => OrderStatus::Pending]);
+
+    $this->actingAs($user)->get(route('admin.orders.labels', ['selected_ids' => [$order->id]]))->assertForbidden();
+    Livewire::actingAs($user)->test(Index::class)->set('selectedIds', [$order->id])->set('bulkStatus', 'confirmed')
+        ->call('changeSelectedStatus')->assertForbidden();
+    expect($order->fresh()->status)->toBe(OrderStatus::Pending);
+});
+
+test('bulk company assignment preserves the shipping fee and refuses sent orders', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    Permission::findOrCreate('orders.update', 'web');
+    $user->givePermissionTo(['orders.view', 'orders.update']);
+    $company = DeliveryCompany::query()->create(['name' => 'شركة الشام', 'is_active' => true]);
+    $method = ShippingMethod::query()->create(['name' => 'شركة الشام', 'delivery_company_id' => $company->id, 'is_active' => true]);
+    $area = ShippingArea::query()->create(['shipping_method_id' => $method->id, 'name' => 'المزة', 'price' => '5.0000', 'currency_code' => 'USD', 'is_active' => true]);
+    $eligible = Order::factory()->create(['status' => OrderStatus::Pending, 'shipping_area' => 'المزة', 'shipping_total' => '3.0000']);
+    $sent = Order::factory()->create(['status' => OrderStatus::Shipped, 'shipping_area' => 'المزة', 'shipping_total' => '3.0000']);
+
+    Livewire::actingAs($user)->test(Index::class)->set('selectedIds', [$eligible->id, $sent->id])
+        ->set('bulkShippingMethodId', (string) $method->id)->call('assignSelectedShippingMethod')->assertHasErrors('selectedIds');
+
+    expect($eligible->fresh()->shipping_method_id)->toBe($method->id)
+        ->and($eligible->fresh()->shipping_area_id)->toBe($area->id)
+        ->and($eligible->fresh()->shipping_total)->toBe('3.0000')
+        ->and($sent->fresh()->shipping_method_id)->toBeNull();
+});
+
+test('select page selects filtered rows and bulk changes only allowed statuses once', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    Permission::findOrCreate('orders.update', 'web');
+    $user->givePermissionTo(['orders.view', 'orders.update']);
+    $pending = Order::factory()->create(['status' => OrderStatus::Pending]);
+    $confirmed = Order::factory()->create(['status' => OrderStatus::Confirmed]);
+
+    Livewire::actingAs($user)->test(Index::class)->set('status', 'pending')->call('selectPage')
+        ->assertSet('selectedIds', [$pending->id])->set('bulkStatus', 'cancelled')
+        ->call('changeSelectedStatus')->assertHasNoErrors();
+
+    expect($pending->fresh()->status)->toBe(OrderStatus::Cancelled)
+        ->and($confirmed->fresh()->status)->toBe(OrderStatus::Confirmed)
+        ->and($pending->salesInvoice()->count())->toBe(0);
+});
