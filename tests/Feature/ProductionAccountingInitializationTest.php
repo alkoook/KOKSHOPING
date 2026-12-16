@@ -2,6 +2,7 @@
 
 use App\Enums\ControlAccountPurpose;
 use App\Enums\FinancialAccountPurpose;
+use App\Enums\FinancialPeriodStatus;
 use App\Models\Account;
 use App\Models\AccountingAccountMapping;
 use App\Models\AccountingConfiguration;
@@ -15,6 +16,7 @@ use App\Models\Setting;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Services\CommercialInitializationService;
+use App\Services\FinancialReadinessService;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Storage;
@@ -141,13 +143,21 @@ test('local database seeding prepares four distinct zero-balance storefront trea
     $this->seed(DatabaseSeeder::class);
     $accountCount = Account::query()->count();
     $treasuryIds = TreasuryAccount::query()->orderBy('id')->pluck('id')->all();
+    $periodId = FinancialPeriod::query()->sole()->id;
+    $activatedAt = AccountingConfiguration::query()->sole()->activated_at;
     $this->seed(DatabaseSeeder::class);
 
     expect($accountCount)->toBeGreaterThan(0)
         ->and(Account::query()->count())->toBe($accountCount)
         ->and(User::query()->where('email', 'setup@example.test')->firstOrFail()->hasRole('Super Admin'))->toBeTrue()
-        ->and(FinancialPeriod::query()->count())->toBe(0)
-        ->and(AccountingConfiguration::query()->count())->toBe(0)
+        ->and(FinancialPeriod::query()->count())->toBe(1)
+        ->and(FinancialPeriod::query()->sole()->id)->toBe($periodId)
+        ->and(FinancialPeriod::query()->sole()->starts_on->toDateString())->toBe(today()->startOfYear()->toDateString())
+        ->and(FinancialPeriod::query()->sole()->ends_on->toDateString())->toBe(today()->endOfYear()->toDateString())
+        ->and(FinancialPeriod::query()->sole()->status)->toBe(FinancialPeriodStatus::Open)
+        ->and(AccountingConfiguration::query()->sole()->functional_currency_code)->toBe('USD')
+        ->and(AccountingConfiguration::query()->sole()->activated_at->equalTo($activatedAt))->toBeTrue()
+        ->and(app(FinancialReadinessService::class)->assess('sales_invoice', today()->toDateString(), 'USD')['missing_configuration'])->toBe([])
         ->and(ExchangeRate::query()->count())->toBe(0)
         ->and(JournalEntry::query()->count())->toBe(0)
         ->and(TreasuryAccount::query()->orderBy('id')->pluck('id')->all())->toBe($treasuryIds)
