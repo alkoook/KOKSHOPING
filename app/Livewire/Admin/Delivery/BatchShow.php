@@ -11,6 +11,7 @@ use App\Models\DeliveryBatch;
 use App\Models\ExpenseCategory;
 use App\Models\TreasuryAccount;
 use App\Services\DeliveryOperationsService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
@@ -73,7 +74,7 @@ class BatchShow extends Component
             $this->batch = $operations->dispatch($this->batch, auth()->user());
             $this->dispatch('kok-toast', type: 'success', message: 'خرجت دفعة التوصيل للمندوب.');
         } catch (DomainException $exception) {
-            $this->addError('delivery', $exception->getMessage());
+            $this->addError('delivery', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -85,7 +86,7 @@ class BatchShow extends Component
             $operations->confirmReport($assignment, auth()->user());
             $this->dispatch('kok-toast', type: 'success', message: 'تم اعتماد نتيجة التوصيل وآثارها المالية عند الاقتضاء.');
         } catch (DomainException $exception) {
-            $this->addError('delivery', $exception->getMessage());
+            $this->addError('delivery', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -105,7 +106,7 @@ class BatchShow extends Component
             $this->settlementKey = (string) Str::uuid();
             $this->dispatch('kok-toast', type: 'success', message: 'تم تحويل العهدة وتسجيل التسوية دون إعادة تسجيل المبيعات.');
         } catch (DomainException $exception) {
-            $this->addError('delivery', $exception->getMessage());
+            $this->addError('delivery', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -122,7 +123,7 @@ class BatchShow extends Component
             $newBatch = $operations->reassign($assignment, Courier::query()->findOrFail($data['reassignCourierId']), auth()->user(), $data['reassignReason'], $data['rescheduledFor'] ?: null);
             $this->redirectRoute('admin.delivery.batches.show', ['batch' => $newBatch], navigate: true);
         } catch (DomainException $exception) {
-            $this->addError('delivery', $exception->getMessage());
+            $this->addError('delivery', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -139,7 +140,7 @@ class BatchShow extends Component
             unset($this->parcelConditions[$assignmentId], $this->parcelNotes[$assignmentId]);
             $this->dispatch('kok-toast', type: 'success', message: 'تم توثيق استلام الطرد وفحصه وتطبيق أثر المخزون عند الاقتضاء.');
         } catch (DomainException $exception) {
-            $this->addError('delivery', $exception->getMessage());
+            $this->addError('delivery', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -164,7 +165,7 @@ class BatchShow extends Component
             $this->adjustmentKey = (string) Str::uuid();
             $this->dispatch('kok-toast', type: 'success', message: 'سُجل أجر المندوب أو فرق التحصيل للمراجعة؛ لم تُجرَ حركة مالية بعد.');
         } catch (DomainException $exception) {
-            $this->addError('delivery', $exception->getMessage());
+            $this->addError('delivery', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -178,7 +179,7 @@ class BatchShow extends Component
             unset($this->reviewNotes[$adjustmentId]);
             $this->dispatch('kok-toast', type: 'success', message: 'حُفظ قرار المراجعة وآثاره المالية المصرح بها.');
         } catch (DomainException $exception) {
-            $this->addError('delivery', $exception->getMessage());
+            $this->addError('delivery', UserFacingMessage::fromException($exception));
         }
     }
 

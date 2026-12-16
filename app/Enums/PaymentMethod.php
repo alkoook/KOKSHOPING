@@ -15,15 +15,6 @@ enum PaymentMethod: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Cash => 'نقداً',
-            self::Card => 'بطاقة',
-            self::BankTransfer => 'تحويل مصرفي',
-            self::Wallet => 'محفظة إلكترونية',
-            self::ShamCash => 'Sham Cash',
-            self::CashOnDelivery => 'الدفع عند التسليم',
-            self::Credit => 'آجل',
-            self::Other => 'أخرى',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 }

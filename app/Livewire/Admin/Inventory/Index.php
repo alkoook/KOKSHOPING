@@ -10,6 +10,7 @@ use App\Models\ProductVariant;
 use App\Models\Warehouse;
 use App\Services\InventoryService;
 use App\Services\InventoryValuationService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
@@ -138,7 +139,7 @@ class Index extends Component
                 $validated['openingKey'],
             );
         } catch (DomainException $exception) {
-            $this->addError('openingUnitCost', $exception->getMessage());
+            $this->addError('openingUnitCost', UserFacingMessage::fromException($exception));
 
             return;
         }
@@ -153,7 +154,7 @@ class Index extends Component
         try {
             $this->valuationReconciliation = $valuation->reconcile();
         } catch (DomainException $exception) {
-            $this->addError('valuationReconciliation', $exception->getMessage());
+            $this->addError('valuationReconciliation', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -188,7 +189,7 @@ class Index extends Component
                     actor: auth()->user(), notes: $validated['adjustmentNotes'], idempotencyKey: $validated['adjustmentKey']);
             }
         } catch (DomainException $exception) {
-            $this->addError('quantityChange', $exception->getMessage());
+            $this->addError('quantityChange', UserFacingMessage::fromException($exception));
 
             return;
         }

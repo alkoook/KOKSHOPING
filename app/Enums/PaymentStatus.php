@@ -16,15 +16,6 @@ enum PaymentStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Unpaid => 'غير مدفوع',
-            self::PendingVerification => 'بانتظار التحقق',
-            self::PartiallyPaid => 'مدفوع جزئيًا',
-            self::Paid, self::Completed => 'مدفوع',
-            self::Reversed => 'معكوس',
-            self::PartiallyRefunded => 'مسترد جزئيًا',
-            self::Refunded => 'مسترد',
-            self::Failed => 'فشل الدفع',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 }

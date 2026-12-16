@@ -10,10 +10,6 @@ enum DocumentStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Draft => 'مسودة',
-            self::Posted => 'معتمدة',
-            self::Cancelled => 'ملغاة',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 }

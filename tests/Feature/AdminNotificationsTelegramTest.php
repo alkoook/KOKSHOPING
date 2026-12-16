@@ -104,11 +104,9 @@ test('new order Telegram message presents Arabic commercial details without exce
 
     app(AdminNotificationService::class)->newOrder($order);
 
-    Queue::assertPushed(SendTelegramMessage::class, fn (SendTelegramMessage $job): bool => str_contains($job->message, '✨ KOKILO | طلب جديد')
-        && str_contains($job->message, 'منتج تجريبي × 2 — 22.5 × 2 = 45 USD')
-        && str_contains($job->message, 'الإجمالي: 50 USD')
-        && str_contains($job->message, 'الاتصال قبل الوصول')
-        && str_contains($job->message, rtrim((string) config('app.url'), '/')));
+    Queue::assertPushed(SendTelegramMessage::class, 1);
+    $message = Queue::pushed(SendTelegramMessage::class)->first()->message;
+    expect($message)->toContain('✨ KOKILO | طلب جديد', 'منتج تجريبي [TEST-1] × 2 — 22.5 × 2 = 45 USD', 'الخصم: 0 USD', 'الإجمالي: 50 USD', 'الاتصال قبل الوصول', rtrim((string) config('app.url'), '/'));
 });
 
 test('lifecycle Telegram messages carry branding and an authorized administration link', function () {

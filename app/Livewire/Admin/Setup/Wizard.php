@@ -19,6 +19,7 @@ use App\Services\CommercialInitializationService;
 use App\Services\FinancialPeriodService;
 use App\Services\StorefrontTreasurySetupService;
 use App\Services\TreasuryService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -87,7 +88,7 @@ class Wizard extends Component
             $this->step = 2;
             $this->notify('standard');
         } catch (DomainException $exception) {
-            $this->addError('standard', $exception->getMessage());
+            $this->addError('standard', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -113,7 +114,7 @@ class Wizard extends Component
             $this->notify('currency');
         } catch (DomainException $exception) {
             $this->addError('functionalCurrencyCode', $exception->getMessage() === __('setup.errors.currency_conflict')
-                ? $exception->getMessage() : __('setup.errors.currency_failed'));
+                ? UserFacingMessage::fromException($exception) : __('setup.errors.currency_failed'));
         }
     }
 
@@ -206,7 +207,7 @@ class Wizard extends Component
             $this->step = 5;
             $this->notify('treasury');
         } catch (DomainException $exception) {
-            $this->addError('existingTreasuryId', $exception->getMessage());
+            $this->addError('existingTreasuryId', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -255,7 +256,7 @@ class Wizard extends Component
             $this->step = 6;
             $this->notify('opening');
         } catch (DomainException $exception) {
-            $this->addError('openingAmount', $exception->getMessage());
+            $this->addError('openingAmount', UserFacingMessage::fromException($exception));
         }
     }
 

@@ -2,6 +2,11 @@
 
 return [
     'accepted' => 'يجب الموافقة على :attribute.',
+    'alpha' => 'يجب أن يحتوي :attribute على أحرف فقط.',
+    'alpha_dash' => 'يجب أن يحتوي :attribute على أحرف وأرقام وشرطات فقط.',
+    'alpha_num' => 'يجب أن يحتوي :attribute على أحرف وأرقام فقط.',
+    'regex' => 'صيغة :attribute غير صحيحة. راجع القيمة المدخلة.',
+    'not_regex' => 'صيغة :attribute غير صحيحة. راجع القيمة المدخلة.',
     'after' => 'يجب أن يكون :attribute بعد :date.',
     'after_or_equal' => 'يجب أن يكون :attribute في :date أو بعده.',
     'array' => 'يجب أن يكون :attribute قائمة صحيحة.',
@@ -68,6 +73,15 @@ return [
     'url' => 'أدخل رابطاً صالحاً في :attribute.',
     'uuid' => 'قيمة :attribute غير صالحة.',
     'attributes' => [
+        'name' => 'الاسم الكامل',
+        'phone' => 'رقم الهاتف',
+        'address' => 'عنوان التوصيل',
+        'shippingMethodId' => 'طريقة التوصيل',
+        'shippingAreaId' => 'منطقة التوصيل',
+        'paymentMethod' => 'طريقة الدفع',
+        'paymentReference' => 'مرجع الدفع',
+        'selectedIds' => 'الطلبات المحددة',
+        'bulkStatus' => 'حالة الطلبات',
         'newAccountCode' => 'رمز الحساب المحاسبي',
         'newAccountName' => 'اسم الحساب المحاسبي',
         'accountName' => 'اسم حساب الخزينة',

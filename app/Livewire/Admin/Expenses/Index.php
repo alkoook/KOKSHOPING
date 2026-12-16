@@ -15,6 +15,7 @@ use App\Models\TreasuryAccount;
 use App\Services\CurrencyConversionService;
 use App\Services\ExpenseDraftService;
 use App\Services\ExpensePostingService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
@@ -113,7 +114,7 @@ class Index extends Component
                 'notes' => $validated['notes'] ?: null,
             ], $validated['attachments'] ?? [], auth()->user(), $this->requestKey);
         } catch (DomainException $exception) {
-            $this->addError('amount', $exception->getMessage());
+            $this->addError('amount', UserFacingMessage::fromException($exception));
 
             return;
         }
@@ -138,7 +139,7 @@ class Index extends Component
             );
             $this->dispatch('kok-toast', type: 'success', message: 'حُفظ ربط تصنيف المصروف بحساب الدفتر.');
         } catch (DomainException $exception) {
-            $this->addError('mappingAccountId', $exception->getMessage());
+            $this->addError('mappingAccountId', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -155,7 +156,7 @@ class Index extends Component
             );
             $this->dispatch('kok-toast', type: 'success', message: 'رُحّل المصروف ودُفع من الخزينة بقيد محاسبي متوازن.');
         } catch (DomainException $exception) {
-            $this->addError('postingTreasuryAccountId', $exception->getMessage());
+            $this->addError('postingTreasuryAccountId', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -170,7 +171,7 @@ class Index extends Component
             );
             $this->dispatch('kok-toast', type: 'success', message: 'رُحّل المصروف الآجل مع ذمة المورد دون سحب من الخزينة.');
         } catch (DomainException $exception) {
-            $this->addError('accrualExchangeRateId', $exception->getMessage());
+            $this->addError('accrualExchangeRateId', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -214,7 +215,7 @@ class Index extends Component
             $this->reset(['settlementExpenseId', 'settlementTreasuryId', 'settlementAmount', 'settlementExchangeRateId', 'settlementKey']);
             $this->dispatch('kok-toast', type: 'success', message: 'سُويت دفعة المورد وربطت بذمة المصروف دون تجاوز رصيدها.');
         } catch (DomainException $exception) {
-            $this->addError('settlementAmount', $exception->getMessage());
+            $this->addError('settlementAmount', UserFacingMessage::fromException($exception));
         }
     }
 

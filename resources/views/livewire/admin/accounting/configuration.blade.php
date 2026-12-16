@@ -102,7 +102,7 @@
                         <select wire:model.live="accountSelections.{{ $mapping['purpose'] }}" class="block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
                             <option value="">{{ $mapping['account'] ? 'الحساب الحالي: '.$mapping['account']->code.' — '.$mapping['account']->name : 'اختر حساباً موجوداً' }}</option>
                             @foreach ($accounts as $account)
-                                <option value="{{ $account->id }}">{{ $account->code }} — {{ $account->name }} ({{ $account->type->value }}/{{ $account->normal_balance->value }}){{ ! $account->is_active ? ' — غير نشط' : '' }}{{ ! $account->allows_posting ? ' — رقابي/غير مباشر' : '' }}{{ $account->children->isNotEmpty() ? ' — حساب أب' : '' }}</option>
+                                <option value="{{ $account->id }}">{{ $account->code }} — {{ $account->name }} ({{ trans('enums.AccountType.'.$account->type->value, [], 'ar') }}/{{ trans('enums.NormalBalance.'.$account->normal_balance->value, [], 'ar') }}){{ ! $account->is_active ? ' — غير نشط' : '' }}{{ ! $account->allows_posting ? ' — رقابي/غير مباشر' : '' }}{{ $account->children->isNotEmpty() ? ' — حساب أب' : '' }}</option>
                             @endforeach
                         </select>
                         @error('accountSelections.'.$mapping['purpose']) <span class="mt-1 block text-xs text-rose-600">{{ $message }}</span> @enderror
@@ -128,9 +128,9 @@
         <div class="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
             @forelse ($history as $event)
                 <div class="flex flex-col gap-1 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-                    <span class="font-medium text-slate-800 dark:text-slate-100">{{ $event->event }} <span class="font-normal text-slate-500">— {{ $event->actor?->name ?? 'مستخدم محذوف' }}</span></span>
+                    <span class="font-medium text-slate-800 dark:text-slate-100">{{ \App\Services\UserFacingMessage::auditEvent($event->event) }} <span class="font-normal text-slate-500">— {{ $event->actor?->name ?? 'مستخدم محذوف' }}</span></span>
                     <time class="text-xs text-slate-500" datetime="{{ $event->created_at?->toIso8601String() }}">{{ $event->created_at?->format('Y-m-d H:i') }}</time>
-                    <span class="text-xs text-slate-500 dark:text-slate-400">{{ json_encode(['قبل' => $event->old_values, 'بعد' => $event->new_values], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</span>
+                    <span class="text-xs text-slate-500 dark:text-slate-400">حُفظت تفاصيل التغيير في سجل التدقيق الداخلي.</span>
                 </div>
             @empty
                 <p class="py-4 text-sm text-slate-500">لا توجد تغييرات مسجلة بعد.</p>

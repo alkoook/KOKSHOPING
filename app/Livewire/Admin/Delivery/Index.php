@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\ShippingArea;
 use App\Models\ShippingMethod;
 use App\Services\DeliveryOperationsService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +51,7 @@ class Index extends Component
             $this->selected = [];
             $this->dispatch('kok-toast', type: 'success', message: "تم تجهيز {$count} طلب.");
         } catch (DomainException $exception) {
-            $this->addError('delivery', $exception->getMessage());
+            $this->addError('delivery', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -62,7 +63,7 @@ class Index extends Component
             $batch = $operations->createBatch(Courier::query()->findOrFail($validated['courierId']), $this->selected, auth()->user(), $validated['notes']);
             $this->redirectRoute('admin.delivery.batches.show', ['batch' => $batch->id], navigate: true);
         } catch (DomainException $exception) {
-            $this->addError('delivery', $exception->getMessage());
+            $this->addError('delivery', UserFacingMessage::fromException($exception));
         }
     }
 

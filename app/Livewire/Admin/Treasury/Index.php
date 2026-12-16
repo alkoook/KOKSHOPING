@@ -14,6 +14,7 @@ use App\Models\ExchangeRate;
 use App\Models\TreasuryAccount;
 use App\Models\TreasuryMovement;
 use App\Services\TreasuryService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
@@ -115,7 +116,7 @@ class Index extends Component
             $this->reset(['accountName', 'ledgerAccountId']);
             $this->dispatch('kok-toast', type: 'success', message: 'تم إنشاء حساب الخزينة برصيد صفري. سجّل الرصيد الافتتاحي بقيد موثّق عند الحاجة.');
         } catch (DomainException $exception) {
-            $this->addError('ledgerAccountId', $exception->getMessage());
+            $this->addError('ledgerAccountId', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -180,7 +181,7 @@ class Index extends Component
             $this->requestKey = (string) Str::uuid();
             $this->dispatch('kok-toast', type: 'success', message: 'تم ترحيل حركة الخزينة وقيدها المحاسبي بنجاح.');
         } catch (DomainException $exception) {
-            $this->addError('amount', $exception->getMessage());
+            $this->addError('amount', UserFacingMessage::fromException($exception));
         }
     }
 

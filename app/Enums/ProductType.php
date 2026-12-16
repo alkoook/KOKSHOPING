@@ -12,13 +12,7 @@ enum ProductType: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Physical => 'منتج مادي',
-            self::Digital => 'منتج رقمي',
-            self::Service => 'خدمة',
-            self::RealEstate => 'عقار',
-            self::Vehicle => 'مركبة',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 
     public function tracksInventoryByDefault(): bool

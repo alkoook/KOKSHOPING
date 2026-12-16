@@ -36,16 +36,6 @@ enum OrderStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Pending => 'قيد المراجعة',
-            self::Confirmed => 'مؤكد',
-            self::Processing => 'قيد التجهيز',
-            self::Shipped => 'خرج للتوصيل',
-            self::Delivered => 'تم التسليم',
-            self::FailedDelivery => 'فشل التسليم — بانتظار استلام الشحنة وفحصها',
-            self::Cancelled => 'ملغي',
-            self::Returned => 'مرتجع',
-            self::Refunded => 'مسترد',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 }

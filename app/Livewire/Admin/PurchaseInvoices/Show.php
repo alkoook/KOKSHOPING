@@ -14,6 +14,7 @@ use App\Services\PaymentService;
 use App\Services\PurchaseInvoiceAccountingService;
 use App\Services\PurchaseInvoiceService;
 use App\Services\ReturnService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
@@ -88,7 +89,7 @@ class Show extends Component
             session()->flash('success', 'تم اعتماد الفاتورة وتسجيل استلام المخزون وذمة المورد.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم اعتماد الفاتورة وتسجيل استلام المخزون وذمة المورد.');
         } catch (DomainException $exception) {
-            $this->addError('invoice', $exception->getMessage());
+            $this->addError('invoice', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -125,7 +126,7 @@ class Show extends Component
             session()->flash('success', 'تم تسجيل دفعة المورد وتحديث الرصيد.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم تسجيل دفعة المورد وتحديث الرصيد.');
         } catch (DomainException $exception) {
-            $this->addError('paymentAmount', $exception->getMessage());
+            $this->addError('paymentAmount', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -145,7 +146,7 @@ class Show extends Component
             $this->returnKey = (string) Str::uuid();
             $this->dispatch('kok-toast', type: 'success', message: 'تم ترحيل الإشعار المدين وتصحيح ذمة المورد والمخزون.');
         } catch (DomainException $exception) {
-            $this->addError('returnQuantities', $exception->getMessage());
+            $this->addError('returnQuantities', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -170,7 +171,7 @@ class Show extends Component
             $this->reimbursementKey = (string) Str::uuid();
             $this->dispatch('kok-toast', type: 'success', message: 'تم توثيق تعويض المورد وقبضه الفعلي في الخزينة.');
         } catch (DomainException $exception) {
-            $this->addError('reimbursementAmount', $exception->getMessage());
+            $this->addError('reimbursementAmount', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -185,7 +186,7 @@ class Show extends Component
             session()->flash('success', 'تم إلغاء الفاتورة وعكس حركة المخزون عند الحاجة.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم إلغاء الفاتورة وعكس حركة المخزون عند الحاجة.');
         } catch (DomainException $exception) {
-            $this->addError('cancellationReason', $exception->getMessage());
+            $this->addError('cancellationReason', UserFacingMessage::fromException($exception));
         }
     }
 

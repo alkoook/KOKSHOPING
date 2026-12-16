@@ -111,7 +111,15 @@ class AdminNotificationService
 
     private function telegramAmount(string $value): string
     {
-        return str_contains($value, '.') ? rtrim(rtrim($value, '0'), '.') : $value;
+        if (trim($value) === '') {
+            return '0';
+        }
+
+        if (! str_contains($value, '.')) {
+            return $value;
+        }
+
+        return rtrim(rtrim($value, '0'), '.') ?: '0';
     }
 
     private function lifecycleTelegramMessage(string $title, string $message, ?string $routeName, ?int $routeId): string

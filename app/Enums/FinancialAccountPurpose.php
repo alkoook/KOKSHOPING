@@ -17,18 +17,7 @@ enum FinancialAccountPurpose: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::ProductSalesRevenue => 'إيراد مبيعات المنتجات',
-            self::ShippingRevenue => 'إيراد الشحن',
-            self::SalesReturnsAndAllowances => 'مردودات ومسموحات المبيعات',
-            self::CostOfGoodsSold => 'تكلفة البضاعة المباعة',
-            self::OperatingExpenses => 'المصروفات التشغيلية',
-            self::PurchaseRelatedExpenses => 'مصاريف الشراء المؤهلة للرسملة',
-            self::PaymentProcessingExpenses => 'رسوم معالجة الدفع',
-            self::InventoryLossesAndAdjustments => 'خسائر وتسويات المخزون',
-            self::UnrealizedFxGain => 'أرباح إعادة تقييم العملة غير المحققة',
-            self::UnrealizedFxLoss => 'خسائر إعادة تقييم العملة غير المحققة',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 
     public function accountType(): AccountType

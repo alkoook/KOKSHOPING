@@ -10,10 +10,6 @@ enum PartyStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Active => 'نشط',
-            self::Inactive => 'متوقف',
-            self::Blocked => 'محظور',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 }

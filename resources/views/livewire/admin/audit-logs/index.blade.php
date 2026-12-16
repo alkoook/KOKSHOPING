@@ -1,5 +1,28 @@
 <div class="space-y-6">
-    <x-page-header title="سجل التدقيق" description="أثر غير قابل للتعديل للعمليات الحساسة: الفواتير، المخزون، المدفوعات، المرتجعات، المستخدمون، والإعدادات."/>
-    <section class="kok-card grid gap-3 p-4 md:grid-cols-4"><input wire:model.live.debounce.350ms="search" class="kok-input" placeholder="الحدث أو المستخدم…"><select wire:model.live="event" class="kok-input"><option value="">كل الأحداث</option>@foreach($events as $item)<option value="{{ $item }}">{{ $item }}</option>@endforeach</select><input type="date" wire:model.live="dateFrom" class="kok-input"><input type="date" wire:model.live="dateTo" class="kok-input"></section>
-    <div class="space-y-3">@forelse($logs as $log)<article class="kok-card p-4"><div class="flex flex-wrap items-start justify-between gap-3"><div><p class="font-black" dir="ltr">{{ $log->event }}</p><p class="text-xs text-[var(--kok-muted)]">{{ $log->actor?->name ?? 'النظام' }} · <span dir="ltr">{{ $log->created_at->format('Y-m-d H:i:s') }}</span> · {{ class_basename($log->subject_type ?? '') }} #{{ $log->subject_id ?? '—' }}</p></div><span class="kok-badge" dir="ltr">{{ $log->ip_address ?: 'local' }}</span></div>@if($log->old_values || $log->new_values || $log->context)<details class="mt-3 rounded-xl bg-[var(--kok-surface-muted)] p-3"><summary class="cursor-pointer text-sm font-bold">تفاصيل التغيير</summary><div class="mt-3 grid gap-3 lg:grid-cols-3">@if($log->old_values)<div><p class="mb-1 text-xs font-bold text-[var(--kok-muted)]">قبل</p><pre class="overflow-auto text-xs" dir="ltr">{{ json_encode($log->old_values, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre></div>@endif @if($log->new_values)<div><p class="mb-1 text-xs font-bold text-[var(--kok-muted)]">بعد</p><pre class="overflow-auto text-xs" dir="ltr">{{ json_encode($log->new_values, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre></div>@endif @if($log->context)<div><p class="mb-1 text-xs font-bold text-[var(--kok-muted)]">السياق</p><pre class="overflow-auto text-xs" dir="ltr">{{ json_encode($log->context, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre></div>@endif</div></details>@endif</article>@empty<x-empty-state title="لا توجد أحداث" description="لا توجد سجلات ضمن عوامل التصفية الحالية."/>@endforelse</div>{{ $logs->links() }}
+    <x-page-header title="سجل التدقيق" description="تسلسل العمليات الحساسة في الفواتير والمخزون والمدفوعات والإعدادات." />
+    <section class="kok-card grid gap-3 p-4 md:grid-cols-4">
+        <input wire:model.live.debounce.350ms="search" class="kok-input" placeholder="ابحث عن العملية أو الموظف" aria-label="البحث في سجل التدقيق">
+        <select wire:model.live="event" class="kok-input" aria-label="نوع العملية">
+            <option value="">كل العمليات</option>
+            @foreach($events as $item)
+                <option value="{{ $item }}">{{ \App\Services\UserFacingMessage::auditEvent($item) }}</option>
+            @endforeach
+        </select>
+        <input type="date" wire:model.live="dateFrom" class="kok-input" aria-label="من تاريخ">
+        <input type="date" wire:model.live="dateTo" class="kok-input" aria-label="إلى تاريخ">
+    </section>
+    <div class="space-y-3">
+        @forelse($logs as $log)
+            <article class="kok-card p-4" wire:key="audit-{{ $log->id }}">
+                <h2 class="font-bold">{{ \App\Services\UserFacingMessage::auditEvent($log->event) }}</h2>
+                <p class="mt-1 text-sm text-[var(--kok-muted)]">
+                    {{ $log->actor?->name ?? 'النظام' }}
+                    · <time datetime="{{ $log->created_at?->toIso8601String() }}">{{ $log->created_at?->format('Y-m-d H:i') }}</time>
+                </p>
+            </article>
+        @empty
+            <x-empty-state title="لا توجد عمليات مطابقة" description="غيّر عوامل التصفية أو نطاق التاريخ لعرض سجل آخر." />
+        @endforelse
+    </div>
+    {{ $logs->links() }}
 </div>

@@ -8,6 +8,7 @@ use App\Models\Courier as CourierModel;
 use App\Models\DeliveryAssignment;
 use App\Models\SalesInvoice;
 use App\Services\DeliveryOperationsService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -84,7 +85,7 @@ class Index extends Component
             if ($storedPath !== null) {
                 Storage::disk('local')->delete($storedPath);
             }
-            $this->addError('delivery', $exception->getMessage());
+            $this->addError('delivery', UserFacingMessage::fromException($exception));
         } catch (Throwable $exception) {
             if ($storedPath !== null) {
                 Storage::disk('local')->delete($storedPath);

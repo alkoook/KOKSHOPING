@@ -4,6 +4,7 @@ namespace App\Livewire\Admin\Setup;
 
 use App\Services\CommercialInitializationService;
 use App\Services\CommercialReadinessService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
@@ -20,7 +21,7 @@ class Readiness extends Component
         try {
             $result = $initialization->initialize(auth()->user());
         } catch (DomainException $exception) {
-            $this->addError('standard', $exception->getMessage());
+            $this->addError('standard', UserFacingMessage::fromException($exception));
 
             return;
         }

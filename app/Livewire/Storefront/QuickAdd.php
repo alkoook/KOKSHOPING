@@ -6,6 +6,7 @@ use App\Models\ProductVariant;
 use App\Services\PromotionPricingService;
 use App\Services\StorefrontCart;
 use App\Services\StorefrontSettings;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -60,7 +61,7 @@ class QuickAdd extends Component
         } catch (DomainException|ValidationException $exception) {
             $message = $exception instanceof ValidationException
                 ? ($exception->errors()['quantity'][0] ?? 'الكمية المطلوبة غير صالحة.')
-                : $exception->getMessage();
+                : UserFacingMessage::fromException($exception);
             $this->dispatch('storefront-cart-error', message: $message);
 
             return false;

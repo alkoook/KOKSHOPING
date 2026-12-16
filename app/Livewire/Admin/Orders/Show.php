@@ -16,6 +16,7 @@ use App\Services\OrderService;
 use App\Services\StorefrontAdvanceRefundService;
 use App\Services\StorefrontPaymentService;
 use App\Services\SupplierFulfillmentService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Storage;
@@ -42,8 +43,8 @@ class Show extends Component
             $this->order = $orders->transition($this->order, $next, auth()->user());
             $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث مرحلة الطلب.');
         } catch (DomainException $exception) {
-            $this->addError('orderStatus', $exception->getMessage());
-            $this->dispatch('kok-toast', type: 'error', message: $exception->getMessage());
+            $this->addError('orderStatus', UserFacingMessage::fromException($exception));
+            $this->dispatch('kok-toast', type: 'error', message: UserFacingMessage::fromException($exception));
         }
     }
 
@@ -74,7 +75,7 @@ class Show extends Component
             $this->order->refresh();
             $this->dispatch('kok-toast', type: 'success', message: 'سُجل استرداد المقدم بعد تأكيد التحويل الخارجي.');
         } catch (DomainException $exception) {
-            $this->addError('refundTransferReference', $exception->getMessage());
+            $this->addError('refundTransferReference', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -101,7 +102,7 @@ class Show extends Component
             $this->codAmount = '';
             $this->dispatch('kok-toast', type: 'success', message: 'سُجل القبض الفعلي في صندوق المتجر.');
         } catch (DomainException $exception) {
-            $this->addError('codAmount', $exception->getMessage());
+            $this->addError('codAmount', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -115,7 +116,7 @@ class Show extends Component
             $this->reset('inspectionNotes');
             $this->dispatch('kok-toast', type: 'success', message: 'تم اعتماد الاستلام والفحص وتحرير الحجز.');
         } catch (DomainException $exception) {
-            $this->addError('inspectionNotes', $exception->getMessage());
+            $this->addError('inspectionNotes', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -133,7 +134,7 @@ class Show extends Component
             session()->flash('success', 'تم تأكيد دفعة Sham Cash.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم تأكيد دفعة Sham Cash.');
         } catch (DomainException $exception) {
-            $this->addError('payment', $exception->getMessage());
+            $this->addError('payment', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -150,7 +151,7 @@ class Show extends Component
             session()->flash('success', 'تم رفض مرجع الدفع وتحديث حالة الطلب.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم رفض مرجع الدفع وتحديث حالة الطلب.');
         } catch (DomainException $exception) {
-            $this->addError('payment', $exception->getMessage());
+            $this->addError('payment', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -230,7 +231,7 @@ class Show extends Component
                 Storage::disk('local')->delete($receiptPath);
             }
 
-            $this->addError('procurement', $exception->getMessage());
+            $this->addError('procurement', UserFacingMessage::fromException($exception));
         }
     }
 

@@ -16,6 +16,7 @@ use App\Services\AccountService;
 use App\Services\FinancialPeriodService;
 use App\Services\MonetaryRevaluationService;
 use App\Services\StandardChartSetupService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Livewire\Component;
 
@@ -68,7 +69,7 @@ class Configuration extends Component
             session()->flash('success', 'تم حفظ ربط الحساب بنجاح.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم حفظ ربط الحساب بنجاح.');
         } catch (DomainException $exception) {
-            $this->addError('accountSelections.'.$purpose, $exception->getMessage());
+            $this->addError('accountSelections.'.$purpose, UserFacingMessage::fromException($exception));
         }
     }
 
@@ -83,7 +84,7 @@ class Configuration extends Component
             }
             $this->dispatch('kok-toast', type: 'success', message: "تم تجهيز {$result['created']} حساباً وربطاً قياسياً دون إنشاء أرصدة أو قيود.");
         } catch (DomainException $exception) {
-            $this->addError('standardSetup', $exception->getMessage());
+            $this->addError('standardSetup', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -107,7 +108,7 @@ class Configuration extends Component
             $this->reset(['newAccountCode', 'newAccountName', 'newAccountControl']);
             $this->dispatch('kok-toast', type: 'success', message: 'تم إنشاء الحساب المحاسبي. اربطه بالغرض المطلوب قبل الترحيل.');
         } catch (DomainException $exception) {
-            $this->addError('newAccountCode', $exception->getMessage());
+            $this->addError('newAccountCode', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -125,7 +126,7 @@ class Configuration extends Component
             $this->reset(['periodName', 'periodStartsOn', 'periodEndsOn']);
             $this->dispatch('kok-toast', type: 'success', message: 'تم إنشاء الفترة المالية دون أرصدة افتتاحية.');
         } catch (DomainException $exception) {
-            $this->addError('periodStartsOn', $exception->getMessage());
+            $this->addError('periodStartsOn', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -148,7 +149,7 @@ class Configuration extends Component
             }
             $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث حالة الفترة المالية.');
         } catch (DomainException $exception) {
-            $this->addError('periodStatus', $exception->getMessage());
+            $this->addError('periodStatus', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -170,7 +171,7 @@ class Configuration extends Component
             $this->reset(['periodReopenId', 'periodReopenReason']);
             $this->dispatch('kok-toast', type: 'success', message: 'أُعيد فتح الفترة المالية وسُجّل السبب في التدقيق.');
         } catch (DomainException $exception) {
-            $this->addError('periodReopenReason', $exception->getMessage());
+            $this->addError('periodReopenReason', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -184,7 +185,7 @@ class Configuration extends Component
             $this->periodRevalueId = '';
             $this->dispatch('kok-toast', type: 'success', message: 'اكتملت إعادة تقييم الأرصدة النقدية المدعومة وسُجّل القيد والتدقيق.');
         } catch (DomainException $exception) {
-            $this->addError('periodRevalueId', $exception->getMessage());
+            $this->addError('periodRevalueId', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -197,7 +198,7 @@ class Configuration extends Component
             session()->flash('success', 'تم حفظ العملة الوظيفية. لم يتم تفعيل المحاسبة تلقائياً.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم حفظ العملة الوظيفية. لم يتم تفعيل المحاسبة تلقائياً.');
         } catch (DomainException $exception) {
-            $this->addError('functionalCurrencyCode', $exception->getMessage());
+            $this->addError('functionalCurrencyCode', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -208,7 +209,7 @@ class Configuration extends Component
             session()->flash('success', 'تم تفعيل المحاسبة صراحةً.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم تفعيل المحاسبة صراحةً.');
         } catch (DomainException $exception) {
-            $this->addError('functionalCurrencyCode', $exception->getMessage());
+            $this->addError('functionalCurrencyCode', UserFacingMessage::fromException($exception));
         }
     }
 

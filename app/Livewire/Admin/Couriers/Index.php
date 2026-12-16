@@ -6,6 +6,7 @@ use App\Models\Courier;
 use App\Models\ShippingArea;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -133,7 +134,7 @@ class Index extends Component
             $this->resetForm();
             $this->dispatch('kok-toast', type: 'success', message: 'تم حفظ بيانات المندوب.');
         } catch (DomainException $exception) {
-            $this->addError('courier', $exception->getMessage());
+            $this->addError('courier', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -167,7 +168,7 @@ class Index extends Component
             });
             $this->dispatch('kok-toast', type: 'success', message: 'تم حذف المندوب غير المستخدم.');
         } catch (DomainException $exception) {
-            $this->addError('courier', $exception->getMessage());
+            $this->addError('courier', UserFacingMessage::fromException($exception));
         }
     }
 

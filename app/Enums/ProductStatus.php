@@ -11,11 +11,6 @@ enum ProductStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Draft => 'مسودة',
-            self::Scheduled => 'مجدول',
-            self::Active => 'نشط',
-            self::Archived => 'مؤرشف',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 }

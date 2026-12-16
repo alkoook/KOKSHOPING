@@ -26,6 +26,7 @@ use App\Services\DailyBusinessSummaryService;
 use App\Services\DailyExchangeRateService;
 use App\Services\ReportCenterService;
 use App\Services\TelegramService;
+use App\Services\UserFacingMessage;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Support\Facades\Cache;
@@ -62,7 +63,7 @@ class Dashboard extends Component
             $this->summaryPreview = app(DailyBusinessSummaryService::class)->message($snapshot);
             $this->previewedDate = $this->summaryDate;
         } catch (DomainException $exception) {
-            $this->addError('summaryDate', $exception->getMessage());
+            $this->addError('summaryDate', UserFacingMessage::fromException($exception));
         }
     }
 

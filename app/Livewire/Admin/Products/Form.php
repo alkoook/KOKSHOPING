@@ -23,6 +23,7 @@ use App\Models\Unit;
 use App\Models\Warehouse;
 use App\Services\AuditService;
 use App\Services\SupplierFulfillmentService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -206,7 +207,7 @@ class Form extends Component
             try {
                 $product->assertCanChangeFulfillmentMode(FulfillmentMode::from($validated['fulfillmentMode']));
             } catch (DomainException $exception) {
-                $this->addError('fulfillmentMode', $exception->getMessage());
+                $this->addError('fulfillmentMode', UserFacingMessage::fromException($exception));
 
                 return;
             }
@@ -551,7 +552,7 @@ class Form extends Component
             session()->flash('success', 'تم تأكيد توفر الكمية لدى المورد.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم تأكيد توفر الكمية لدى المورد.');
         } catch (DomainException $exception) {
-            $this->addError('availabilityInputs.'.$variantId, $exception->getMessage());
+            $this->addError('availabilityInputs.'.$variantId, UserFacingMessage::fromException($exception));
         }
     }
 
@@ -564,7 +565,7 @@ class Form extends Component
             session()->flash('success', 'تم إيقاف إتاحة الطلب لهذا المتغير.');
             $this->dispatch('kok-toast', type: 'success', message: 'تم إيقاف إتاحة الطلب لهذا المتغير.');
         } catch (DomainException $exception) {
-            $this->addError('availabilityInputs.'.$variantId, $exception->getMessage());
+            $this->addError('availabilityInputs.'.$variantId, UserFacingMessage::fromException($exception));
         }
     }
 

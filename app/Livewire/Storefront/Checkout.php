@@ -11,6 +11,7 @@ use App\Services\StorefrontCart;
 use App\Services\StorefrontOrderService;
 use App\Services\StorefrontPaymentAvailability;
 use App\Services\StorefrontSettings;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\RateLimiter;
@@ -122,7 +123,7 @@ class Checkout extends Component
                 'payment_method' => $validated['paymentMethod'],
             ], $validated['idempotencyKey']);
         } catch (DomainException $exception) {
-            $this->addError('checkout', $exception->getMessage());
+            $this->addError('checkout', UserFacingMessage::fromException($exception));
 
             return null;
         }

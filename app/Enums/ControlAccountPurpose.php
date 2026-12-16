@@ -21,22 +21,7 @@ enum ControlAccountPurpose: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Receivables => 'ذمم العملاء',
-            self::DeliveryCompanyReceivables => 'ذمم شركات التوصيل',
-            self::Payables => 'ذمم الموردين',
-            self::CustomerAdvances => 'سلف العملاء',
-            self::SupplierAdvances => 'سلف الموردين',
-            self::RealizedFxGain => 'أرباح فروق الصرف المحققة',
-            self::RealizedFxLoss => 'خسائر فروق الصرف المحققة',
-            self::ThirdPartyFunds => 'أموال الغير',
-            self::InventoryAsset => 'أصل المخزون',
-            self::QuarantinedInventory => 'مخزون مرتجعات قيد الفحص',
-            self::GoodsReceivedNotInvoiced => 'بضاعة مستلمة غير مفوترة',
-            self::CustomerRefundsPayable => 'مبالغ مستردة مستحقة للعملاء',
-            self::SalesTaxPayable => 'ضرائب مبيعات مستحقة (تتطلب اعتماداً)',
-            self::RecoverablePurchaseTax => 'ضرائب مشتريات قابلة للاسترداد (تتطلب اعتماداً)',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 
     public function accountType(): AccountType

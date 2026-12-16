@@ -2,6 +2,8 @@
 
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\SetApplicationLocale;
+use App\Services\UserFacingMessage;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -26,6 +28,16 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectUsersTo(fn (Request $request): string => route('admin.dashboard'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->render(function (DomainException $exception, Request $request) {
+            $message = UserFacingMessage::fromException($exception);
+
+            return $request->expectsJson() ? response()->json(['message' => $message], 422) : response($message, 422);
+        });
+        $exceptions->render(function (QueryException $exception, Request $request) {
+            $message = trans('interface.errors.operation_failed', [], 'ar');
+
+            return $request->expectsJson() ? response()->json(['message' => $message], 500) : response($message, 500);
+        });
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );

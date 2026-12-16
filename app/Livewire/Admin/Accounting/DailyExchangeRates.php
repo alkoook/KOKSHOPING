@@ -5,6 +5,7 @@ namespace App\Livewire\Admin\Accounting;
 use App\Enums\SypDenomination;
 use App\Models\ExchangeRate;
 use App\Services\DailyExchangeRateService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
@@ -54,7 +55,7 @@ class DailyExchangeRates extends Component
             $this->reset(['sypPerUsd', 'correctionReason']);
             $this->dispatch('kok-toast', type: 'success', message: 'حُفظ سعر الصرف المؤرخ دون تغيير المستندات السابقة.');
         } catch (DomainException $exception) {
-            $this->addError('sypPerUsd', $exception->getMessage());
+            $this->addError('sypPerUsd', UserFacingMessage::fromException($exception));
         }
     }
 

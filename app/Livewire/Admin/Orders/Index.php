@@ -12,6 +12,7 @@ use App\Models\ShippingMethod;
 use App\Services\AuditService;
 use App\Services\OrderService;
 use App\Services\OrderShippingManifestService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -107,7 +108,7 @@ class Index extends Component
         try {
             $ids = $this->selectedOrders();
         } catch (DomainException $exception) {
-            $this->addError('selectedIds', $exception->getMessage());
+            $this->addError('selectedIds', UserFacingMessage::fromException($exception));
 
             return;
         }
@@ -117,7 +118,7 @@ class Index extends Component
                 $action($id);
             } catch (\Throwable $exception) {
                 $number = Order::query()->whereKey($id)->value('order_number') ?? (string) $id;
-                $failed[] = $number.': '.($exception instanceof DomainException ? $exception->getMessage() : 'تعذّر تنفيذ العملية. راجع الطلب.');
+                $failed[] = $number.': '.($exception instanceof DomainException ? UserFacingMessage::fromException($exception) : 'تعذّر تنفيذ العملية. راجع الطلب.');
             }
         }
         $this->selectedIds = [];

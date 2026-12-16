@@ -11,11 +11,6 @@ enum PaymentAttemptStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::PendingVerification => 'بانتظار التحقق',
-            self::Verified => 'تم التحقق',
-            self::Rejected => 'مرفوض',
-            self::Failed => 'فشل',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 }

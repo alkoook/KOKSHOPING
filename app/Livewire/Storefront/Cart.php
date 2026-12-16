@@ -3,6 +3,7 @@
 namespace App\Livewire\Storefront;
 
 use App\Services\StorefrontCart;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Validation\ValidationException;
@@ -18,7 +19,7 @@ class Cart extends Component
         } catch (DomainException|ValidationException $exception) {
             $message = $exception instanceof ValidationException
                 ? collect($exception->errors())->flatten()->first()
-                : $exception->getMessage();
+                : UserFacingMessage::fromException($exception);
             $this->addError('cart', $message);
         }
     }

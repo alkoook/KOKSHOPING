@@ -12,6 +12,7 @@ use App\Models\ShippingMethod;
 use App\Models\TreasuryAccount;
 use App\Services\AuditService;
 use App\Services\DeliveryCompanyReceivableService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -71,7 +72,7 @@ class Companies extends Component
             $this->reset('companyName', 'shippingMethodId');
             $this->dispatch('kok-toast', type: 'success', message: 'تم ربط طريقة الشحن بشركة التوصيل دون إنشاء عهدة مندوب.');
         } catch (DomainException $exception) {
-            $this->addError('company', $exception->getMessage());
+            $this->addError('company', UserFacingMessage::fromException($exception));
         }
     }
 
@@ -102,7 +103,7 @@ class Companies extends Component
             $this->settlementKey = (string) Str::uuid();
             $this->dispatch('kok-toast', type: 'success', message: 'سُجل المبلغ المستلم فعلياً وسُويت الذمم المختارة.');
         } catch (DomainException $exception) {
-            $this->addError('settlement', $exception->getMessage());
+            $this->addError('settlement', UserFacingMessage::fromException($exception));
         }
     }
 

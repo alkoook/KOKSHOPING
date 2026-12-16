@@ -7,6 +7,7 @@ use App\Models\ProductVariant;
 use App\Services\PromotionPricingService;
 use App\Services\StorefrontCart;
 use App\Services\StorefrontSettings;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Computed;
@@ -74,7 +75,7 @@ class ProductShow extends Component
         try {
             $cart->add($variant->id, $validated['quantity']);
         } catch (DomainException $exception) {
-            $this->addError('variant', $exception->getMessage());
+            $this->addError('variant', UserFacingMessage::fromException($exception));
 
             return;
         }

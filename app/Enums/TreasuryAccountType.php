@@ -11,11 +11,6 @@ enum TreasuryAccountType: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Cashbox => 'صندوق نقدي',
-            self::Bank => 'حساب بنكي',
-            self::Wallet => 'محفظة إلكترونية',
-            self::Courier => 'عهدة مندوب',
-        };
+        return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
     }
 }

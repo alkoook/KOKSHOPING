@@ -9,6 +9,7 @@ use App\Models\ProductVariant;
 use App\Models\Warehouse;
 use App\Services\AdministrativeProductLookupService;
 use App\Services\InvoiceCreationService;
+use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
@@ -66,7 +67,7 @@ class Form extends Component
             $this->barcodeInput = '';
             $this->resetErrorBag('barcodeInput');
         } catch (DomainException $exception) {
-            $this->addError('barcodeInput', $exception->getMessage());
+            $this->addError('barcodeInput', UserFacingMessage::fromException($exception));
         }
     }
 
