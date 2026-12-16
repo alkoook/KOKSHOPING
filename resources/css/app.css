@@ -2894,13 +2894,13 @@ html[data-store-theme='midnight'] .storefront-body .store-celestial-field i { op
 @media (max-width: 639px) { .storefront-body .store-cart-confirmation-actions { flex-direction: column; } }
 @media (prefers-reduced-motion: reduce) { .storefront-body .store-cart-confirmation-panel { transition: none; } }
 
-/* Product photography keeps its full silhouette while commerce previews stay aligned. */
-.storefront-body .store-product-media { display: grid; aspect-ratio: 4 / 5; place-items: center; background: var(--kok-surface-2); }
-.storefront-body .store-product-media > .store-product-image:not(.store-product-image-secondary) { width: 100%; height: 100%; max-height: 100%; object-fit: contain; }
+/* Product cards follow the source image ratio so landscape photos have no empty bands. */
+.storefront-body .store-product-media { display: block; height: auto; aspect-ratio: auto; background: var(--kok-surface-2); }
+.storefront-body .store-product-media > .store-product-image:not(.store-product-image-secondary) { display: block; width: 100%; height: auto; max-height: none; object-fit: initial; }
 .storefront-body .store-product-media > .store-product-image-secondary { object-fit: contain; }
 .storefront-body .store-gallery-main { display: grid; place-items: center; }
 .storefront-body .store-gallery-main > img, .storefront-body .store-gallery-current { width: 100%; height: 100%; max-height: 100%; object-fit: contain; }
 .storefront-body .store-gallery-thumb img { object-fit: contain; }
 .storefront-body .store-cart-media img, .storefront-body .store-checkout-item-media img { object-fit: contain; }
 .storefront-body .store-hero-media, .storefront-body .store-hero-media img { width: 100%; height: auto; min-height: 0; max-height: none; aspect-ratio: auto; object-fit: contain; }
-@media (max-width: 639px) { .storefront-body .store-product-media { aspect-ratio: 4 / 5; } }
+@media (max-width: 639px) { .storefront-body .store-product-media { aspect-ratio: auto; } }

@@ -76,10 +76,12 @@ test('administrator can use the RTL interface across desktop and mobile', async 
 
     expect(scrollableContainersWithVisibleScrollbars).toEqual([]);
 
+    await page.setViewportSize({ width: 1440, height: 600 });
     await sidebarNavigation.evaluate(element => { element.scrollTop = 0; });
     await sidebarNavigation.hover();
     await page.mouse.wheel(0, 500);
     await expect.poll(() => sidebarNavigation.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    await page.setViewportSize({ width: 1440, height: 1000 });
 
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator('main').click({ position: { x: 10, y: 10 } });
