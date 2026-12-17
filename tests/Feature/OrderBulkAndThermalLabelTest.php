@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\ShippingArea;
 use App\Models\ShippingMethod;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 
@@ -18,9 +19,81 @@ test('thermal labels only render confirmed orders for authorized administrators 
     $pending = Order::factory()->create(['status' => OrderStatus::Pending]);
 
     $this->actingAs($user)->get(route('admin.orders.labels', ['selected_ids' => [$confirmed->id]]))
-        ->assertOk()->assertSee($confirmed->order_number)->assertSee('أحمد محمد علي')->assertSee('30 × 20');
+        ->assertOk()->assertSee($confirmed->order_number)->assertSee('أحمد محمد علي')->assertSee('30 × 20')
+        ->assertSee('size: 40mm 30mm')->assertSee('معاينة PDF وطباعته');
     $this->get(route('admin.orders.labels', ['selected_ids' => [$pending->id]]))->assertUnprocessable();
     expect($confirmed->fresh()->status)->toBe(OrderStatus::Confirmed);
+});
+
+test('thermal label PDFs use one exact 40 by 30 mm page per order without changing records', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    $orders = Order::factory()->count(3)->create([
+        'status' => OrderStatus::Confirmed,
+        'customer_name' => 'أحمد محمد علي',
+        'customer_phone' => '0933000000',
+        'shipping_address' => 'دمشق، شارع النصر، البناء الثاني',
+    ]);
+    $journalCount = DB::table('journal_entries')->count();
+    $paymentCount = DB::table('payments')->count();
+
+    foreach ([1, 3] as $count) {
+        $selected = $orders->take($count);
+        $response = $this->actingAs($user)->get(route('admin.orders.labels', [
+            'selected_ids' => $selected->modelKeys(), 'format' => 'pdf',
+            'offset_x' => $count === 3 ? 0.5 : 0,
+            'offset_y' => $count === 3 ? 0.5 : 0,
+        ]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $contents = $response->getContent();
+        expect($contents)->toStartWith('%PDF-');
+        expect(preg_match_all('/\/Type\s*\/Page\b/', $contents))->toBe($count);
+        expect(preg_match('/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/', $contents, $box))->toBe(1);
+        expect(abs((float) $box[1] - 40 * 72 / 25.4))->toBeLessThan(0.01)
+            ->and(abs((float) $box[2] - 30 * 72 / 25.4))->toBeLessThan(0.01);
+    }
+
+    expect($orders->every(fn (Order $order) => $order->fresh()->status === OrderStatus::Confirmed))->toBeTrue();
+    expect(DB::table('journal_entries')->count())->toBe($journalCount)
+        ->and(DB::table('payments')->count())->toBe($paymentCount);
+});
+
+test('oversized thermal label content is refused instead of being clipped', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    $order = Order::factory()->create([
+        'status' => OrderStatus::Confirmed,
+        'customer_name' => 'أحمد محمد علي',
+        'shipping_address' => str_repeat('شارع النصر، البناء الثاني، الطابق الثالث، ', 12),
+    ]);
+
+    $this->actingAs($user)->get(route('admin.orders.labels', [
+        'selected_ids' => [$order->id], 'format' => 'pdf',
+    ]))->assertUnprocessable();
+    $order->update(['shipping_address' => str_repeat('ا', 100)]);
+    $this->get(route('admin.orders.labels', [
+        'selected_ids' => [$order->id], 'format' => 'pdf',
+    ]))->assertUnprocessable();
+    expect($order->fresh()->status)->toBe(OrderStatus::Confirmed);
+});
+
+test('custom thermal dimensions keep their entered feed direction without swapping', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    $order = Order::factory()->create([
+        'status' => OrderStatus::Confirmed,
+        'customer_name' => 'أحمد علي',
+        'shipping_address' => 'دمشق، المزة',
+    ]);
+
+    $contents = $this->actingAs($user)->get(route('admin.orders.labels', [
+        'selected_ids' => [$order->id], 'format' => 'pdf', 'width' => 30, 'height' => 40,
+    ]))->assertOk()->getContent();
+
+    expect(preg_match('/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/', $contents, $box))->toBe(1);
+    expect((float) $box[1])->toBeLessThan((float) $box[2]);
 });
 
 test('unauthorized users cannot print labels or bulk change order status', function () {
@@ -28,6 +101,7 @@ test('unauthorized users cannot print labels or bulk change order status', funct
     $order = Order::factory()->create(['status' => OrderStatus::Pending]);
 
     $this->actingAs($user)->get(route('admin.orders.labels', ['selected_ids' => [$order->id]]))->assertForbidden();
+    $this->get(route('admin.orders.labels', ['selected_ids' => [$order->id], 'format' => 'pdf']))->assertForbidden();
     Livewire::actingAs($user)->test(Index::class)->set('selectedIds', [$order->id])->set('bulkStatus', 'confirmed')
         ->call('changeSelectedStatus')->assertForbidden();
     expect($order->fresh()->status)->toBe(OrderStatus::Pending);
