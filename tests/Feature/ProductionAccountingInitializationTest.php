@@ -48,17 +48,40 @@ test('production accounting dry run is read only and confirmed initialization is
         $this->artisan('production:initialize-accounting', ['--actor' => $actor->email, '--dry-run' => true])->assertSuccessful();
         expect(Account::query()->count())->toBe(0);
 
-        $options = ['--actor' => $actor->email, '--confirm' => true];
+        $options = ['--actor' => $actor->email, '--confirm' => true, '--activate-usd' => true,
+            '--approve-usd' => true, '--approve-period' => (string) today()->year];
         $this->artisan('production:initialize-accounting', $options)->assertSuccessful();
         $accountCount = Account::query()->count();
+        $treasuryIds = TreasuryAccount::query()->orderBy('id')->pluck('id')->all();
+        $periodId = FinancialPeriod::query()->sole()->id;
+        $activation = AccountingConfiguration::query()->sole()->activated_at;
         $this->artisan('production:initialize-accounting', $options)->assertSuccessful();
 
         expect($accountCount)->toBeGreaterThan(0)
             ->and(Account::query()->count())->toBe($accountCount)
-            ->and(FinancialPeriod::query()->count())->toBe(0)
-            ->and(TreasuryAccount::query()->count())->toBe(0)
+            ->and(FinancialPeriod::query()->count())->toBe(1)
+            ->and(FinancialPeriod::query()->sole()->id)->toBe($periodId)
+            ->and(FinancialPeriod::query()->sole()->status)->toBe(FinancialPeriodStatus::Open)
+            ->and(TreasuryAccount::query()->orderBy('id')->pluck('id')->all())->toBe($treasuryIds)
+            ->and(TreasuryAccount::query()->count())->toBe(4)
+            ->and(TreasuryAccount::query()->pluck('ledger_account_id')->unique()->count())->toBe(4)
+            ->and(AccountingConfiguration::query()->sole()->activated_at->equalTo($activation))->toBeTrue()
+            ->and(AccountingControlAccount::query()->count())->toBe(count(ControlAccountPurpose::cases()))
+            ->and(AccountingAccountMapping::query()->count())->toBe(count(FinancialAccountPurpose::cases()))
             ->and(JournalEntry::query()->count())->toBe(0)
+            ->and(ExchangeRate::query()->count())->toBe(0)
             ->and(AuditLog::query()->where('event', 'accounting.production_initialization')->count())->toBe(2);
+
+        foreach (['USD', 'SYP'] as $currency) {
+            foreach (['cashbox', 'wallet'] as $type) {
+                expect(TreasuryAccount::query()->where('currency_code', $currency)->where('type', $type)->sole()->balance)->toBe('0.0000');
+            }
+            expect(Setting::query()->where('key', 'storefront.sham_cash_treasury_account_id_'.strtolower($currency))->value('value'))
+                ->toBe((string) TreasuryAccount::query()->where('currency_code', $currency)->where('type', 'wallet')->sole()->id);
+        }
+        expect(Setting::query()->where('key', 'storefront.payment.sham_cash_enabled')->value('value'))->toBe('1')
+            ->and(Setting::query()->where('key', 'storefront.payment.cod_enabled')->value('value'))->toBe('1')
+            ->and(app(FinancialReadinessService::class)->assess('sales_invoice', today()->toDateString(), 'USD')['missing_configuration'])->toBe([]);
     } finally {
         app()->detectEnvironment(fn (): string => 'testing');
     }
@@ -122,13 +145,72 @@ test('production currency activation requires both approvals and never creates o
             '--confirm' => true,
             '--activate-usd' => true,
             '--approve-usd' => true,
+            '--approve-period' => (string) today()->year,
         ])->assertSuccessful();
 
         expect(AccountingConfiguration::query()->where('singleton_key', 1)->firstOrFail()->functional_currency_code)->toBe('USD')
             ->and(AccountingConfiguration::query()->where('singleton_key', 1)->firstOrFail()->activated_at)->not->toBeNull()
-            ->and(FinancialPeriod::query()->count())->toBe(0)
-            ->and(TreasuryAccount::query()->count())->toBe(0)
+            ->and(FinancialPeriod::query()->count())->toBe(1)
+            ->and(TreasuryAccount::query()->count())->toBe(4)
             ->and(JournalEntry::query()->count())->toBe(0);
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+});
+
+test('production initialization requires explicit current-year approval and keeps existing accounting currency', function () {
+    $this->seed(RolePermissionSeeder::class);
+    $actor = User::factory()->create(['is_active' => true]);
+    $actor->assignRole('Super Admin');
+    AccountingConfiguration::query()->create(['singleton_key' => 1, 'functional_currency_code' => 'SYP', 'activated_at' => now(), 'activated_by' => $actor->id]);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        $options = ['--actor' => $actor->email, '--confirm' => true, '--activate-usd' => true, '--approve-usd' => true];
+        $this->artisan('production:initialize-accounting', $options)->assertFailed();
+        $this->artisan('production:initialize-accounting', $options + ['--approve-period' => (string) today()->year])->assertFailed();
+
+        expect(AccountingConfiguration::query()->sole()->functional_currency_code)->toBe('SYP')
+            ->and(Account::query()->count())->toBe(0)
+            ->and(FinancialPeriod::query()->count())->toBe(0)
+            ->and(TreasuryAccount::query()->count())->toBe(0);
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+});
+
+test('production initialization rolls back when a current-year period conflicts', function () {
+    $this->seed(RolePermissionSeeder::class);
+    $actor = User::factory()->create(['is_active' => true]);
+    $actor->assignRole('Super Admin');
+    FinancialPeriod::query()->create([
+        'name' => 'فترة قائمة', 'starts_on' => today()->startOfYear()->toDateString(),
+        'ends_on' => today()->toDateString(), 'status' => FinancialPeriodStatus::Open,
+    ]);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        $this->artisan('production:initialize-accounting', [
+            '--actor' => $actor->email, '--confirm' => true, '--activate-usd' => true,
+            '--approve-usd' => true, '--approve-period' => (string) today()->year,
+        ])->assertFailed();
+
+        expect(Account::query()->count())->toBe(0)
+            ->and(AccountingConfiguration::query()->count())->toBe(0)
+            ->and(FinancialPeriod::query()->count())->toBe(1)
+            ->and(TreasuryAccount::query()->count())->toBe(0)
+            ->and(AuditLog::query()->where('event', 'accounting.production_initialization')->count())->toBe(0);
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+});
+
+test('DatabaseSeeder stays unavailable in production', function () {
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        expect(fn () => $this->seed(DatabaseSeeder::class))->toThrow(RuntimeException::class);
+        expect(Account::query()->count())->toBe(0);
     } finally {
         app()->detectEnvironment(fn (): string => 'testing');
     }

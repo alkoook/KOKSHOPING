@@ -2,12 +2,20 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\FinancialPeriodStatus;
+use App\Enums\FundOwnership;
+use App\Enums\TreasuryAccountType;
 use App\Models\AccountingConfiguration;
 use App\Models\Currency;
+use App\Models\FinancialPeriod;
+use App\Models\TreasuryAccount;
 use App\Models\User;
+use App\Services\AccountingAccountMappingService;
 use App\Services\AccountingConfigurationService;
 use App\Services\AuditService;
 use App\Services\CommercialInitializationService;
+use App\Services\FinancialPeriodService;
+use App\Services\StorefrontTreasurySetupService;
 use DomainException;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -15,11 +23,11 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
-#[Signature('production:initialize-accounting {--actor= : بريد المدير الأعلى الذي يوافق على التهيئة} {--dry-run : فحص للقراءة فقط} {--confirm : تأكيد إنشاء العناصر الناقصة} {--activate-usd : طلب تفعيل USD عملة وظيفية} {--approve-usd : إقرار مستقل للعملة الوظيفية USD}')]
+#[Signature('production:initialize-accounting {--actor= : بريد المدير الأعلى الذي يوافق على التهيئة} {--dry-run : فحص للقراءة فقط} {--confirm : تأكيد إنشاء العناصر الناقصة} {--activate-usd : طلب تفعيل USD عملة وظيفية} {--approve-usd : إقرار مستقل للعملة الوظيفية USD} {--approve-period= : إقرار إنشاء أو إعادة استخدام الفترة المالية للسنة المحددة}')]
 #[Description('فحص أو تهيئة الحسابات الإنتاجية دون أرصدة افتتاحية أو أسعار صرف مفترضة')]
 class InitializeProductionAccounting extends Command
 {
-    public function handle(CommercialInitializationService $initializer, AccountingConfigurationService $configurationService, AuditService $audit): int
+    public function handle(CommercialInitializationService $initializer, AccountingConfigurationService $configurationService, FinancialPeriodService $periods, StorefrontTreasurySetupService $treasuries, AccountingAccountMappingService $mappings, AuditService $audit): int
     {
         if (! app()->isProduction()) {
             $this->error('هذا الأمر مخصص لبيئة الإنتاج فقط.');
@@ -59,8 +67,15 @@ class InitializeProductionAccounting extends Command
         }
 
         $activateUsd = (bool) $this->option('activate-usd');
-        if ($activateUsd && ! $this->option('approve-usd')) {
+        $year = today()->year;
+        if (! $activateUsd || ! $this->option('approve-usd')) {
             $this->error('تفعيل USD يتطلب إقراراً مستقلاً عبر --approve-usd.');
+
+            return self::FAILURE;
+        }
+
+        if ((string) $this->option('approve-period') !== (string) $year) {
+            $this->error('اعتماد الفترة المالية يتطلب --approve-period='.$year.' صراحةً.');
 
             return self::FAILURE;
         }
@@ -71,21 +86,51 @@ class InitializeProductionAccounting extends Command
             return self::FAILURE;
         }
 
-        if ($activateUsd && ! Currency::query()->whereKey('USD')->where('is_active', true)->exists()) {
-            $this->error('العملة USD غير مهيأة أو غير نشطة؛ لن يتم تفعيل المحاسبة.');
-
-            return self::FAILURE;
-        }
-
         try {
-            DB::transaction(function () use ($initializer, $configurationService, $audit, $actor, $activateUsd): void {
+            DB::transaction(function () use ($initializer, $configurationService, $periods, $treasuries, $mappings, $audit, $actor, $year): void {
                 $initializer->initialize($actor);
-                if ($activateUsd) {
-                    $configurationService->setFunctionalCurrency('USD', $actor);
-                    $configurationService->activate($actor);
+
+                $configuration = AccountingConfiguration::query()->where('singleton_key', 1)->lockForUpdate()->first();
+                if ($configuration !== null && $configuration->functional_currency_code !== 'USD') {
+                    throw new DomainException('العملة الوظيفية القائمة ليست USD؛ راجع الإعداد قبل إعادة التهيئة.');
                 }
+                if (! Currency::query()->whereKey('USD')->where('is_active', true)->exists()) {
+                    throw new DomainException('العملة USD غير مهيأة أو غير نشطة.');
+                }
+                if ($configuration === null) {
+                    $configurationService->setFunctionalCurrency('USD', $actor);
+                }
+                $configurationService->activate($actor);
+
+                $startsOn = $year.'-01-01';
+                $endsOn = $year.'-12-31';
+                $period = FinancialPeriod::query()->whereDate('starts_on', '<=', $startsOn)
+                    ->whereDate('ends_on', '>=', $endsOn)->lockForUpdate()->first();
+                if ($period === null) {
+                    $periods->create('السنة المالية '.$year, $startsOn, $endsOn, $actor);
+                } elseif ($period->status !== FinancialPeriodStatus::Open) {
+                    throw new DomainException('الفترة المالية القائمة للسنة الحالية ليست مفتوحة؛ لن تُفتح تلقائياً.');
+                }
+
+                foreach (['USD', 'SYP'] as $currency) {
+                    $treasuries->enable($currency, TreasuryAccountType::Cashbox, $actor);
+                    $wallets = TreasuryAccount::query()->where('type', TreasuryAccountType::Wallet)
+                        ->where('fund_ownership', FundOwnership::Platform)
+                        ->where('currency_code', $currency)->lockForUpdate()->get();
+                    if ($wallets->count() > 1) {
+                        throw new DomainException('توجد محافظ شام كاش متعددة بعملة '.$currency.'؛ حدّد الربط الصحيح يدوياً قبل التهيئة.');
+                    }
+                    $treasuries->enable($currency, TreasuryAccountType::Wallet, $actor, $wallets->first()?->id);
+                }
+
+                $incomplete = collect($mappings->overview())->filter(fn (array $row): bool => $row['required'] && $row['status'] !== 'valid');
+                if ($incomplete->isNotEmpty()) {
+                    throw new DomainException('ربط محاسبي مطلوب غير صالح: '.$incomplete->pluck('label')->implode('، '));
+                }
+
                 $audit->record('accounting.production_initialization', null, $actor, newValues: [
-                    'functional_currency_activation_requested' => $activateUsd,
+                    'functional_currency' => 'USD',
+                    'period_year' => $year,
                 ]);
             }, attempts: 3);
         } catch (DomainException $exception) {
