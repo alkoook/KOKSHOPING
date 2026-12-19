@@ -37,6 +37,9 @@ class OrderService
             if (in_array($status, [OrderStatus::Shipped, OrderStatus::Delivered], true)) {
                 $this->supplierFulfillment->assertReadyForDispatch($lockedOrder);
             }
+            if ($status === OrderStatus::Cancelled && $lockedOrder->items()->whereHas('supplierProcurements')->exists()) {
+                throw new DomainException('لا يمكن إلغاء طلب سُجّل له شراء من المورد قبل تسوية البضاعة والتكلفة مع المورد؛ لا يُعاد المخزون أو يُنشأ رد مالي تلقائياً.');
+            }
             $this->applyInventoryTransition($lockedOrder, $previousStatus, $status, $actor);
 
             $timestamps = match ($status) {

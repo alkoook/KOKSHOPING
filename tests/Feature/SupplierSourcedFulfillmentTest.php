@@ -153,7 +153,7 @@ test('cancelling a supplier sourced order releases its reservation without inven
         ->and(StockMovement::query()->count())->toBe(0);
 });
 
-test('supplier sourced order cannot ship until actual procurement covers its full quantity', function () {
+test('supplier sourced order cannot ship after procurement evidence without an approved ownership and accounting path', function () {
     [, $variant, , $supplier, $admin] = supplierCommerceFixture('2.0000');
     $order = app(StorefrontOrderService::class)->place([$variant->id => 2], supplierCheckoutData(), (string) Str::uuid());
     $orders = app(OrderService::class);
@@ -177,8 +177,51 @@ test('supplier sourced order cannot ship until actual procurement covers its ful
         'purchased_at' => now()->toDateTimeString(), 'supplier_id' => $supplier->id,
     ], $admin);
 
-    expect($orders->transition($order, OrderStatus::Shipped, $admin)->status)->toBe(OrderStatus::Shipped)
-        ->and(StockMovement::query()->count())->toBe(0);
+    expect(fn () => $orders->transition($order, OrderStatus::Shipped, $admin))
+        ->toThrow(DomainException::class, 'لا يمكن شحن الطلب المورّد من المورد بعد');
+
+    expect($order->refresh()->status)->toBe(OrderStatus::Processing)
+        ->and($order->salesInvoice()->exists())->toBeFalse()
+        ->and(StockMovement::query()->count())->toBe(0)
+        ->and(DB::table('journal_entries')->count())->toBe(0)
+        ->and(DB::table('purchase_invoices')->count())->toBe(0);
+});
+
+test('a previously shipped supplier sourced order cannot be delivered without creating an unvalued invoice', function () {
+    [, $variant, , $supplier, $admin] = supplierCommerceFixture('1.0000');
+    $order = app(StorefrontOrderService::class)->place([$variant->id => 1], supplierCheckoutData(), (string) Str::uuid());
+    app(SupplierFulfillmentService::class)->recordProcurement($order->items->first(), [
+        'idempotency_key' => (string) Str::uuid(),
+        'quantity' => '1.0000', 'unit_cost' => '8.0000', 'currency' => 'USD',
+        'purchased_at' => now()->toDateTimeString(), 'supplier_id' => $supplier->id,
+    ], $admin);
+    $order->update(['status' => OrderStatus::Shipped]);
+
+    expect(fn () => app(OrderService::class)->transition($order, OrderStatus::Delivered, $admin))
+        ->toThrow(DomainException::class, 'لا يمكن شحن الطلب المورّد من المورد بعد');
+
+    expect($order->refresh()->status)->toBe(OrderStatus::Shipped)
+        ->and($order->salesInvoice()->exists())->toBeFalse()
+        ->and(StockMovement::query()->count())->toBe(0)
+        ->and(DB::table('journal_entries')->count())->toBe(0);
+});
+
+test('cancelling a supplier order with recorded procurement requires reconciliation instead of silently losing its evidence', function () {
+    [, $variant, , $supplier, $admin] = supplierCommerceFixture('1.0000');
+    $order = app(StorefrontOrderService::class)->place([$variant->id => 1], supplierCheckoutData(), (string) Str::uuid());
+    $procurement = app(SupplierFulfillmentService::class)->recordProcurement($order->items->first(), [
+        'idempotency_key' => (string) Str::uuid(),
+        'quantity' => '1.0000', 'unit_cost' => '8.0000', 'currency' => 'USD',
+        'purchased_at' => now()->toDateTimeString(), 'supplier_id' => $supplier->id,
+    ], $admin);
+
+    expect(fn () => app(OrderService::class)->transition($order, OrderStatus::Cancelled, $admin))
+        ->toThrow(DomainException::class, 'لا يمكن إلغاء طلب سُجّل له شراء من المورد');
+
+    expect($order->refresh()->status)->toBe(OrderStatus::Pending)
+        ->and($procurement->fresh()->exists)->toBeTrue()
+        ->and($order->items->first()->supplierReservation()->first()->status)->toBe('fulfilled')
+        ->and(DB::table('journal_entries')->count())->toBe(0);
 });
 
 test('actual supplier procurement preserves original currency and consumes only supplier reservation', function () {

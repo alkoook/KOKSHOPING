@@ -30,11 +30,14 @@ class SupplierFulfillmentService
     public function assertReadyForDispatch(Order $order): void
     {
         $order->loadMissing(['items.variant.product', 'items.supplierReservation', 'items.supplierProcurements']);
+        $hasSupplierSourcedItems = false;
 
         foreach ($order->items as $item) {
             if ($item->variant?->product?->fulfillment_mode !== FulfillmentMode::SupplierSourced) {
                 continue;
             }
+
+            $hasSupplierSourcedItems = true;
 
             $reservation = $item->supplierReservation;
             $purchasedQuantity = $item->supplierProcurements->reduce(
@@ -47,6 +50,10 @@ class SupplierFulfillmentService
                 || bccomp($purchasedQuantity, $item->quantity, 4) !== 0) {
                 throw new DomainException('لا يمكن شحن الطلب قبل تسجيل شراء المورد الفعلي لكامل كمية كل بند مورّد.');
             }
+        }
+
+        if ($hasSupplierSourcedItems) {
+            throw new DomainException('لا يمكن شحن الطلب المورّد من المورد بعد: تسجيل الشراء لا ينقل ملكية المخزون ولا ينشئ فاتورة شراء أو طبقات تكلفة. يلزم اعتماد صفة المتجر وطريقة إثبات تكلفة المورد والفاتورة قبل التسليم.');
         }
     }
 
