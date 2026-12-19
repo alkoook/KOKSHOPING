@@ -99,6 +99,7 @@ return new class extends Migration
             $table->longText('description')->nullable();
             $table->decimal('cost', 20, 4)->default(0);
             $table->decimal('price', 20, 4)->default(0);
+            $table->decimal('price_syp', 20, 4)->nullable();
             $table->decimal('compare_at_price', 20, 4)->nullable();
             $table->boolean('track_inventory')->default(true);
             $table->string('fulfillment_mode', 32)->nullable();
@@ -141,6 +142,7 @@ return new class extends Migration
             $table->string('option_signature')->default('default');
             $table->decimal('cost', 20, 4)->nullable();
             $table->decimal('price', 20, 4)->nullable();
+            $table->decimal('price_syp', 20, 4)->nullable();
             $table->decimal('weight', 16, 4)->nullable();
             $table->boolean('track_inventory')->default(true);
             $table->boolean('is_active')->default(true);

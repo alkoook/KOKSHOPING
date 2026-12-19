@@ -318,7 +318,7 @@ it('blocks purchase cancellation after a later inventory movement without revers
     app(InventoryService::class)->adjust($item->variant, $invoice->warehouse, '-1.0000', InventoryMovementType::Sale, $invoice, $actor, 'Simulated later consumption');
 
     expect(fn () => $service->cancel($invoice, $actor, 'إلغاء بعد استهلاك المخزون'))
-        ->toThrow(DomainException::class, 'حركة مخزون لاحقة');
+        ->toThrow(DomainException::class, 'الكمية المتبقية');
 
     expect($invoice->fresh()->status)->toBe(DocumentStatus::Posted)
         ->and(JournalEntry::query()->whereNotNull('reversal_of_id')->count())->toBe(0)

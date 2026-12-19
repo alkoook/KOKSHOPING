@@ -10,12 +10,15 @@ use App\Enums\NormalBalance;
 use App\Models\Account;
 use App\Models\AccountingAccountMapping;
 use App\Models\AccountingConfiguration;
+use App\Models\InventoryCostLayer;
+use App\Models\InventoryLayerAllocation;
 use App\Models\InventoryLevel;
 use App\Models\InventoryOpening;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
+use App\Models\PurchaseInvoiceItem;
 use App\Models\SalesInvoice;
 use App\Models\StockMovement;
 use App\Models\User;
@@ -33,6 +36,7 @@ class InventoryValuationService
         private CurrencyConversionService $conversion,
         private AuditService $audit,
         private AdminNotificationService $notifications,
+        private InventoryLayerService $layers,
     ) {}
 
     public function writeOff(ProductVariant $variant, Warehouse $warehouse, string $quantity, InventoryMovementType $type, string $reason, User $actor, string $requestKey): StockMovement
@@ -69,14 +73,7 @@ class InventoryValuationService
                 || bccomp($quantity, $level->availableQuantity(), 4) > 0) {
                 throw new DomainException('الرصيد غير مقوّم أو غير مطابق أو الكمية محجوزة؛ يلزم جرد ومطابقة قبل الشطب.');
             }
-            $cost = bccomp($quantity, (string) $level->quantity, 4) === 0
-                ? (string) $level->valuation_value
-                : $this->conversion->proportion($quantity, (string) $level->quantity, (string) $level->valuation_value);
-            if (bccomp($cost, '0', 4) <= 0) {
-                throw new DomainException('تكلفة الكمية المشطوبة غير موجبة؛ طابق تقييم المخزون أولاً.');
-            }
             $afterQuantity = bcsub((string) $level->quantity, $quantity, 4);
-            $afterValue = bcsub((string) $level->valuation_value, $cost, 4);
             $mapping = AccountingAccountMapping::query()->where('purpose', FinancialAccountPurpose::InventoryLossesAndAdjustments)->with('account')->first();
             if ($mapping?->account === null || ! $mapping->account->is_active) {
                 throw new DomainException('اربط حساب خسائر وتسويات المخزون النشط قبل الشطب.');
@@ -87,6 +84,13 @@ class InventoryValuationService
                 'quantity_before' => $level->quantity, 'quantity_after' => $afterQuantity,
                 'idempotency_key' => $requestKey, 'created_by' => $actor->id,
                 'notes' => trim($reason), 'occurred_at' => now(),
+            ]);
+            $cost = $this->layers->consume($movement)['cost'];
+            if (bccomp($cost, '0', 4) <= 0) {
+                throw new DomainException('تكلفة الكمية المشطوبة غير موجبة؛ طابق طبقات FIFO أولاً.');
+            }
+            $afterValue = bcsub((string) $level->valuation_value, $cost, 4);
+            $movement->update([
                 'functional_value_change' => bcmul($cost, '-1', 4),
                 'functional_value_before' => $level->valuation_value,
                 'functional_value_after' => $afterValue,
@@ -183,6 +187,19 @@ class InventoryValuationService
                 ['account_id' => $counterpart->id, 'credit' => $value],
             ], $actor, $idempotencyKey, allowControlAccountPosting: true);
             $opening->update(['journal_entry_id' => $entry->id]);
+            InventoryCostLayer::query()->create([
+                'warehouse_id' => $level->warehouse_id,
+                'product_variant_id' => $level->product_variant_id,
+                'inventory_opening_id' => $opening->id,
+                'original_quantity' => $quantity,
+                'remaining_quantity' => $quantity,
+                'original_functional_value' => $value,
+                'remaining_functional_value' => $value,
+                'original_unit_cost' => $unitCost,
+                'transaction_currency_code' => $functionalCurrency,
+                'functional_currency_code' => $functionalCurrency,
+                'received_at' => $openingDate,
+            ]);
             $level->update(['valuation_quantity' => $quantity, 'valuation_value' => $value, 'valuation_currency_code' => $functionalCurrency]);
             $this->audit->record('inventory.valuation_opened', $opening, $actor, newValues: [
                 'verified_quantity' => $quantity, 'functional_value' => $value, 'functional_currency_code' => $functionalCurrency,
@@ -193,7 +210,7 @@ class InventoryValuationService
         }, attempts: 3);
     }
 
-    public function receivePurchase(StockMovement $stockMovement, string $functionalValue, string $functionalCurrencyCode): StockMovement
+    public function receivePurchase(StockMovement $stockMovement, string $functionalValue, string $functionalCurrencyCode, ?PurchaseInvoiceItem $purchaseItem = null, ?int $exchangeRateId = null, ?string $exchangeRateSnapshot = null): StockMovement
     {
         $value = $this->conversion->amount($functionalValue);
 
@@ -202,11 +219,13 @@ class InventoryValuationService
             throw new DomainException('تقييم الاستلام متاح لحركة شراء موثقة وقيمة موجبة فقط.');
         }
 
-        return DB::transaction(function () use ($stockMovement, $value, $functionalCurrencyCode): StockMovement {
+        return DB::transaction(function () use ($stockMovement, $value, $functionalCurrencyCode, $purchaseItem, $exchangeRateId, $exchangeRateSnapshot): StockMovement {
             $movement = StockMovement::query()->lockForUpdate()->findOrFail($stockMovement->id);
             if ($movement->functional_value_change !== null) {
                 if (bccomp((string) $movement->functional_value_change, $value, 4) !== 0
-                    || $movement->valuation_currency_code !== $functionalCurrencyCode) {
+                    || $movement->valuation_currency_code !== $functionalCurrencyCode
+                    || ! InventoryCostLayer::query()->where('source_movement_id', $movement->id)
+                        ->where('purchase_invoice_item_id', $purchaseItem?->id)->exists()) {
                     throw new DomainException('حركة الاستلام مقوّمة مسبقاً بقيمة مختلفة.');
                 }
 
@@ -243,6 +262,10 @@ class InventoryValuationService
                 'unit_cost_snapshot' => bcdiv($value, (string) $movement->quantity_change, 12),
                 'valuation_currency_code' => $functionalCurrencyCode,
             ]);
+            $this->layers->receive($movement, $value, $functionalCurrencyCode, $purchaseItem, [
+                'exchange_rate_id' => $exchangeRateId,
+                'exchange_rate_snapshot' => $exchangeRateSnapshot,
+            ]);
 
             return $movement->refresh();
         }, attempts: 3);
@@ -257,6 +280,10 @@ class InventoryValuationService
         return DB::transaction(function () use ($stockMovement): string {
             $movement = StockMovement::query()->lockForUpdate()->findOrFail($stockMovement->id);
             if ($movement->functional_value_change !== null) {
+                if (! InventoryLayerAllocation::query()->where('stock_movement_id', $movement->id)->exists()) {
+                    throw new DomainException('تكلفة البيع موجودة بلا تخصيص طبقات FIFO؛ أوقف الترحيل للمطابقة.');
+                }
+
                 return bcmul((string) $movement->functional_value_change, '-1', 4);
             }
 
@@ -273,9 +300,7 @@ class InventoryValuationService
             }
 
             $quantitySold = bcmul((string) $movement->quantity_change, '-1', 4);
-            $cost = bccomp($quantitySold, (string) $beforeQuantity, 4) === 0
-                ? (string) $beforeValue
-                : $this->conversion->proportion($quantitySold, (string) $beforeQuantity, (string) $beforeValue);
+            $cost = $this->layers->consume($movement)['cost'];
             $afterValue = bcsub((string) $beforeValue, $cost, 4);
 
             if (bccomp($afterValue, '0', 4) < 0 || bccomp((string) $movement->quantity_after, '0', 4) < 0) {
@@ -323,6 +348,11 @@ class InventoryValuationService
 
             $level = InventoryLevel::query()->where('warehouse_id', $movement->warehouse_id)
                 ->where('product_variant_id', $movement->product_variant_id)->lockForUpdate()->firstOrFail();
+            $layer = InventoryCostLayer::query()->where('source_movement_id', $original->id)->lockForUpdate()->first();
+            if ($layer === null || bccomp($layer->remaining_quantity, $layer->original_quantity, 4) !== 0
+                || bccomp($layer->remaining_functional_value, $cost, 4) !== 0) {
+                throw new DomainException('طبقة الشراء استُهلكت أو نُقلت؛ لا يمكن إلغاء الاستلام دون عكس الحركات اللاحقة.');
+            }
 
             if ($level->valuation_quantity === null || $level->valuation_value === null
                 || bccomp((string) $level->valuation_quantity, (string) $movement->quantity_before, 4) !== 0
@@ -333,6 +363,13 @@ class InventoryValuationService
 
             $beforeValue = (string) $level->valuation_value;
             $afterValue = bcsub($beforeValue, $cost, 4);
+            $layer->update(['remaining_quantity' => '0.0000', 'remaining_functional_value' => '0.0000']);
+            InventoryLayerAllocation::query()->create([
+                'stock_movement_id' => $movement->id,
+                'inventory_cost_layer_id' => $layer->id,
+                'quantity' => $layer->original_quantity,
+                'functional_value' => $cost,
+            ]);
             $level->update(['valuation_quantity' => $movement->quantity_after, 'valuation_value' => $afterValue]);
             $movement->update([
                 'functional_value_change' => bcmul($cost, '-1', 4),
@@ -382,6 +419,7 @@ class InventoryValuationService
 
             $beforeValue = (string) $level->valuation_value;
             $afterValue = bcadd($beforeValue, $cost, 4);
+            $this->layers->restoreSale($original, $movement, $cost);
             $level->update(['valuation_quantity' => $movement->quantity_after, 'valuation_value' => $afterValue]);
             $movement->update([
                 'functional_value_change' => $cost,
@@ -431,6 +469,26 @@ class InventoryValuationService
             if (bccomp($afterValue, '0', 4) < 0) {
                 throw new DomainException('التكلفة التاريخية للمرتجع تتجاوز قيمة المخزون الحالية.');
             }
+            if ($isSaleReturn) {
+                $this->layers->restoreSale($original, $movement, $cost);
+            } else {
+                $layer = InventoryCostLayer::query()->where('source_movement_id', $original->id)->lockForUpdate()->first();
+                $quantity = bcmul((string) $movement->quantity_change, '-1', 4);
+                if ($layer === null || bccomp($layer->remaining_quantity, $quantity, 4) < 0
+                    || bccomp($layer->remaining_functional_value, $cost, 4) < 0) {
+                    throw new DomainException('المرتجع يتجاوز الكمية أو التكلفة المتبقية في طبقة الشراء الأصلية.');
+                }
+                $layer->update([
+                    'remaining_quantity' => bcsub($layer->remaining_quantity, $quantity, 4),
+                    'remaining_functional_value' => bcsub($layer->remaining_functional_value, $cost, 4),
+                ]);
+                InventoryLayerAllocation::query()->create([
+                    'stock_movement_id' => $movement->id,
+                    'inventory_cost_layer_id' => $layer->id,
+                    'quantity' => $quantity,
+                    'functional_value' => $cost,
+                ]);
+            }
             $movement->update([
                 'functional_value_change' => $signedCost,
                 'functional_value_before' => $level->valuation_value,
@@ -457,17 +515,31 @@ class InventoryValuationService
         $unvaluedLevels = 0;
         $inconsistentLevels = 0;
         InventoryLevel::query()->orderBy('id')->chunkById(500, function ($levels) use ($functionalCurrency, &$stockValue, &$unvaluedLevels, &$inconsistentLevels): void {
+            $layerTotals = InventoryCostLayer::query()
+                ->whereIn('warehouse_id', $levels->pluck('warehouse_id'))
+                ->whereIn('product_variant_id', $levels->pluck('product_variant_id'))
+                ->selectRaw('warehouse_id, product_variant_id, SUM(remaining_quantity) AS quantity_total, SUM(remaining_functional_value) AS value_total')
+                ->groupBy('warehouse_id', 'product_variant_id')->get()
+                ->keyBy(fn ($row): string => $row->warehouse_id.':'.$row->product_variant_id);
             foreach ($levels as $level) {
+                $layerTotal = $layerTotals->get($level->warehouse_id.':'.$level->product_variant_id);
+                $layerQuantity = (string) ($layerTotal?->quantity_total ?? '0.0000');
+                $layerValue = (string) ($layerTotal?->value_total ?? '0.0000');
                 if ($level->valuation_quantity === null || $level->valuation_value === null || $level->valuation_currency_code === null) {
                     if (bccomp((string) $level->quantity, '0', 4) !== 0) {
                         $unvaluedLevels++;
+                    }
+                    if (bccomp($layerQuantity, '0', 4) !== 0 || bccomp($layerValue, '0', 4) !== 0) {
+                        $inconsistentLevels++;
                     }
 
                     continue;
                 }
 
                 if ($level->valuation_currency_code !== $functionalCurrency
-                    || bccomp((string) $level->valuation_quantity, (string) $level->quantity, 4) !== 0) {
+                    || bccomp((string) $level->valuation_quantity, (string) $level->quantity, 4) !== 0
+                    || bccomp($layerQuantity, (string) $level->valuation_quantity, 4) !== 0
+                    || bccomp($layerValue, (string) $level->valuation_value, 4) !== 0) {
                     $inconsistentLevels++;
                 }
                 $stockValue = bcadd($stockValue, (string) $level->valuation_value, 4);

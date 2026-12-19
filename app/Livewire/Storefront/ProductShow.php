@@ -131,7 +131,7 @@ class ProductShow extends Component
             ]);
         $currentImage = $this->product->images->firstWhere('id', $this->currentImageId) ?? $this->product->images->first();
         $currency = $settings->get('currency.default', 'USD') ?: 'USD';
-        $offer = $this->currentVariant
+        $offer = $this->currentVariant && bccomp($this->currentVariant->effectivePrice($currency), '0', 4) > 0
             ? app(PromotionPricingService::class)->quote($this->currentVariant, $this->quantity, $currency)
             : null;
 

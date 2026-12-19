@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['category_id', 'brand_id', 'unit_id', 'name', 'slug', 'sku_base', 'type', 'status', 'short_description', 'description', 'cost', 'price', 'compare_at_price', 'track_inventory', 'fulfillment_mode', 'is_featured', 'published_at', 'seo_title', 'seo_description'])]
+#[Fillable(['category_id', 'brand_id', 'unit_id', 'name', 'slug', 'sku_base', 'type', 'status', 'short_description', 'description', 'cost', 'price', 'price_syp', 'compare_at_price', 'track_inventory', 'fulfillment_mode', 'is_featured', 'published_at', 'seo_title', 'seo_description'])]
 class Product extends Model
 {
     /** @use HasFactory<ProductFactory> */
@@ -73,6 +73,7 @@ class Product extends Model
             'status' => ProductStatus::class,
             'cost' => 'decimal:4',
             'price' => 'decimal:4',
+            'price_syp' => 'decimal:4',
             'compare_at_price' => 'decimal:4',
             'track_inventory' => 'boolean',
             'fulfillment_mode' => FulfillmentMode::class,
@@ -109,13 +110,17 @@ class Product extends Model
         ]);
     }
 
-    public function storefrontPrice(): string
+    public function storefrontPrice(string $currency = 'USD'): string
     {
-        return $this->variants
-            ->filter(fn (ProductVariant $variant): bool => $variant->is_active)
-            ->map(fn (ProductVariant $variant): string => $variant->price ?? $this->price)
+        $activeVariants = $this->variants->filter(fn (ProductVariant $variant): bool => $variant->is_active);
+
+        return $activeVariants
+            ->map(fn (ProductVariant $variant): string => $currency === 'SYP'
+                ? ($variant->price_syp ?? $this->price_syp ?? '0.0000')
+                : ($variant->price ?? $this->price))
+            ->filter(fn (string $price): bool => bccomp($price, '0', 4) > 0)
             ->sort(fn (string $left, string $right): int => bccomp($left, $right, 4))
-            ->first() ?? $this->price;
+            ->first() ?? ($activeVariants->isEmpty() ? ($currency === 'SYP' ? ($this->price_syp ?? '0.0000') : $this->price) : '0.0000');
     }
 
     public function hasAvailableStock(): bool

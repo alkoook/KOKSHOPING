@@ -31,6 +31,7 @@ use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\PaymentIntegrationTestContext;
 use Tests\Support\SalesInvoiceAccountingTestContext;
+use Tests\Support\ValuedInventoryFixture;
 
 test('valid order transitions are persisted with history', function () {
     $user = User::factory()->create();
@@ -111,6 +112,7 @@ test('delivering an owned-stock order posts one invoice, one inventory issue, re
         'valuation_value' => '30.0000',
         'valuation_currency_code' => 'USD',
     ]);
+    ValuedInventoryFixture::attach($level);
     app(InventoryService::class)->reserve($variant, $warehouse, '2.0000');
     $order = Order::factory()->create([
         'customer_id' => $customer->id,
@@ -139,7 +141,7 @@ test('delivering an owned-stock order posts one invoice, one inventory issue, re
         ->and($level->fresh()->quantity)->toBe('3.0000')
         ->and($level->fresh()->reserved_quantity)->toBe('0.0000')
         ->and($level->fresh()->valuation_value)->toBe('18.0000')
-        ->and(StockMovement::query()->where('product_variant_id', $variant->id)->count())->toBe(1)
+        ->and(StockMovement::query()->where('product_variant_id', $variant->id)->where('type', 'sale')->count())->toBe(1)
         ->and($invoice->items()->firstOrFail()->line_cost)->toBe('12.0000')
         ->and($invoice->order_id)->toBe($order->id);
 
@@ -162,6 +164,7 @@ test('merchant delivery leaves a receivable until actual store cash collection a
         'quantity' => '2.0000', 'valuation_quantity' => '2.0000',
         'valuation_value' => '12.0000', 'valuation_currency_code' => 'USD',
     ]);
+    ValuedInventoryFixture::attach($level);
     app(InventoryService::class)->reserve($variant, $warehouse, '1.0000');
     $order = Order::factory()->create([
         'customer_id' => $customer->id, 'source_warehouse_id' => $warehouse->id,
@@ -196,7 +199,7 @@ test('merchant delivery leaves a receivable until actual store cash collection a
         ->and($order->fresh()->payment_status)->toBe(PaymentStatus::Paid)
         ->and($context['usd_cash']->fresh()->balance)->toBe('20.0000')
         ->and(SalesInvoice::query()->where('order_id', $order->id)->count())->toBe(1)
-        ->and(StockMovement::query()->where('product_variant_id', $variant->id)->count())->toBe(1);
+        ->and(StockMovement::query()->where('product_variant_id', $variant->id)->where('type', 'sale')->count())->toBe(1);
 
     app(InventoryService::class)->reserve($variant, $warehouse, '1.0000');
     $combined = Order::factory()->create([
@@ -218,7 +221,7 @@ test('merchant delivery leaves a receivable until actual store cash collection a
         ->and(SalesInvoice::query()->where('order_id', $combined->id)->count())->toBe(1)
         ->and($context['usd_cash']->fresh()->balance)->toBe('30.0000')
         ->and($level->fresh()->quantity)->toBe('0.0000')
-        ->and(StockMovement::query()->where('product_variant_id', $variant->id)->count())->toBe(2);
+        ->and(StockMovement::query()->where('product_variant_id', $variant->id)->where('type', 'sale')->count())->toBe(2);
 });
 
 test('cancelling an undelivered order releases its reservation without reducing stock', function () {
@@ -315,11 +318,12 @@ test('COD collection remains in courier custody until an actual treasury transfe
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create(['cost' => '6.0000', 'price' => '20.0000']);
     $variant->product->update(['track_inventory' => true]);
-    InventoryLevel::query()->create([
+    $level = InventoryLevel::query()->create([
         'warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
         'quantity' => '3.0000', 'valuation_quantity' => '3.0000',
         'valuation_value' => '18.0000', 'valuation_currency_code' => 'USD',
     ]);
+    ValuedInventoryFixture::attach($level);
     app(InventoryService::class)->reserve($variant, $warehouse, '1.0000');
     $order = Order::factory()->create([
         'customer_id' => $customer->id, 'source_warehouse_id' => $warehouse->id,

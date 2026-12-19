@@ -12,6 +12,7 @@ use App\Models\Account;
 use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
+use App\Models\InventoryCostLayer;
 use App\Models\InventoryLevel;
 use App\Models\JournalEntry;
 use App\Models\OpenItem;
@@ -72,7 +73,7 @@ test('four retail currency combinations preserve historical valuation, settlemen
         ['variant_id' => $variant->id, 'quantity' => '4.0000', 'unit_price' => $saleCurrency === 'USD' ? '15.0000' : '1500.0000'],
     ], $actor, sypDenomination: $saleDenomination);
     app(SalesInvoiceService::class)->post($sale, $actor, true);
-    expect($level->fresh()->quantity)->toBe('16.0000')->and($level->fresh()->valuation_value)->toBe('160.0000');
+    expect($level->fresh()->quantity)->toBe('16.0000')->and($level->fresh()->valuation_value)->toBe('168.0000');
 
     $payments = app(PaymentService::class);
     $purchaseCash = $purchaseCurrency === 'USD' ? $context['usd_cash'] : $context['syp_cash'];
@@ -87,9 +88,9 @@ test('four retail currency combinations preserve historical valuation, settlemen
     $purchaseReturn = $returns->postPurchaseReturn($purchase, [$purchaseItemId => '1.0000'], $actor, 'Inspected supplier return', (string) Str::uuid());
     expect($saleReturn->total)->toBe($saleCurrency === 'USD' ? '15.0000' : '1500.0000')
         ->and($purchaseReturn->total)->toBe($purchaseCurrency === 'USD' ? '8.0000' : '800.0000')
-        ->and($saleReturn->items->first()->functional_cost)->toBe('10.0000')
+        ->and($saleReturn->items->first()->functional_cost)->toBe('8.0000')
         ->and($purchaseReturn->items->first()->functional_cost)->toBe('8.0000')
-        ->and($level->fresh()->quantity)->toBe('16.0000')->and($level->fresh()->valuation_value)->toBe('162.0000');
+        ->and($level->fresh()->quantity)->toBe('16.0000')->and($level->fresh()->valuation_value)->toBe('168.0000');
 
     $expenseAccount = Account::query()->create(['code' => 'RC-5300', 'name' => 'Operating expense', 'type' => AccountType::Expense, 'normal_balance' => NormalBalance::Debit, 'is_active' => true, 'allows_posting' => true, 'is_control_account' => false]);
     $category = ExpenseCategory::factory()->create();
@@ -99,7 +100,7 @@ test('four retail currency combinations preserve historical valuation, settlemen
 
     $trial = app(AccountingReportService::class)->trialBalance(today()->startOfYear()->toDateString(), today()->toDateString(), 'USD');
     expect(app(AccountingReportService::class)->ledger(Account::query()->where('code', 'T-4100')->firstOrFail()->id, today()->toDateString(), today()->toDateString(), 'USD')->total())->toBe(1);
-    expect(app(AccountingReportService::class)->incomeStatement($trial))->toMatchArray(['revenue' => '45.0000', 'expenses' => '35.0000', 'net_income' => '10.0000']);
+    expect(app(AccountingReportService::class)->incomeStatement($trial))->toMatchArray(['revenue' => '45.0000', 'expenses' => '29.0000', 'net_income' => '16.0000']);
     expect(app(AccountingReportService::class)->balanceSheet(today()->toDateString(), 'USD', $trial)['difference'])->toBe('0.0000');
     expect(OpenItem::query()->where('source_type', $sale->getMorphClass())->where('source_id', $sale->id)->value('outstanding_amount'))->toBe($saleCurrency === 'USD' ? '15.0000' : '1500.0000');
     expect(OpenItem::query()->where('source_type', $purchase->getMorphClass())->where('source_id', $purchase->id)->value('outstanding_amount'))->toBe($purchaseCurrency === 'USD' ? '32.0000' : '3200.0000');
@@ -112,6 +113,7 @@ test('four retail currency combinations preserve historical valuation, settlemen
     expect(JournalEntry::query()->where('posting_type', 'sales_invoice.recognition')->firstOrFail()->lines()->where('exchange_rate_id', $rate->id)->exists())->toBe($saleCurrency === 'SYP');
     if ($purchaseCurrency === 'SYP') {
         expect(JournalEntry::query()->where('posting_type', 'purchase_invoice.recognition')->firstOrFail()->lines()->where('exchange_rate_id', $rate->id)->firstOrFail()->exchange_rate_snapshot)->toBe('0.010000000000');
+        expect(InventoryCostLayer::query()->where('purchase_invoice_item_id', $purchase->items->first()->id)->firstOrFail()->exchange_rate_snapshot)->toBe('0.010000000000');
     }
     if ($saleCurrency === 'SYP') {
         expect(JournalEntry::query()->where('posting_type', 'sales_invoice.recognition')->firstOrFail()->lines()->where('exchange_rate_id', $rate->id)->firstOrFail()->exchange_rate_snapshot)->toBe('0.010000000000');
@@ -122,3 +124,53 @@ test('four retail currency combinations preserve historical valuation, settlemen
     'SYP purchase / USD sale' => ['SYP', 'USD'],
     'SYP purchase / SYP sale' => ['SYP', 'SYP'],
 ]);
+
+test('FIFO uses the oldest SYP purchase layer across two sales without supplier prepayment', function () {
+    $actor = User::factory()->create();
+    PaymentIntegrationTestContext::configure($actor);
+    app(ExchangeRateService::class)->record('SYP', 'USD', '0.010000000000', ExchangeRateType::Accounting,
+        today()->toDateString(), 'سعر اختبار ثابت للعملة الجديدة', $actor);
+
+    $warehouse = Warehouse::factory()->create();
+    $variant = ProductVariant::factory()->create(['cost' => null, 'track_inventory' => true]);
+    $variant->product->update(['track_inventory' => true]);
+    $supplier = Supplier::factory()->create();
+    $customer = Customer::factory()->create();
+    $invoices = app(InvoiceCreationService::class);
+
+    $firstPurchase = $invoices->createPurchase($supplier, $warehouse, today()->toDateString(), 'SYP', [
+        ['variant_id' => $variant->id, 'quantity' => '100.0000', 'unit_cost' => '350.0000'],
+    ], $actor, sypDenomination: SypDenomination::New);
+    app(PurchaseInvoiceService::class)->post($firstPurchase, $actor, true);
+    $firstSale = $invoices->createSale($customer, $warehouse, today()->toDateString(), 'USD', [
+        ['variant_id' => $variant->id, 'quantity' => '90.0000', 'unit_price' => '5.0000'],
+    ], $actor);
+    app(SalesInvoiceService::class)->post($firstSale, $actor, true);
+
+    $secondPurchase = $invoices->createPurchase($supplier, $warehouse, today()->toDateString(), 'SYP', [
+        ['variant_id' => $variant->id, 'quantity' => '100.0000', 'unit_cost' => '400.0000'],
+    ], $actor, sypDenomination: SypDenomination::New);
+    app(PurchaseInvoiceService::class)->post($secondPurchase, $actor, true);
+
+    $level = InventoryLevel::query()->where('warehouse_id', $warehouse->id)
+        ->where('product_variant_id', $variant->id)->firstOrFail();
+    expect($level->quantity)->toBe('110.0000')
+        ->and($level->valuation_value)->toBe('435.0000')
+        ->and(InventoryCostLayer::query()->where('purchase_invoice_item_id', $firstPurchase->items->first()->id)->value('remaining_quantity'))->toBe('10.0000')
+        ->and(InventoryCostLayer::query()->where('purchase_invoice_item_id', $secondPurchase->items->first()->id)->value('remaining_quantity'))->toBe('100.0000');
+
+    $secondSale = $invoices->createSale($customer, $warehouse, today()->toDateString(), 'USD', [
+        ['variant_id' => $variant->id, 'quantity' => '20.0000', 'unit_price' => '5.0000'],
+    ], $actor);
+    app(SalesInvoiceService::class)->post($secondSale, $actor, true);
+
+    expect($secondSale->fresh()->cost_total)->toBe('75.0000')
+        ->and($level->fresh()->quantity)->toBe('90.0000')
+        ->and($level->fresh()->valuation_value)->toBe('360.0000')
+        ->and(OpenItem::query()->where('source_type', $firstPurchase->getMorphClass())->where('source_id', $firstPurchase->id)->value('outstanding_amount'))->toBe('35000.0000')
+        ->and(OpenItem::query()->where('source_type', $secondPurchase->getMorphClass())->where('source_id', $secondPurchase->id)->value('outstanding_amount'))->toBe('40000.0000');
+    foreach (JournalEntry::query()->with('lines')->get() as $entry) {
+        expect($entry->lines->reduce(fn (string $sum, $line): string => bcadd($sum, (string) $line->debit, 4), '0.0000'))
+            ->toBe($entry->lines->reduce(fn (string $sum, $line): string => bcadd($sum, (string) $line->credit, 4), '0.0000'));
+    }
+});

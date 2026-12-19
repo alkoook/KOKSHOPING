@@ -79,6 +79,21 @@ test('cart totals always use the current server-side price', function () {
         ->and($cart->items()->first()['unit_price'])->toBe('31.1250');
 });
 
+test('unpriced currency variants cannot enter the cart and SYP uses the manual price without converting USD', function () {
+    $variant = cartVariant();
+    Setting::query()->where('key', 'currency.default')->update(['value' => 'SYP']);
+    $cart = app(StorefrontCart::class);
+
+    expect(fn () => $cart->add($variant->id))->toThrow(DomainException::class, 'غير مسعّر');
+    $variant->product->update(['price_syp' => '32500.0000']);
+    $cart->add($variant->id, 2);
+
+    expect($cart->totals()['subtotal'])->toBe('65000.0000')
+        ->and($cart->totals()['currency'])->toBe('SYP');
+    $variant->update(['price_syp' => '34000.0000']);
+    expect($cart->totals()['subtotal'])->toBe('68000.0000');
+});
+
 test('unavailable unpublished and stale variants are rejected or pruned safely', function () {
     $outOfStock = cartVariant('0.0000');
     $draft = cartVariant('5.0000', ['status' => ProductStatus::Draft]);

@@ -17,6 +17,7 @@ use App\Models\Supplier;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\AccountingAccountMappingService;
+use App\Services\InventoryLayerService;
 use App\Services\InventoryService;
 use App\Services\InventoryValuationService;
 use App\Services\InvoiceCreationService;
@@ -157,7 +158,7 @@ it('allows authorized opening approval from inventory while refusing an unauthor
         ->assertForbidden();
 });
 
-it('moves the exact weighted-average carrying value between warehouses without changing total inventory asset', function () {
+it('moves the exact historical FIFO layer value between warehouses without changing total inventory asset', function () {
     $actor = User::factory()->create();
     $source = Warehouse::factory()->create();
     $destination = Warehouse::factory()->create();
@@ -167,6 +168,12 @@ it('moves the exact weighted-average carrying value between warehouses without c
         'quantity' => '3.0000', 'valuation_quantity' => '3.0000',
         'valuation_value' => '10.0000', 'valuation_currency_code' => 'USD',
     ]);
+    $receipt = StockMovement::query()->create([
+        'warehouse_id' => $source->id, 'product_variant_id' => $variant->id,
+        'type' => InventoryMovementType::Purchase, 'quantity_change' => '3.0000',
+        'quantity_before' => '0.0000', 'quantity_after' => '3.0000', 'occurred_at' => now(),
+    ]);
+    app(InventoryLayerService::class)->receive($receipt, '10.0000', 'USD');
     $movements = app(InventoryService::class)->transfer($variant, $source, $destination, '1.0000', $actor, 'نقل تجريبي مقوّم', (string) Uuid::uuid4());
     $sourceLevel = InventoryLevel::query()->where('warehouse_id', $source->id)->firstOrFail();
     $destinationLevel = InventoryLevel::query()->where('warehouse_id', $destination->id)->firstOrFail();
@@ -181,7 +188,7 @@ it('moves the exact weighted-average carrying value between warehouses without c
     expect(fn () => $movements['out']->delete())->toThrow(DomainException::class);
 });
 
-it('reconciles purchase acquisition and a moving-average sale with the inventory ledger', function () {
+it('reconciles purchase acquisition and a FIFO sale with the inventory ledger', function () {
     $actor = User::factory()->create();
     PurchaseInvoiceAccountingTestContext::configure($actor);
     SalesInvoiceAccountingTestContext::configure($actor);
@@ -196,15 +203,15 @@ it('reconciles purchase acquisition and a moving-average sale with the inventory
     $reconciliation = app(InventoryValuationService::class)->reconcile();
 
     expect($level->fresh()->valuation_quantity)->toBe('1.0000')
-        ->and($level->fresh()->valuation_value)->toBe('15.0000')
-        ->and($sale->fresh()->cost_total)->toBe('15.0000')
-        ->and($sale->fresh()->profit_total)->toBe('10.0000')
-        ->and($reconciliation['stock_value'])->toBe('15.0000')
-        ->and($reconciliation['ledger_value'])->toBe('15.0000')
+        ->and($level->fresh()->valuation_value)->toBe('20.0000')
+        ->and($sale->fresh()->cost_total)->toBe('10.0000')
+        ->and($sale->fresh()->profit_total)->toBe('15.0000')
+        ->and($reconciliation['stock_value'])->toBe('20.0000')
+        ->and($reconciliation['ledger_value'])->toBe('20.0000')
         ->and($reconciliation['matched'])->toBeTrue();
 });
 
-it('posts valued damage and loss atomically at weighted historical cost and rejects a conflicting replay', function () {
+it('posts valued damage and loss atomically at FIFO historical cost and rejects a conflicting replay', function () {
     $actor = User::factory()->create();
     PurchaseInvoiceAccountingTestContext::configure($actor);
     foreach (['inventory.adjust', 'accounting.accounts.manage', 'accounting.control-accounts.post'] as $permission) {
@@ -225,9 +232,9 @@ it('posts valued damage and loss atomically at weighted historical cost and reje
     $replayed = app(InventoryValuationService::class)->writeOff($variant, $purchase->warehouse, '1.0000', InventoryMovementType::Damage, 'محضر تلف موثق', $actor, $key);
 
     expect($replayed->id)->toBe($movement->id)
-        ->and($movement->functional_value_change)->toBe('-15.0000')
+        ->and($movement->functional_value_change)->toBe('-10.0000')
         ->and($level->fresh()->quantity)->toBe('1.0000')
-        ->and($level->fresh()->valuation_value)->toBe('15.0000')
+        ->and($level->fresh()->valuation_value)->toBe('20.0000')
         ->and(app(InventoryValuationService::class)->reconcile()['matched'])->toBeTrue();
     expect(fn () => app(InventoryValuationService::class)->writeOff($variant, $purchase->warehouse, '2.0000', InventoryMovementType::Damage, 'محضر تلف موثق', $actor, $key))
         ->toThrow(DomainException::class);

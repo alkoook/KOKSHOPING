@@ -4,6 +4,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\ExchangeRateType;
 use App\Enums\FinancialAccountPurpose;
 use App\Enums\FinancialPeriodStatus;
+use App\Enums\InventoryMovementType;
 use App\Enums\JournalEntryStatus;
 use App\Enums\SypDenomination;
 use App\Models\AccountingConfiguration;
@@ -15,11 +16,13 @@ use App\Models\OpenItem;
 use App\Models\Payment;
 use App\Models\ProductVariant;
 use App\Models\SalesInvoice;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\AccountingAccountMappingService;
 use App\Services\AccountingConfigurationService;
 use App\Services\ExchangeRateService;
+use App\Services\InventoryLayerService;
 use App\Services\SalesInvoiceAccountingService;
 use App\Services\SalesInvoiceService;
 use DomainException;
@@ -40,6 +43,12 @@ function accountingInvoice(User $actor, string $currency = 'USD', ?SypDenominati
         'valuation_value' => '40.0000',
         'valuation_currency_code' => 'USD',
     ]);
+    $receipt = StockMovement::query()->create([
+        'warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
+        'type' => InventoryMovementType::Purchase, 'quantity_change' => '10.0000',
+        'quantity_before' => '0.0000', 'quantity_after' => '10.0000', 'occurred_at' => now(),
+    ]);
+    app(InventoryLayerService::class)->receive($receipt, '40.0000', 'USD');
     $invoice = SalesInvoice::factory()->for($customer)->for($warehouse)->for($actor, 'creator')->create(array_merge([
         'currency' => $currency,
         'syp_denomination' => $denomination,
@@ -126,7 +135,7 @@ test('legacy posted invoices are not backfilled when a caller retries administra
     expect($invoice->fresh()->status)->toBe(DocumentStatus::Posted)
         ->and(JournalEntry::query()->count())->toBe(0)
         ->and(OpenItem::query()->count())->toBe(0)
-        ->and($variant->stockMovements()->count())->toBe(0);
+        ->and($variant->stockMovements()->where('type', 'sale')->count())->toBe(0);
 });
 
 test('missing configuration and closed period prevent accounting and inventory changes', function () {
@@ -170,7 +179,7 @@ test('inactive accounting and missing historical FX rates block SYP invoice post
         ->toThrow(DomainException::class, 'سعر محاسبي');
 
     expect($invoice->fresh()->status)->toBe(DocumentStatus::Draft)
-        ->and($invoice->items()->first()->variant->stockMovements()->count())->toBe(0)
+        ->and($invoice->items()->first()->variant->stockMovements()->where('type', 'sale')->count())->toBe(0)
         ->and(JournalEntry::query()->count())->toBe(0);
 });
 
@@ -308,7 +317,7 @@ test('failed accounting posting rolls back stock invoice snapshot and all accoun
 
     expect($invoice->fresh()->status)->toBe(DocumentStatus::Draft)
         ->and($invoice->fresh()->presentation_snapshot)->toBeNull()
-        ->and($variant->stockMovements()->count())->toBe(0)
+        ->and($variant->stockMovements()->where('type', 'sale')->count())->toBe(0)
         ->and(JournalEntry::query()->count())->toBe(0)
         ->and(OpenItem::query()->count())->toBe(0);
 });

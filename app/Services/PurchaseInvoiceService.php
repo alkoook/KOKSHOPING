@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ControlAccountPurpose;
 use App\Enums\DocumentStatus;
 use App\Enums\InventoryMovementType;
+use App\Models\InventoryCostLayer;
 use App\Models\InventoryLevel;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -96,13 +97,7 @@ class PurchaseInvoiceService
                     throw new DomainException("The variant for {$variantItems->first()->product_name} is unavailable.");
                 }
 
-                $quantityTotal = '0.0000';
-                $costTotal = '0.0000';
-                foreach ($variantItems as $item) {
-                    $quantityTotal = bcadd($quantityTotal, (string) $item->quantity, 4);
-                    $costTotal = bcadd($costTotal, bcmul((string) $item->quantity, (string) $item->unit_cost, 4), 4);
-                }
-                $invoiceUnitCost = bcdiv($costTotal, $quantityTotal, 4);
+                $invoiceUnitCost = (string) $variantItems->last()->unit_cost;
                 $costSnapshot[(string) $variant->id] = [
                     'before' => $variant->getRawOriginal('cost'),
                     'after' => $invoiceUnitCost,
@@ -150,7 +145,10 @@ class PurchaseInvoiceService
                 $itemValue = $index === $items->count() - 1
                     ? bcsub($functionalValue, $allocatedValue, 4)
                     : $this->conversion->proportion((string) $item->line_total, $netValue, $functionalValue);
-                $this->valuation->receivePurchase($receiptMovements[$item->id], $itemValue, $journalEntry->functional_currency_code);
+                $this->valuation->receivePurchase(
+                    $receiptMovements[$item->id], $itemValue, $journalEntry->functional_currency_code, $item,
+                    $inventoryDebit->exchange_rate_id, $inventoryDebit->exchange_rate_snapshot,
+                );
                 $allocatedValue = bcadd($allocatedValue, $itemValue, 4);
             }
 
@@ -249,19 +247,15 @@ class PurchaseInvoiceService
                     }
                 }
 
-                $this->restoreLastPurchaseCosts($lockedInvoice, $items);
+                $restoredCosts = $this->restoreLastPurchaseCosts($lockedInvoice, $items);
             }
 
             $oldStatus = $lockedInvoice->status->value;
             $lockedInvoice->update(['status' => DocumentStatus::Cancelled, 'cancelled_by' => $actor->id, 'cancelled_at' => now(), 'cancellation_reason' => $reason]);
-            $restoredCosts = array_map(
-                fn (array $snapshot): mixed => $snapshot['before'] ?? null,
-                $lockedInvoice->posting_cost_snapshot['variants'] ?? [],
-            );
             $this->audit->record('purchase_invoice.cancelled', $lockedInvoice, $actor, oldValues: ['status' => $oldStatus], newValues: [
                 'status' => DocumentStatus::Cancelled->value,
                 'reason' => $reason,
-                'restored_product_variant_costs' => $restoredCosts,
+                'restored_product_variant_costs' => $restoredCosts ?? [],
             ], request: request());
 
             return $lockedInvoice->refresh();
@@ -283,7 +277,6 @@ class PurchaseInvoiceService
             }
 
             $receivedQuantity = '0.0000';
-            $lastReceiptMovementId = 0;
             foreach ($variantItems as $item) {
                 $receiptKey = Uuid::uuid5(Uuid::NAMESPACE_DNS, "purchase-receipt:{$invoice->id}:{$item->id}")->toString();
                 $movement = StockMovement::query()
@@ -301,7 +294,12 @@ class PurchaseInvoiceService
                 }
 
                 $receivedQuantity = bcadd($receivedQuantity, (string) $movement->quantity_change, 4);
-                $lastReceiptMovementId = max($lastReceiptMovementId, $movement->id);
+                $layer = InventoryCostLayer::query()->where('source_movement_id', $movement->id)->lockForUpdate()->first();
+                if ($layer === null || $layer->warehouse_id !== $invoice->warehouse_id
+                    || bccomp($layer->remaining_quantity, $layer->original_quantity, 4) !== 0
+                    || bccomp($layer->remaining_functional_value, $layer->original_functional_value, 4) !== 0) {
+                    throw new DomainException("لا يمكن إلغاء الفاتورة: طبقة تكلفة الصنف {$variant->sku} استُهلكت أو نُقلت.");
+                }
                 $cancellationKey = Uuid::uuid5(Uuid::NAMESPACE_DNS, "purchase-cancel:{$invoice->id}:{$item->id}")->toString();
 
                 if (StockMovement::query()->where('idempotency_key', $cancellationKey)->exists()) {
@@ -315,13 +313,6 @@ class PurchaseInvoiceService
                 ->lockForUpdate()
                 ->first();
 
-            if (StockMovement::query()
-                ->where('product_variant_id', $variant->id)
-                ->where('id', '>', $lastReceiptMovementId)
-                ->exists()) {
-                throw new DomainException("لا يمكن إلغاء الفاتورة: للصنف {$variant->sku} حركة مخزون لاحقة تمنع تحديد الكمية التابعة لهذا الاستلام بأمان.");
-            }
-
             if ($level === null
                 || bccomp((string) $level->reserved_quantity, '0', 4) > 0
                 || bccomp((string) $level->quantity, $receivedQuantity, 4) < 0) {
@@ -332,14 +323,8 @@ class PurchaseInvoiceService
     }
 
     /** @param EloquentCollection<int, PurchaseInvoiceItem> $items */
-    private function restoreLastPurchaseCosts(PurchaseInvoice $invoice, EloquentCollection $items): void
+    private function restoreLastPurchaseCosts(PurchaseInvoice $invoice, EloquentCollection $items): array
     {
-        $snapshot = $invoice->posting_cost_snapshot['variants'] ?? null;
-
-        if (! is_array($snapshot)) {
-            return;
-        }
-
         $restoredVariants = [];
         foreach ($items as $item) {
             $variant = $item->variant;
@@ -348,18 +333,13 @@ class PurchaseInvoiceService
                 continue;
             }
 
-            $costs = $snapshot[(string) $variant->id] ?? null;
-
-            if (! is_array($costs) || ! array_key_exists('before', $costs) || ! isset($costs['after'])) {
-                throw new DomainException('لقطة التكلفة السابقة غير مكتملة؛ لا يمكن استعادة تكلفة الصنف بأمان.');
-            }
-
-            if (bccomp((string) $variant->cost, (string) $costs['after'], 4) !== 0) {
-                throw new DomainException("لا يمكن إلغاء الفاتورة: تغيرت تكلفة الصنف {$variant->sku} بعد استلام هذه الفاتورة.");
-            }
-
-            $variant->update(['cost' => $costs['before']]);
-            $restoredVariants[$variant->id] = true;
+            $latest = PurchaseInvoiceItem::query()->where('product_variant_id', $variant->id)
+                ->whereHas('invoice', fn ($query) => $query->where('status', DocumentStatus::Posted)->where('id', '!=', $invoice->id))
+                ->orderByDesc('id')->first();
+            $variant->update(['cost' => $latest?->unit_cost]);
+            $restoredVariants[$variant->id] = $latest?->unit_cost;
         }
+
+        return $restoredVariants;
     }
 }

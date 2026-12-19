@@ -103,7 +103,8 @@ test('checkout revalidates the offer and retains immutable order price snapshots
         'documentType' => 'sales',
         'documentPresentation' => app(InvoicePresentationService::class)->dataForSales($invoice),
     ])->render();
-    expect($print)->toContain('عرض مطبق')->toContain('10.00');
+    expect($print)->toContain('عرض مطبق')
+        ->and(preg_match('/خصم السطر[^<]*<bdi[^>]*>10(?:\\.00)?\\s+USD<\/bdi>/u', $print))->toBe(1);
 
     $promotion->update(['is_active' => false]);
     expect($order->fresh()->items->first()->effective_unit_price)->toBe('15.0000')

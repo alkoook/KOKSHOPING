@@ -164,6 +164,7 @@ class Checkout extends Component
 
         return view('livewire.storefront.checkout', [
             'items' => $cart->items(),
+            'hasUnpricedItems' => $cart->items()->contains(fn (array $item): bool => ! $item['is_priced']),
             'totals' => $totals,
             'shippingMethods' => $methods,
             'shippingFee' => $shippingFee,

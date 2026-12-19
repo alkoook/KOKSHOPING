@@ -15,7 +15,7 @@ use Ramsey\Uuid\Uuid;
 
 class InventoryService
 {
-    public function __construct(private AuditService $audit, private AdminNotificationService $notifications, private CurrencyConversionService $conversion) {}
+    public function __construct(private AuditService $audit, private AdminNotificationService $notifications, private CurrencyConversionService $conversion, private InventoryLayerService $layers) {}
 
     public function adjust(
         ProductVariant $variant,
@@ -256,9 +256,7 @@ class InventoryService
 
                 $sourceValueBefore = (string) $sourceLevel->valuation_value;
                 $destinationValueBefore = (string) ($destinationLevel->valuation_value ?? '0.0000');
-                $transferValue = bccomp($quantity, (string) $sourceBefore, 4) === 0
-                    ? $sourceValueBefore
-                    : $this->conversion->proportion($quantity, (string) $sourceBefore, $sourceValueBefore);
+                $transferValue = $this->layers->quoteTransfer($source, $variant, $quantity);
                 $sourceUpdate += ['valuation_quantity' => $sourceAfter, 'valuation_value' => bcsub($sourceValueBefore, $transferValue, 4)];
                 $destinationUpdate += [
                     'valuation_quantity' => $destinationAfter,
@@ -291,6 +289,9 @@ class InventoryService
                 'unit_cost_snapshot' => $transferValue === null ? null : bcdiv($transferValue, $quantity, 12),
                 'valuation_currency_code' => $transferValue === null ? null : $sourceLevel->valuation_currency_code,
             ]);
+            if ($transferValue !== null) {
+                $this->layers->transfer($out, $in, $transferValue);
+            }
             $this->audit->record('inventory.transferred', $out, $actor, oldValues: ['source' => $sourceBefore, 'destination' => $destinationBefore], newValues: ['source' => $sourceAfter, 'destination' => $destinationAfter], context: ['destination_warehouse_id' => $destination->id, 'quantity' => $quantity], request: request());
 
             return ['out' => $out, 'in' => $in];

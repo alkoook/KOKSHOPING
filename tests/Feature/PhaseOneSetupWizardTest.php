@@ -62,8 +62,8 @@ test('a product can be created and published before any accounting or treasury s
         ->set('slug', 'public-before-accounting')
         ->set('sku', 'PRE-ACCOUNTING-1')
         ->set('categoryId', $category->id)
-        ->set('cost', '5.0000')
         ->set('price', '10.0000')
+        ->set('priceSyp', '12500.0000')
         ->set('status', 'active')
         ->set('compareAtPrice', null)
         ->call('save')->assertHasNoErrors();
@@ -72,6 +72,8 @@ test('a product can be created and published before any accounting or treasury s
     expect(Account::query()->count())->toBe(0)
         ->and(FinancialPeriod::query()->count())->toBe(0)
         ->and(TreasuryAccount::query()->count())->toBe(0)
+        ->and($product->cost)->toBe('0.0000')
+        ->and($product->price_syp)->toBe('12500.0000')
         ->and($product->compare_at_price)->toBeNull();
     $this->get(route('storefront.home'))->assertOk()->assertSee('منتج منشور دون محاسبة');
     $this->get(route('storefront.products.show', $product))->assertOk()->assertDontSee('<del>', false);

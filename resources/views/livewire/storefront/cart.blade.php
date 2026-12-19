@@ -18,7 +18,7 @@
                             <p>{{ $variant->product->category->name }}</p>
                             <h2><a href="{{ route('storefront.products.show', $variant->product) }}" wire:navigate>{{ $variant->product->name }}</a></h2>
                             <small>{{ $variant->options->pluck('label')->join('، ') ?: 'الخيار الأساسي' }}</small>
-                            <x-storefront.price :amount="$item['unit_price']" :currency="$totals['currency']" :compare-at="$item['discount_total'] !== '0.0000' ? $item['original_unit_price'] : null" />
+                            @if($item['is_priced'])<x-storefront.price :amount="$item['unit_price']" :currency="$totals['currency']" :compare-at="$item['discount_total'] !== '0.0000' ? $item['original_unit_price'] : null" />@else<small class="store-field-error">السعر غير متاح بهذه العملة. احذف المنتج أو تواصل مع المتجر.</small>@endif
                             @if($item['promotion_title'])<small>{{ $item['promotion_title'] }}</small>@endif
                             <button type="button" wire:click="remove({{ $variant->id }})" class="store-remove-btn">إزالة</button>
                         </div>
@@ -32,11 +32,11 @@
                 <h2>ملخص الطلب</h2>
                 <dl class="store-summary-list"><div><dt>المجموع الفرعي</dt><dd dir="ltr">{{ number_format((float) $totals['subtotal'], 2) }} {{ $totals['currency'] }}</dd></div>@if(bccomp($totals['discount_total'], '0', 4) > 0)<div><dt>خصم العروض</dt><dd dir="ltr">−{{ number_format((float) $totals['discount_total'], 2) }} {{ $totals['currency'] }}</dd></div>@endif<div><dt>التوصيل</dt><dd>يحدد لاحقًا</dd></div></dl>
                 <div class="store-summary-total"><strong>الإجمالي</strong><x-storefront.price :amount="$totals['grand_total']" :currency="$totals['currency']" size="large" /></div>
-                <a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary w-full">المتابعة لإتمام الطلب <x-storefront.icon name="arrow" /></a>
+                @if($items->contains(fn (array $item): bool => ! $item['is_priced']))<p class="store-alert store-alert-danger" role="alert">لا يمكن إتمام الطلب قبل تسعير جميع المنتجات بعملة المتجر.</p>@else<a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary w-full">المتابعة لإتمام الطلب <x-storefront.icon name="arrow" /></a>@endif
                 <a href="{{ route('storefront.home') }}" wire:navigate class="store-text-link justify-center">متابعة التسوق</a>
                 <p class="store-summary-assurance"><x-storefront.icon name="shield" />يتأكد المتجر من السعر والتوفر قبل إنشاء الطلب.</p>
             </aside>
         </div>
-        <div class="store-cart-bottom-bar"><div><span>الإجمالي</span><x-storefront.price :amount="$totals['grand_total']" :currency="$totals['currency']" /></div><a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary">إتمام الطلب <x-storefront.icon name="arrow" /></a></div>
+        <div class="store-cart-bottom-bar"><div><span>الإجمالي</span><x-storefront.price :amount="$totals['grand_total']" :currency="$totals['currency']" /></div>@unless($items->contains(fn (array $item): bool => ! $item['is_priced']))<a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary">إتمام الطلب <x-storefront.icon name="arrow" /></a>@endunless</div>
     @endif
 </div>

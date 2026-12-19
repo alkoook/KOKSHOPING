@@ -32,6 +32,7 @@ use App\Services\TreasuryService;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\PaymentIntegrationTestContext;
+use Tests\Support\ValuedInventoryFixture;
 
 /**
  * Points the ShamCash settings at the treasury accounts and the Customer Advances
@@ -112,7 +113,8 @@ test('verifying an order that already has a posted sales invoice settles the inv
 
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create(['cost' => '10.0000', 'price' => '45.5000']);
-    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
+    $level = InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
+    ValuedInventoryFixture::attach($level);
     $draft = app(InvoiceCreationService::class)->createSale(
         $order->customer,
         $warehouse,

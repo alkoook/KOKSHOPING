@@ -51,8 +51,8 @@ class Form extends Component
     {
         abort_unless(auth()->user()->can('sales.create'), 403);
 
-        $variant = ProductVariant::query()->with('product:id,name,price')->where('is_active', true)->findOrFail($variantId);
-        $this->appendVariant($variant, $variant->effectivePrice());
+        $variant = ProductVariant::query()->with('product:id,name,price,price_syp')->where('is_active', true)->findOrFail($variantId);
+        $this->appendVariant($variant, $variant->effectivePrice($this->currency));
         $this->variantSearch = '';
         $this->resetErrorBag('variantSearch');
     }
@@ -63,7 +63,7 @@ class Form extends Component
 
         try {
             $variant = $lookup->findByScannedCode($this->barcodeInput);
-            $this->appendVariant($variant, $variant->effectivePrice());
+            $this->appendVariant($variant, $variant->effectivePrice($this->currency));
             $this->barcodeInput = '';
             $this->resetErrorBag('barcodeInput');
         } catch (DomainException $exception) {

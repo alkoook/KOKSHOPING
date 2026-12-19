@@ -40,6 +40,11 @@ class StorefrontCart
             throw new DomainException('هذا الخيار غير متاح للشراء.');
         }
 
+        $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
+        if (bccomp($variant->effectivePrice($currency), '0', 4) <= 0) {
+            throw new DomainException('هذا المنتج غير مسعّر بعملة المتجر الحالية؛ لا يمكن إضافته إلى السلة.');
+        }
+
         if (bccomp($variant->availableQuantity(), (string) $newQuantity, 4) < 0) {
             throw new DomainException('الكمية المطلوبة غير متاحة حاليًا.');
         }
@@ -60,6 +65,11 @@ class StorefrontCart
 
         if ($variant === null || bccomp($variant->availableQuantity(), (string) $quantity, 4) < 0) {
             throw new DomainException('الكمية المطلوبة غير متاحة حاليًا.');
+        }
+
+        $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
+        if (bccomp($variant->effectivePrice($currency), '0', 4) <= 0) {
+            throw new DomainException('هذا المنتج غير مسعّر بعملة المتجر الحالية؛ لا يمكن شراؤه.');
         }
 
         $items = $this->raw();
@@ -85,7 +95,7 @@ class StorefrontCart
     }
 
     /**
-     * @return Collection<int, array{variant: ProductVariant, quantity: int, unit_price: string, original_unit_price: string, discount_total: string, promotion_id: ?int, promotion_title: ?string, line_total: string, available: string}>
+     * @return Collection<int, array{variant: ProductVariant, quantity: int, unit_price: string, original_unit_price: string, discount_total: string, promotion_id: ?int, promotion_title: ?string, line_total: string, available: string, is_priced: bool}>
      */
     public function items(): Collection
     {
@@ -124,6 +134,7 @@ class StorefrontCart
             }
 
             $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
+            $isPriced = bccomp($variant->effectivePrice($currency), '0', 4) > 0;
             $offer = $this->promotions->quote($variant, $quantity, $currency);
 
             return [
@@ -136,6 +147,7 @@ class StorefrontCart
                 'promotion_title' => $offer['title'],
                 'line_total' => $offer['line_total'],
                 'available' => $variant->availableQuantity(),
+                'is_priced' => $isPriced,
             ];
         })->filter()->values();
     }

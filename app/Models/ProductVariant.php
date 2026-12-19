@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['product_id', 'name', 'sku', 'barcode', 'option_signature', 'cost', 'price', 'weight', 'track_inventory', 'is_active'])]
+#[Fillable(['product_id', 'name', 'sku', 'barcode', 'option_signature', 'cost', 'price', 'price_syp', 'weight', 'track_inventory', 'is_active'])]
 class ProductVariant extends Model
 {
     /** @use HasFactory<ProductVariantFactory> */
@@ -21,7 +21,7 @@ class ProductVariant extends Model
 
     protected function casts(): array
     {
-        return ['cost' => 'decimal:4', 'price' => 'decimal:4', 'weight' => 'decimal:4', 'track_inventory' => 'boolean', 'is_active' => 'boolean'];
+        return ['cost' => 'decimal:4', 'price' => 'decimal:4', 'price_syp' => 'decimal:4', 'weight' => 'decimal:4', 'track_inventory' => 'boolean', 'is_active' => 'boolean'];
     }
 
     public function product(): BelongsTo
@@ -59,9 +59,11 @@ class ProductVariant extends Model
         return $this->hasMany(SupplierQuantityReservation::class);
     }
 
-    public function effectivePrice(): string
+    public function effectivePrice(string $currency = 'USD'): string
     {
-        return $this->price ?? $this->product->price;
+        return $currency === 'SYP'
+            ? ($this->price_syp ?? $this->product->price_syp ?? '0.0000')
+            : ($this->price ?? $this->product->price);
     }
 
     public function effectiveCost(): string

@@ -60,7 +60,7 @@
                         </div>
                         <div class="store-hero-product-meta">
                             <div><span>{{ $offerProducts->contains('id', $heroProduct->id) ? 'عرض اليوم' : 'اختيار مميز' }}</span><strong>{{ $heroProduct->name }}</strong></div>
-                            <x-storefront.price :amount="$heroProduct->storefrontPrice()" :currency="$currency" :compare-at="$heroProduct->compare_at_price" />
+                            @if(bccomp($heroProduct->storefrontPrice($currency), '0', 4) > 0)<x-storefront.price :amount="$heroProduct->storefrontPrice($currency)" :currency="$currency" :compare-at="$currency === 'USD' ? $heroProduct->compare_at_price : null" />@endif
                         </div>
                     </a>
                 @endif
@@ -106,7 +106,7 @@
         </section>
     @elseif($offerSpotlight)
         <section class="store-shell store-offer-feature" data-store-reveal aria-labelledby="store-offer-feature-title">
-            <div class="store-offer-feature-copy"><span class="store-offer-feature-mark store-four-star" aria-hidden="true"></span><h2 id="store-offer-feature-title">عرض يستحق نظرة أقرب</h2><p>{{ $offerSpotlight->name }}</p><x-storefront.price :amount="$offerSpotlight->storefrontPrice()" :currency="$currency" :compare-at="$offerSpotlight->compare_at_price" /><a href="{{ route('storefront.products.show', $offerSpotlight) }}" wire:navigate class="store-btn store-btn-secondary">شاهد المنتج <x-storefront.icon name="arrow" /></a></div>
+            <div class="store-offer-feature-copy"><span class="store-offer-feature-mark store-four-star" aria-hidden="true"></span><h2 id="store-offer-feature-title">عرض يستحق نظرة أقرب</h2><p>{{ $offerSpotlight->name }}</p>@if(bccomp($offerSpotlight->storefrontPrice($currency), '0', 4) > 0)<x-storefront.price :amount="$offerSpotlight->storefrontPrice($currency)" :currency="$currency" :compare-at="$currency === 'USD' ? $offerSpotlight->compare_at_price : null" />@endif<a href="{{ route('storefront.products.show', $offerSpotlight) }}" wire:navigate class="store-btn store-btn-secondary">شاهد المنتج <x-storefront.icon name="arrow" /></a></div>
             <a href="{{ route('storefront.products.show', $offerSpotlight) }}" wire:navigate class="store-offer-feature-media" aria-label="تفاصيل {{ $offerSpotlight->name }}">
                 @if($offerSpotlight->images->first())<img src="{{ \Illuminate\Support\Facades\Storage::disk($offerSpotlight->images->first()->disk)->url($offerSpotlight->images->first()->path) }}" alt="{{ $offerSpotlight->images->first()->alt_text ?: $offerSpotlight->name }}" loading="lazy" decoding="async">@else<span class="store-image-fallback"><x-storefront.icon name="image" /></span>@endif
             </a>

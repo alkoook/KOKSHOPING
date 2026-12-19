@@ -6,6 +6,7 @@ use App\Enums\ExchangeRateType;
 use App\Enums\FinancialAccountPurpose;
 use App\Enums\FinancialPeriodStatus;
 use App\Enums\FundOwnership;
+use App\Enums\InventoryMovementType;
 use App\Enums\NormalBalance;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
@@ -24,6 +25,7 @@ use App\Models\Payment;
 use App\Models\ProductVariant;
 use App\Models\PurchaseReturn;
 use App\Models\SalesReturn;
+use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\TreasuryMovement;
 use App\Models\User;
@@ -33,6 +35,7 @@ use App\Services\AccountingControlAccountService;
 use App\Services\ExchangeRateService;
 use App\Services\FinancialPeriodService;
 use App\Services\InventoryInspectionService;
+use App\Services\InventoryLayerService;
 use App\Services\InvoiceCreationService;
 use App\Services\MonetaryRevaluationService;
 use App\Services\PaymentService;
@@ -75,6 +78,17 @@ function prepareReturnAccounts(User $actor, bool $quarantine = true): array
     return $context;
 }
 
+function prepareReturnLayer(Warehouse $warehouse, ProductVariant $variant, string $quantity, string $value): void
+{
+    $receipt = StockMovement::query()->create([
+        'warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
+        'type' => InventoryMovementType::Purchase,
+        'quantity_change' => $quantity, 'quantity_before' => '0.0000',
+        'quantity_after' => $quantity, 'occurred_at' => now(),
+    ]);
+    app(InventoryLayerService::class)->receive($receipt, $value, 'USD');
+}
+
 test('paid sale creates partial credit notes and only confirmed cash refunds reduce treasury', function () {
     $actor = User::factory()->create();
     $context = prepareReturnAccounts($actor, quarantine: false);
@@ -82,6 +96,7 @@ test('paid sale creates partial credit notes and only confirmed cash refunds red
     $variant = ProductVariant::factory()->create(['cost' => '8.0000', 'price' => '20.0000']);
     InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
         'quantity' => '10.0000', 'valuation_quantity' => '10.0000', 'valuation_value' => '80.0000', 'valuation_currency_code' => 'USD']);
+    prepareReturnLayer($warehouse, $variant, '10.0000', '80.0000');
     $invoice = app(InvoiceCreationService::class)->createSale(Customer::factory()->create(), $warehouse, today()->toDateString(), 'USD',
         [['variant_id' => $variant->id, 'quantity' => '2.0000', 'unit_price' => '20.0000']], $actor);
     app(SalesInvoiceService::class)->post($invoice, $actor, true);
@@ -130,6 +145,7 @@ test('foreign-currency customer refund realizes the difference between liability
     $variant = ProductVariant::factory()->create(['cost' => '8.0000', 'price' => '200.0000']);
     InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
         'quantity' => '2.0000', 'valuation_quantity' => '2.0000', 'valuation_value' => '16.0000', 'valuation_currency_code' => 'USD']);
+    prepareReturnLayer($warehouse, $variant, '2.0000', '16.0000');
     $invoice = app(InvoiceCreationService::class)->createSale(Customer::factory()->create(), $warehouse, today()->toDateString(), 'SYP',
         [['variant_id' => $variant->id, 'quantity' => '1.0000', 'unit_price' => '200.0000']], $actor, sypDenomination: SypDenomination::New);
     app(SalesInvoiceService::class)->post($invoice, $actor, true);
@@ -220,6 +236,7 @@ test('quarantined and damaged partial returns never become sellable stock and re
     $variant = ProductVariant::factory()->create(['cost' => '8.0000', 'price' => '20.0000']);
     InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
         'quantity' => '4.0000', 'valuation_quantity' => '4.0000', 'valuation_value' => '32.0000', 'valuation_currency_code' => 'USD']);
+    prepareReturnLayer($warehouse, $variant, '4.0000', '32.0000');
     $invoice = app(InvoiceCreationService::class)->createSale(Customer::factory()->create(), $warehouse, today()->toDateString(), 'USD',
         [['variant_id' => $variant->id, 'quantity' => '2.0000', 'unit_price' => '20.0000']], $actor);
     app(SalesInvoiceService::class)->post($invoice, $actor, true);
@@ -275,6 +292,7 @@ test('unauthorized and unconfirmed return refunds leave every financial table un
     $variant = ProductVariant::factory()->create(['cost' => '5.0000', 'price' => '15.0000']);
     InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
         'quantity' => '2.0000', 'valuation_quantity' => '2.0000', 'valuation_value' => '10.0000', 'valuation_currency_code' => 'USD']);
+    prepareReturnLayer($warehouse, $variant, '2.0000', '10.0000');
     $invoice = app(InvoiceCreationService::class)->createSale(Customer::factory()->create(), $warehouse, today()->toDateString(), 'USD',
         [['variant_id' => $variant->id, 'quantity' => '1.0000', 'unit_price' => '15.0000']], $actor);
     app(SalesInvoiceService::class)->post($invoice, $actor, true);
@@ -302,6 +320,7 @@ test('cross-currency sale refund settles the original liability and books realiz
     $variant = ProductVariant::factory()->create(['cost' => '5.0000', 'price' => '20.0000']);
     InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
         'quantity' => '2.0000', 'valuation_quantity' => '2.0000', 'valuation_value' => '10.0000', 'valuation_currency_code' => 'USD']);
+    prepareReturnLayer($warehouse, $variant, '2.0000', '10.0000');
     $rateService = app(ExchangeRateService::class);
     $initialRate = $rateService->record('SYP', 'USD', '0.050000000000', ExchangeRateType::Accounting, today()->toDateString(), 'رصيد خزينة قديم', $actor);
     app(TreasuryService::class)->deposit($context['syp_cash'], '200.0000', today()->toDateString(), $context['capital'], $actor, (string) Str::uuid(), $initialRate, SypDenomination::New);
@@ -393,6 +412,7 @@ test('Arabic invoice screens post sale and purchase returns with their original 
     $variant = ProductVariant::factory()->create(['cost' => '5.0000', 'price' => '15.0000']);
     InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
         'quantity' => '3.0000', 'valuation_quantity' => '3.0000', 'valuation_value' => '15.0000', 'valuation_currency_code' => 'USD']);
+    prepareReturnLayer($warehouse, $variant, '3.0000', '15.0000');
     $sale = app(InvoiceCreationService::class)->createSale(Customer::factory()->create(), $warehouse, today()->toDateString(), 'USD',
         [['variant_id' => $variant->id, 'quantity' => '1.0000', 'unit_price' => '15.0000']], $actor);
     app(SalesInvoiceService::class)->post($sale, $actor, true);
@@ -427,6 +447,7 @@ test('remaining receivable can be paid after an unpaid partial credit note', fun
     $variant = ProductVariant::factory()->create(['cost' => '6.0000', 'price' => '20.0000']);
     InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
         'quantity' => '4.0000', 'valuation_quantity' => '4.0000', 'valuation_value' => '24.0000', 'valuation_currency_code' => 'USD']);
+    prepareReturnLayer($warehouse, $variant, '4.0000', '24.0000');
     $invoice = app(InvoiceCreationService::class)->createSale(Customer::factory()->create(), $warehouse, today()->toDateString(), 'USD',
         [['variant_id' => $variant->id, 'quantity' => '2.0000', 'unit_price' => '20.0000']], $actor);
     app(SalesInvoiceService::class)->post($invoice, $actor, true);

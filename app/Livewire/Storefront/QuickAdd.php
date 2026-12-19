@@ -93,7 +93,8 @@ class QuickAdd extends Component
             ->where('is_active', true)
             ->whereHas('product', fn (Builder $query): Builder => $query->published())
             ->find($this->variantId);
-        if ($variant === null || ! $variant->is_active) {
+        $currency = app(StorefrontSettings::class)->get('currency.default', 'USD') ?: 'USD';
+        if ($variant === null || ! $variant->is_active || bccomp($variant->effectivePrice($currency), '0', 4) <= 0) {
             return 0;
         }
 
@@ -116,7 +117,7 @@ class QuickAdd extends Component
         $inCart = $cart->raw()[$this->variantId] ?? 0;
         $maximum = $variant ? $this->maximumQuantity($cart, $variant) : 0;
         $currency = app(StorefrontSettings::class)->get('currency.default', 'USD') ?: 'USD';
-        $total = $variant && $maximum > 0
+        $total = $variant && $maximum > 0 && bccomp($variant->effectivePrice($currency), '0', 4) > 0
             ? app(PromotionPricingService::class)->quote($variant, $this->quantity + $inCart, $currency)['line_total']
             : null;
 

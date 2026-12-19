@@ -16,6 +16,7 @@ use App\Models\Product;
 use App\Models\ProductAttributeValue;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Models\PurchaseInvoiceItem;
 use App\Models\ShippingMethod;
 use App\Models\Supplier;
 use App\Models\Tag;
@@ -62,6 +63,8 @@ class Form extends Component
     public string $cost = '0.0000';
 
     public string $price = '0.0000';
+
+    public ?string $priceSyp = null;
 
     public ?string $compareAtPrice = null;
 
@@ -112,6 +115,11 @@ class Form extends Component
 
     public string $variantPrice = '';
 
+    public string $variantPriceSyp = '';
+
+    /** @var array<int, array{usd:string,syp:string}> */
+    public array $variantPrices = [];
+
     /** @var list<int|string> */
     public array $variantOptionIds = [];
 
@@ -135,6 +143,7 @@ class Form extends Component
         $this->status = $product->status->value;
         $this->cost = $product->cost;
         $this->price = $product->price;
+        $this->priceSyp = $product->price_syp;
         $this->compareAtPrice = $product->compare_at_price;
         $this->shortDescription = $product->short_description ?? '';
         $this->description = $product->description ?? '';
@@ -148,6 +157,7 @@ class Form extends Component
         $this->freeShippingMethodIds = $product->freeShippingMethods->pluck('id')->all();
 
         foreach ($product->variants as $variant) {
+            $this->variantPrices[$variant->id] = ['usd' => $variant->price ?? '', 'syp' => $variant->price_syp ?? ''];
             $this->variantBarcodes[$variant->id] = $variant->barcode ?? '';
             $availability = $variant->supplierAvailability;
             $validityHours = $availability?->verified_at !== null && $availability->expires_at !== null
@@ -219,7 +229,7 @@ class Form extends Component
                 [
                     'category_id' => $validated['categoryId'], 'brand_id' => $validated['brandId'], 'unit_id' => $validated['unitId'],
                     'name' => $validated['name'], 'slug' => $validated['slug'], 'sku_base' => $validated['sku'],
-                    'type' => $validated['type'], 'status' => $validated['status'], 'cost' => $validated['cost'], 'price' => $validated['price'],
+                    'type' => $validated['type'], 'status' => $validated['status'], 'cost' => $product?->cost ?? '0.0000', 'price' => $validated['price'], 'price_syp' => $validated['priceSyp'] ?: null,
                     'compare_at_price' => $validated['compareAtPrice'], 'fulfillment_mode' => $validated['fulfillmentMode'], 'short_description' => $validated['shortDescription'] ?: null,
                     'description' => $validated['description'] ?: null, 'track_inventory' => $validated['trackInventory'],
                     'is_featured' => $validated['isFeatured'], 'seo_title' => $validated['seoTitle'] ?: null,
@@ -232,7 +242,7 @@ class Form extends Component
                 ],
             );
 
-            $variantValues = ['name' => 'Default', 'sku' => $validated['sku'], 'barcode' => $validated['defaultVariantBarcode'] ?: null, 'option_signature' => 'default', 'cost' => null, 'price' => null, 'track_inventory' => $validated['trackInventory'], 'is_active' => true, 'deleted_at' => null];
+            $variantValues = ['name' => 'Default', 'sku' => $validated['sku'], 'barcode' => $validated['defaultVariantBarcode'] ?: null, 'option_signature' => 'default', 'cost' => null, 'price' => null, 'price_syp' => null, 'track_inventory' => $validated['trackInventory'], 'is_active' => true, 'deleted_at' => null];
             $variant = $defaultVariant;
 
             if ($variant !== null) {
@@ -451,8 +461,8 @@ class Form extends Component
             'variantName' => ['required', 'string', 'max:255'],
             'variantSku' => ['required', 'string', 'max:255', 'unique:product_variants,sku'],
             'variantBarcode' => ['nullable', 'string', 'max:255', 'unique:product_variants,barcode'],
-            'variantCost' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
             'variantPrice' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
+            'variantPriceSyp' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
             'variantOptionIds' => ['required', 'array', 'min:1'],
             'variantOptionIds.*' => ['integer', 'distinct', 'exists:attribute_options,id'],
         ], $this->arabicValidationMessages(), $this->arabicValidationAttributes());
@@ -477,7 +487,7 @@ class Form extends Component
         $variant = DB::transaction(function () use ($product, $validated, $options, $signature): ProductVariant {
             $variant = $product->variants()->create([
                 'name' => $validated['variantName'], 'sku' => $validated['variantSku'], 'barcode' => $validated['variantBarcode'] ?: null,
-                'option_signature' => $signature, 'cost' => $validated['variantCost'] ?: null, 'price' => $validated['variantPrice'] ?: null,
+                'option_signature' => $signature, 'cost' => null, 'price' => $validated['variantPrice'] ?: null, 'price_syp' => $validated['variantPriceSyp'] ?: null,
                 'track_inventory' => $product->track_inventory, 'is_active' => true,
             ]);
             $variant->options()->sync($options->pluck('id'));
@@ -490,7 +500,7 @@ class Form extends Component
 
             return $variant;
         });
-        $this->reset(['variantName', 'variantSku', 'variantBarcode', 'variantCost', 'variantPrice', 'variantOptionIds']);
+        $this->reset(['variantName', 'variantSku', 'variantBarcode', 'variantPrice', 'variantPriceSyp', 'variantOptionIds']);
         session()->flash('success', "تم إنشاء المتغير {$variant->sku}.");
         $this->dispatch('kok-toast', type: 'success', message: "تم إنشاء المتغير {$variant->sku}.");
     }
@@ -526,6 +536,28 @@ class Form extends Component
                 request: request(),
             );
         }, attempts: 3);
+    }
+
+    public function saveVariantPrices(int $variantId, AuditService $audit): void
+    {
+        abort_unless($this->productId && auth()->user()->can('products.update'), 403);
+        $validated = validator($this->variantPrices[$variantId] ?? [], [
+            'usd' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
+            'syp' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
+        ], $this->arabicValidationMessages(), ['usd' => 'سعر الدولار', 'syp' => 'سعر الليرة'])->validate();
+
+        DB::transaction(function () use ($variantId, $validated, $audit): void {
+            $variant = ProductVariant::query()->where('product_id', $this->productId)->lockForUpdate()->findOrFail($variantId);
+            if ($variant->option_signature === 'default') {
+                throw ValidationException::withMessages(['variantPrices' => 'سعر الخيار الأساسي يُعدّل من حقول سعر المنتج أعلاه.']);
+            }
+            $before = $variant->only(['price', 'price_syp']);
+            $variant->update(['price' => $validated['usd'] ?: null, 'price_syp' => $validated['syp'] ?: null]);
+            $audit->record('product_variant.prices_updated', $variant, auth()->user(), oldValues: $before,
+                newValues: $variant->only(['price', 'price_syp']), request: request());
+        }, attempts: 3);
+
+        $this->dispatch('kok-toast', type: 'success', message: 'تم حفظ أسعار الخيار.');
     }
 
     public function confirmAvailability(int $variantId, SupplierFulfillmentService $fulfillment): void
@@ -575,9 +607,15 @@ class Form extends Component
         $product = $this->productId
             ? Product::query()->with(['images', 'variants.options.attribute', 'variants.supplierAvailability.supplier', 'variants.supplierAvailability.verifier'])->findOrFail($this->productId)
             : null;
+        $purchaseHistory = $product === null ? collect() : PurchaseInvoiceItem::query()
+            ->whereIn('product_variant_id', $product->variants->pluck('id'))
+            ->whereHas('invoice', fn ($query) => $query->where('status', 'posted'))
+            ->with('invoice:id,invoice_number,invoice_date,currency,syp_denomination')
+            ->latest('id')->limit(20)->get();
 
         return view('livewire.admin.products.form', [
             'product' => $product,
+            'purchaseHistory' => $purchaseHistory,
             'categories' => Category::query()->orderBy('name')->limit(500)->get(['id', 'name']),
             'brands' => Brand::query()->where('is_active', true)->orderBy('name')->limit(500)->get(['id', 'name']),
             'units' => Unit::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'symbol']),
@@ -602,8 +640,8 @@ class Form extends Component
             'categoryId' => ['required', Rule::exists('categories', 'id')->whereNull('deleted_at')],
             'brandId' => ['nullable', Rule::exists('brands', 'id')->whereNull('deleted_at')],
             'unitId' => ['nullable', 'exists:units,id'], 'type' => ['required', Rule::enum(ProductType::class)],
-            'status' => ['required', Rule::enum(ProductStatus::class)], 'cost' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
-            'price' => ['required', 'numeric', 'min:0', 'decimal:0,4'], 'compareAtPrice' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
+            'status' => ['required', Rule::enum(ProductStatus::class)],
+            'price' => ['required', 'numeric', 'min:0', 'decimal:0,4'], 'priceSyp' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'], 'compareAtPrice' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
             'shortDescription' => ['nullable', 'string', 'max:1000'], 'description' => ['nullable', 'string', 'max:20000'],
             'seoTitle' => ['nullable', 'string', 'max:255'], 'seoDescription' => ['nullable', 'string', 'max:1000'],
             'trackInventory' => ['boolean'], 'fulfillmentMode' => ['required', Rule::enum(FulfillmentMode::class)], 'isFeatured' => ['boolean'],
@@ -644,11 +682,11 @@ class Form extends Component
         return [
             'name' => 'اسم المنتج', 'slug' => 'الرابط المختصر', 'sku' => 'رمز المنتج',
             'categoryId' => 'التصنيف', 'brandId' => 'العلامة التجارية', 'unitId' => 'الوحدة',
-            'type' => 'النوع', 'status' => 'الحالة', 'cost' => 'التكلفة', 'price' => 'سعر البيع',
+            'type' => 'النوع', 'status' => 'الحالة', 'price' => 'سعر البيع بالدولار', 'priceSyp' => 'سعر البيع بالليرة',
             'compareAtPrice' => 'سعر المقارنة', 'publishAt' => 'موعد النشر',
             'fulfillmentMode' => 'طريقة تلبية الطلب', 'variantName' => 'اسم الخيار',
             'variantSku' => 'رمز الخيار', 'variantBarcode' => 'الباركود',
-            'variantCost' => 'تكلفة الخيار', 'variantPrice' => 'سعر الخيار',
+            'variantPrice' => 'سعر الخيار بالدولار', 'variantPriceSyp' => 'سعر الخيار بالليرة',
             'variantOptionIds' => 'خيارات المنتج', 'freeShippingMethodIds' => 'طرق الشحن المجاني',
         ];
     }

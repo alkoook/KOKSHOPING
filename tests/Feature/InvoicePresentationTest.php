@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\SalesInvoiceAccountingTestContext;
+use Tests\Support\ValuedInventoryFixture;
 
 test('sales invoice posting snapshots presentation settings and keeps private image assets', function () {
     Storage::fake('local');
@@ -36,7 +37,7 @@ test('sales invoice posting snapshots presentation settings and keeps private im
 
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create(['cost' => '2.0000']);
-    InventoryLevel::query()->create([
+    $level = InventoryLevel::query()->create([
         'warehouse_id' => $warehouse->id,
         'product_variant_id' => $variant->id,
         'quantity' => '5.0000',
@@ -44,6 +45,7 @@ test('sales invoice posting snapshots presentation settings and keeps private im
         'valuation_value' => '10.0000',
         'valuation_currency_code' => 'USD',
     ]);
+    ValuedInventoryFixture::attach($level);
     $invoice = SalesInvoice::factory()->for(Customer::factory())->for($warehouse)->for($user, 'creator')->create([
         'subtotal' => '10.0000',
         'grand_total' => '10.0000',

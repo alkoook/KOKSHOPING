@@ -49,13 +49,15 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\PaymentIntegrationTestContext;
 use Tests\Support\SalesInvoiceAccountingTestContext;
+use Tests\Support\ValuedInventoryFixture;
 
 function integratedPaymentSale(User $actor, ?Customer $customer = null, string $amount = '100.0000', string $currency = 'USD', ?SypDenomination $denomination = null): SalesInvoice
 {
     $customer ??= Customer::factory()->create();
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create(['cost' => '10.0000', 'price' => $amount]);
-    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => '50.0000', 'valuation_currency_code' => 'USD']);
+    $level = InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => '50.0000', 'valuation_currency_code' => 'USD']);
+    ValuedInventoryFixture::attach($level);
     $invoice = app(InvoiceCreationService::class)->createSale(
         $customer,
         $warehouse,

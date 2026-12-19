@@ -14,9 +14,11 @@ class PromotionPricingService
         $active = fn (): Builder => Promotion::query()->available(CarbonImmutable::now()->toDateTimeString())
             ->where(fn (Builder $query): Builder => $query->whereNull('currency_code')->orWhere('currency_code', $currency));
 
-        return $products->where(function (Builder $query) use ($active): void {
-            $query->whereNotNull('compare_at_price')->whereColumn('compare_at_price', '>', 'price')
-                ->orWhereIn('id', $active()->where('scope', 'product')->select('product_id'))
+        return $products->where(function (Builder $query) use ($active, $currency): void {
+            if ($currency === 'USD') {
+                $query->whereNotNull('compare_at_price')->whereColumn('compare_at_price', '>', 'price');
+            }
+            $query->orWhereIn('id', $active()->where('scope', 'product')->select('product_id'))
                 ->orWhereIn('category_id', $active()->where('scope', 'category')->select('category_id'))
                 ->orWhereHas('variants', fn (Builder $variants): Builder => $variants->whereIn('id', $active()->where('scope', 'variant')->select('product_variant_id')));
         });
@@ -30,7 +32,7 @@ class PromotionPricingService
      */
     public function quote(ProductVariant $variant, int $quantity, string $currency, bool $lock = false, ?CarbonImmutable $at = null): array
     {
-        $original = (string) $variant->effectivePrice();
+        $original = (string) $variant->effectivePrice($currency);
         $best = null;
         $upcoming = null;
         $at ??= CarbonImmutable::now();

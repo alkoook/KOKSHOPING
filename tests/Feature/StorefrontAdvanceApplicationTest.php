@@ -31,6 +31,7 @@ use App\Services\StorefrontSettings;
 use DomainException;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\PaymentIntegrationTestContext;
+use Tests\Support\ValuedInventoryFixture;
 
 /** Prepares the ShamCash settings and returns the actor used by every test. */
 function advanceApplyActor(): User
@@ -67,7 +68,8 @@ function advanceApplyDraft(User $actor, Customer $customer, string $price, ?Orde
 {
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create(['cost' => '10.0000', 'price' => $price]);
-    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => '50.0000', 'valuation_currency_code' => 'USD']);
+    $level = InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => '50.0000', 'valuation_currency_code' => 'USD']);
+    ValuedInventoryFixture::attach($level);
     $draft = app(InvoiceCreationService::class)->createSale(
         $customer,
         $warehouse,
@@ -199,7 +201,7 @@ test('delivering a prepaid storefront order invoices it and allocates its ShamCa
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create(['cost' => '6.0000', 'price' => '20.0000']);
     $variant->product->update(['track_inventory' => true]);
-    InventoryLevel::query()->create([
+    $level = InventoryLevel::query()->create([
         'warehouse_id' => $warehouse->id,
         'product_variant_id' => $variant->id,
         'quantity' => '3.0000',
@@ -207,6 +209,7 @@ test('delivering a prepaid storefront order invoices it and allocates its ShamCa
         'valuation_value' => '18.0000',
         'valuation_currency_code' => 'USD',
     ]);
+    ValuedInventoryFixture::attach($level);
     app(InventoryService::class)->reserve($variant, $warehouse, '1.0000');
     $order->update([
         'status' => OrderStatus::Shipped,

@@ -95,6 +95,9 @@ class StorefrontOrderService
 
                     /** @var ProductVariant $variant */
                     $variant = $variants->get($variantId);
+                    if ($variant === null || bccomp($variant->effectivePrice($currency), '0', 4) <= 0) {
+                        throw new DomainException('أحد المنتجات غير مسعّر بعملة المتجر الحالية؛ راجع السلة قبل إتمام الطلب.');
+                    }
                     $this->supplierFulfillment->assertCanOrder($variant, (string) $quantity);
                     $offer = $this->promotions->quote($variant, $quantity, $currency, lock: true);
                     $subtotal = bcadd($subtotal, bcmul($offer['original_unit_price'], (string) $quantity, 4), 4);

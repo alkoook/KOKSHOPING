@@ -19,6 +19,7 @@ use App\Services\SalesInvoiceService;
 use Illuminate\Support\Str;
 use Tests\Support\PaymentIntegrationTestContext;
 use Tests\Support\SalesInvoiceAccountingTestContext;
+use Tests\Support\ValuedInventoryFixture;
 
 test('a paid sale preserves stock money and blocks unaccounted return and refund paths', function () {
     $user = User::factory()->create();
@@ -26,7 +27,7 @@ test('a paid sale preserves stock money and blocks unaccounted return and refund
     $customer = Customer::factory()->create();
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create(['cost' => '8.0000', 'price' => '20.0000']);
-    InventoryLevel::query()->create([
+    $level = InventoryLevel::query()->create([
         'warehouse_id' => $warehouse->id,
         'product_variant_id' => $variant->id,
         'quantity' => '10.0000',
@@ -34,6 +35,7 @@ test('a paid sale preserves stock money and blocks unaccounted return and refund
         'valuation_value' => '80.0000',
         'valuation_currency_code' => 'USD',
     ]);
+    ValuedInventoryFixture::attach($level);
 
     $invoice = app(InvoiceCreationService::class)->createSale(
         $customer,
@@ -115,7 +117,8 @@ test('overpayments and excessive return quantities are rejected atomically', fun
     $paymentContext = PaymentIntegrationTestContext::configure($user);
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create();
-    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
+    $level = InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
+    ValuedInventoryFixture::attach($level);
     $invoice = app(InvoiceCreationService::class)->createSale(
         Customer::factory()->create(),
         $warehouse,
@@ -142,7 +145,8 @@ test('cancelling an unpaid posted sale reverses stock exactly once', function ()
     SalesInvoiceAccountingTestContext::configure($user);
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create();
-    InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
+    $level = InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
+    ValuedInventoryFixture::attach($level);
     $invoice = app(InvoiceCreationService::class)->createSale(
         Customer::factory()->create(),
         $warehouse,
@@ -171,7 +175,8 @@ test('document discounts are allocated deterministically before profit is frozen
     $second = ProductVariant::factory()->create(['cost' => '8.0000']);
 
     foreach ([$first, $second] as $variant) {
-        InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
+        $level = InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id, 'quantity' => '5.0000', 'valuation_quantity' => '5.0000', 'valuation_value' => bcmul((string) $variant->effectiveCost(), '5.0000', 4), 'valuation_currency_code' => 'USD']);
+        ValuedInventoryFixture::attach($level);
     }
 
     $invoice = app(InvoiceCreationService::class)->createSale(

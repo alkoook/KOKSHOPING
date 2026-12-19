@@ -209,14 +209,14 @@ it('posts and safely cancels repeated purchase lines with historical line costs'
 
     expect($invoice->status)->toBe(DocumentStatus::Posted)
         ->and($invoice->items->pluck('unit_cost')->all())->toBe(['8.0000', '9.0000'])
-        ->and($variant->fresh()->cost)->toBe('8.5000')
+        ->and($variant->fresh()->cost)->toBe('9.0000')
         ->and(bccomp((string) $invoice->posting_cost_snapshot['variants'][(string) $variant->id]['before'], '5.0000', 4))->toBe(0)
-        ->and($invoice->posting_cost_snapshot['variants'][(string) $variant->id]['after'])->toBe('8.5000')
+        ->and($invoice->posting_cost_snapshot['variants'][(string) $variant->id]['after'])->toBe('9.0000')
         ->and($level->fresh()->quantity)->toBe('2.0000');
 
     app(PurchaseInvoiceService::class)->cancel($invoice, $actor, 'Cancel duplicate line test');
 
     expect($invoice->fresh()->status)->toBe(DocumentStatus::Cancelled)
-        ->and($variant->fresh()->cost)->toBe('5.0000')
+        ->and($variant->fresh()->cost)->toBeNull()
         ->and($level->fresh()->quantity)->toBe('0.0000');
 });

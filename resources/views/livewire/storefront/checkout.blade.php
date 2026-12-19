@@ -2,6 +2,7 @@
     <header class="store-checkout-header"><div><h1>إتمام الطلب</h1><p>اختر التوصيل وأدخل بياناتك الأساسية، ثم حدّد طريقة الدفع.</p></div></header>
     @error('checkout')<div class="store-alert store-alert-danger" role="alert">{{ $message }}</div>@enderror
     @if($readinessBlockers !== [])<div class="store-alert store-alert-danger" role="alert">{{ __('setup.errors.checkout') }}</div>@endif
+    @if($hasUnpricedItems)<div class="store-alert store-alert-danger" role="alert">أحد منتجات السلة غير مسعّر بعملة المتجر الحالية. احذفه قبل إتمام الطلب.</div>@endif
     <form id="store-checkout-form" wire:submit="submit" class="store-checkout-layout">
         <div class="store-checkout-form">
             <section class="store-checkout-section"><div class="store-checkout-number">1</div><div class="flex-1 space-y-5"><h2>بيانات العميل</h2><div class="grid gap-4 sm:grid-cols-2">
