@@ -10,6 +10,7 @@ use App\Enums\ProductType;
 use App\Enums\SypDenomination;
 use App\Jobs\SendTelegramMessage;
 use App\Models\Account;
+use App\Models\AccountingConfiguration;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\DeliveryCompany;
@@ -35,15 +36,33 @@ use App\Services\PurchaseInvoiceService;
 use App\Services\SalesInvoiceService;
 use App\Services\StorefrontOrderService;
 use App\Services\TreasuryService;
+use App\Services\TelegramService;
 use Illuminate\Database\Seeder;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Ramsey\Uuid\Uuid;
 use RuntimeException;
 
 class QuickDemoSeeder extends Seeder
 {
     private const PREFIX = 'KOKILO-QUICK-DEMO-';
+
+    private const TRANSACTION_TABLES = [
+        'orders', 'order_items', 'order_status_histories', 'payment_attempts',
+        'sales_invoices', 'sales_invoice_items', 'sales_returns', 'sales_return_items',
+        'purchase_invoices', 'purchase_invoice_items', 'purchase_returns', 'purchase_return_items',
+        'payments', 'settlement_payments', 'payment_allocations', 'open_items',
+        'journal_entries', 'journal_entry_lines', 'treasury_movements',
+        'inventory_levels', 'stock_movements', 'inventory_openings', 'inventory_cost_layers',
+        'inventory_layer_allocations', 'inventory_inspections', 'expenses', 'expense_attachments',
+        'supplier_procurements', 'supplier_quantity_reservations', 'delivery_batches',
+        'delivery_assignments', 'courier_settlements', 'courier_financial_adjustments',
+        'delivery_company_collections', 'delivery_company_settlements',
+        'delivery_company_settlement_allocations', 'exchange_rates',
+    ];
 
     public function run(): void
     {
@@ -55,13 +74,47 @@ class QuickDemoSeeder extends Seeder
             throw new RuntimeException('البذرة التجريبية تتطلب بيئة local/testing وقاعدة MariaDB اختبارية معزولة على الجهاز المحلي.');
         }
 
-        $queueManager = Queue::getFacadeRoot();
-        Queue::fake([SendTelegramMessage::class]);
-        try {
-            $this->call(DatabaseSeeder::class);
+        $this->call(DatabaseSeeder::class);
+        $actor = User::query()->where('email', config('kokshoping.admin.email'))->firstOrFail();
+        $this->seedDemo($actor);
 
-            DB::transaction(function (): void {
-                $actor = User::query()->where('email', config('kokshoping.admin.email'))->firstOrFail();
+        $this->command?->info('العرض: 1000 SYP جديدة = 1 USD. تمويل موثق للمدفوعات فقط: 95 USD و12000 SYP مقابل رأس المال، وليس رصيداً مخفياً.');
+    }
+
+    public function seedApprovedProduction(User $actor): void
+    {
+        if (! app()->isProduction() || ! app()->isDownForMaintenance() || ! $actor->is_active
+            || ! $actor->hasRole('Super Admin') || ! $actor->can('accounting.configuration.manage')) {
+            throw new RuntimeException('يتطلب العرض الإنتاجي وضع الصيانة ومديراً أعلى نشطاً ومصرحاً له.');
+        }
+
+        $this->seedDemo($actor, requireEmptyTransactions: true);
+    }
+
+    private function seedDemo(User $actor, bool $requireEmptyTransactions = false): void
+    {
+        $telegram = app(TelegramService::class);
+        $http = Http::getFacadeRoot();
+        app()->instance(TelegramService::class, new class extends TelegramService
+        {
+            public function enabledFor(string $event): bool
+            {
+                return false;
+            }
+
+            public function send(string $message): void
+            {
+                throw new RuntimeException('الإرسال الخارجي معطّل أثناء إنشاء بيانات العرض.');
+            }
+        });
+        Http::swap((new HttpFactory)->preventStrayRequests());
+
+        try {
+            Queue::fake([SendTelegramMessage::class]);
+            DB::transaction(function () use ($actor, $requireEmptyTransactions): void {
+                if ($requireEmptyTransactions) {
+                    $this->assertProductionDatabaseIsEmpty();
+                }
                 if (! $actor->hasRole('Super Admin')) {
                     throw new RuntimeException('يلزم مدير أعلى مخوّل؛ لم تُغيّر الصلاحيات القائمة.');
                 }
@@ -161,12 +214,30 @@ class QuickDemoSeeder extends Seeder
                     }
                 }
                 $this->assertComplete();
-            }, attempts: 3);
+                }, attempts: 3);
+            });
         } finally {
-            Queue::swap($queueManager);
+            app()->instance(TelegramService::class, $telegram);
+            Http::swap($http);
+        }
+    }
+
+    private function assertProductionDatabaseIsEmpty(): void
+    {
+        $configuration = AccountingConfiguration::query()->lockForUpdate()->first();
+        if ($configuration === null || $configuration->activated_at === null || $configuration->functional_currency_code !== 'USD') {
+            throw new RuntimeException('فعّل المحاسبة بعملة USD وفترة مالية مفتوحة عبر التهيئة الإنتاجية قبل بيانات العرض.');
         }
 
-        $this->command?->info('العرض: 1000 SYP جديدة = 1 USD. تمويل موثق للمدفوعات فقط: 95 USD و12000 SYP مقابل رأس المال، وليس رصيداً مخفياً.');
+        foreach (self::TRANSACTION_TABLES as $table) {
+            if (! Schema::hasTable($table) || DB::table($table)->exists()) {
+                throw new RuntimeException('قاعدة المعاملات ليست فارغة أو ترحيلاتها غير مكتملة: '.$table.'. لم تُضف بيانات عرض.');
+            }
+        }
+
+        if (TreasuryAccount::query()->where('balance', '!=', '0')->orWhere('functional_balance', '!=', '0')->exists()) {
+            throw new RuntimeException('توجد أرصدة خزائن؛ لا يمكن إضافة تمويل العرض إلى أرصدة حقيقية.');
+        }
     }
 
     private function product(string $slug, string $name, string $sku, string $price, string $priceSyp, Category $category, Unit $unit): ProductVariant
