@@ -6,6 +6,7 @@ use App\Livewire\Admin\SalesInvoices\Form;
 use App\Models\Attribute;
 use App\Models\AttributeOption;
 use App\Models\InventoryLevel;
+use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
@@ -44,6 +45,32 @@ it('looks up active variants by name, SKU, barcode and variant attribute', funct
         ->and($lookup->search('LOOKUP-123')->modelKeys())->toContain($variant->id)
         ->and($lookup->search('Midnight Blue')->modelKeys())->toContain($variant->id)
         ->and($lookup->findByScannedCode('LOOKUP-123')->is($variant))->toBeTrue();
+});
+
+it('adds an exact scanned barcode before a highlighted search result and preserves existing sale lines', function (): void {
+    $actor = User::factory()->create();
+    SalesInvoiceAccountingTestContext::configure($actor);
+    $first = ProductVariant::factory()->for(Product::factory()->create(['name' => 'Keyboard product']))->create(['barcode' => 'KEYBOARD-ONE', 'sku' => 'KB-ONE']);
+    $second = ProductVariant::factory()->for(Product::factory()->create(['name' => 'Keyboard product']))->create(['barcode' => 'KEYBOARD-TWO', 'sku' => 'KB-TWO']);
+
+    Livewire::actingAs($actor)->test(Form::class)
+        ->call('submitProductSearch', 'Keyboard product', 1)
+        ->assertSet('lines.0.variant_id', $second->id)
+        ->call('submitProductSearch', 'KEYBOARD-ONE', 1)
+        ->assertSet('lines.1.variant_id', $first->id)
+        ->assertSet('variantSearch', '')
+        ->call('submitProductSearch', 'KEYBOARD-ONE', 0)
+        ->assertSet('lines.1.quantity', '2.0000');
+});
+
+it('keeps purchase lines unchanged when a keyboard search has no matching variant', function (): void {
+    $actor = User::factory()->create();
+    PurchaseInvoiceAccountingTestContext::configure($actor);
+
+    Livewire::actingAs($actor)->test(App\Livewire\Admin\PurchaseInvoices\Form::class)
+        ->call('submitProductSearch', 'NOT-A-BARCODE', 0)
+        ->assertHasErrors(['variantSearch'])
+        ->assertSet('lines', []);
 });
 
 it('scans sales items into draft lines without changing inventory and preserves distinct prices', function (): void {

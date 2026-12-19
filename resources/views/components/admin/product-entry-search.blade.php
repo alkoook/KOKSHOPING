@@ -1,0 +1,18 @@
+@props(['variants', 'currency', 'priceMode' => 'sale'])
+
+<div class="sticky top-20 z-30 max-w-2xl rounded-xl border border-[var(--kok-border)] bg-[var(--kok-surface)] p-3 shadow-lg" x-data="{ open: false, dismissed: false, selected: 0, busy: false, move(direction) { const count = this.$refs.results?.querySelectorAll('[data-product-result]').length || 0; if (!count) return; this.open = true; this.selected = (this.selected + direction + count) % count; this.$nextTick(() => this.$refs.results?.querySelectorAll('[data-product-result]')[this.selected]?.scrollIntoView({ block: 'nearest' })) }, async submit() { if (this.busy || !this.$refs.search.value.trim()) return; this.busy = true; try { await $wire.submitProductSearch(this.$refs.search.value, this.selected); } finally { this.busy = false } } }" x-effect="if ($wire.variantSearch && !dismissed) open = true" x-on:product-entry-added.window="open = false; dismissed = true; selected = 0; $nextTick(() => { $refs.search.focus({ preventScroll: true }); $el.scrollIntoView({ block: 'nearest', behavior: 'instant' }) })" x-init="$nextTick(() => $refs.search.focus({ preventScroll: true }))">
+    <label class="kok-field"><span class="kok-label">بحث سريع بالاسم أو SKU أو الباركود</span>
+        <input x-ref="search" wire:model.live.debounce.250ms="variantSearch" x-on:input="open = true; dismissed = false; selected = 0" x-on:focus="if ($refs.search.value.trim()) open = true" x-on:keydown.arrow-down.prevent="move(1)" x-on:keydown.arrow-up.prevent="move(-1)" x-on:keydown.enter.prevent.stop="submit()" x-on:keydown.escape.prevent.stop="open = false; dismissed = true" class="kok-input" autocomplete="off" aria-autocomplete="list" aria-controls="invoice-product-results" x-bind:aria-expanded="open && $refs.search.value.trim().length > 0" placeholder="ابحث ثم استخدم الأسهم وEnter للإضافة">
+    </label>
+    @error('variantSearch')<p class="mt-2 text-xs text-red-600" role="alert">{{ $message }}</p>@enderror
+    <div x-ref="results" x-show="open && $refs.search.value.trim().length > 0" x-cloak id="invoice-product-results" role="listbox" class="absolute inset-x-0 top-full z-40 mt-1 max-h-72 overflow-y-auto rounded-xl border border-[var(--kok-border)] bg-[var(--kok-surface)] p-2 shadow-xl">
+        @forelse($variants as $index => $variant)
+            <button type="button" role="option" data-product-result wire:key="entry-result-{{ $variant->id }}" wire:click="addVariant({{ $variant->id }})" x-bind:aria-selected="selected === {{ $index }}" x-bind:class="selected === {{ $index }} ? 'bg-[var(--kok-surface-2)] ring-1 ring-[var(--kok-accent)]' : ''" x-on:mouseenter="selected = {{ $index }}" class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-start hover:bg-[var(--kok-surface-2)] focus-visible:outline-2 focus-visible:outline-[var(--kok-accent)]">
+                <span><strong>{{ $variant->product->name }}</strong><small class="block text-[var(--kok-muted)]">{{ $variant->options->map(fn ($option) => $option->attribute->name.': '.$option->label)->join('، ') }}</small><small class="block text-[var(--kok-muted)]" dir="ltr">{{ $variant->sku }}{{ $variant->barcode ? ' · '.$variant->barcode : '' }}</small></span>
+                <span dir="ltr" class="shrink-0 text-xs">{{ number_format((float) ($priceMode === 'purchase' ? $variant->effectiveCost() : $variant->effectivePrice($currency)), 2) }} {{ $currency }}</span>
+            </button>
+        @empty
+            <p class="p-3 text-sm text-[var(--kok-muted)]">لا توجد نتائج. أدخل باركوداً كاملاً ثم اضغط Enter.</p>
+        @endforelse
+    </div>
+</div>

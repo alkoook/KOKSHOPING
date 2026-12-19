@@ -63,6 +63,11 @@ return new class extends Migration
             $table->timestamp('reported_at')->nullable();
             $table->timestamp('confirmed_at')->nullable();
             $table->timestamp('rescheduled_for')->nullable();
+            $table->timestamp('parcel_received_at')->nullable();
+            $table->string('parcel_condition', 20)->nullable();
+            $table->text('parcel_inspection_notes')->nullable();
+            $table->timestamp('parcel_inspected_at')->nullable();
+            $table->foreignId('parcel_inspected_by')->nullable()->constrained('users')->nullOnDelete();
             $table->decimal('reported_amount', 20, 4)->nullable();
             $table->string('reported_currency', 3)->nullable();
             $table->string('reported_denomination', 10)->nullable();
@@ -73,6 +78,7 @@ return new class extends Migration
             $table->timestamps();
             $table->index(['courier_id', 'status']);
             $table->index(['delivery_batch_id', 'status']);
+            $table->index(['status', 'parcel_received_at']);
         });
 
         Schema::create('courier_settlements', function (Blueprint $table) {

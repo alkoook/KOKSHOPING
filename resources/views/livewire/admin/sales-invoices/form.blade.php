@@ -34,28 +34,7 @@
                 <h2 class="font-black">بنود الفاتورة</h2>
                 <p class="text-xs text-[var(--kok-muted)]">ابحث بالاسم أو SKU أو الباركود. تظهر أول 20 نتيجة فقط.</p>
             </div>
-            <div class="relative max-w-2xl">
-                <div class="mb-3 flex gap-2">
-                    <input wire:model="barcodeInput" wire:keydown.enter.prevent="scanBarcode" autofocus inputmode="none" dir="ltr" class="kok-input min-w-0 flex-1" placeholder="Scan barcode / enter SKU" autocomplete="off">
-                    <button type="button" wire:click="scanBarcode" class="kok-btn kok-btn-primary">Scan / Add</button>
-                </div>
-                @error('barcodeInput')<span class="mb-2 block text-xs text-red-600">{{ $message }}</span>@enderror
-                <input wire:model.live.debounce.300ms="variantSearch" class="kok-input" placeholder="ابحث عن منتج أو SKU…" autocomplete="off">
-                @error('variantSearch')<span class="text-xs text-red-600">{{ $message }}</span>@enderror
-                @if($variantSearch !== '')
-                    <div class="absolute inset-x-0 top-full z-20 mt-2 max-h-72 overflow-y-auto rounded-xl border bg-[var(--kok-surface)] p-2 shadow-xl">
-                        @forelse($variants as $variant)
-                            <button type="button" wire:click="addVariant({{ $variant->id }})" class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-start hover:bg-[var(--kok-surface-2)]">
-                                <span><strong>{{ $variant->product->name }}</strong><small class="block text-[var(--kok-muted)]">{{ $variant->options->map(fn ($option) => $option->attribute->name.': '.$option->label)->join(', ') }}</small><small class="block text-[var(--kok-muted)]" dir="ltr">{{ $variant->sku }}{{ $variant->barcode ? ' · '.$variant->barcode : '' }}</small></span>
-                                <span dir="ltr">{{ number_format((float) $variant->effectivePrice(), 2) }} {{ $currency }}</span>
-                            </button>
-                        @empty
-                            <p class="p-3 text-sm text-[var(--kok-muted)]">لا توجد نتائج.</p>
-                        @endforelse
-                    </div>
-                @endif
-            </div>
-
+            <x-admin.product-entry-search :variants="$variants" :currency="$currency" price-mode="sale" />
             <div class="mt-5 overflow-x-auto">
                 <table class="kok-table min-w-[760px]">
                     <thead><tr><th>الصنف</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th><th></th></tr></thead>

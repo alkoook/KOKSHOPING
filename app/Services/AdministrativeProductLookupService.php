@@ -15,7 +15,7 @@ class AdministrativeProductLookupService
         $term = trim($term);
 
         return ProductVariant::query()
-            ->with(['product:id,name,price,cost', 'options.attribute'])
+            ->with(['product:id,name,price,price_syp,cost', 'options.attribute'])
             ->where('is_active', true)
             ->when($term !== '', function (Builder $query) use ($term): void {
                 $like = '%'.$term.'%';
@@ -46,13 +46,13 @@ class AdministrativeProductLookupService
         }
 
         $variant = ProductVariant::query()
-            ->with(['product:id,name,price,cost', 'options.attribute'])
+            ->with(['product:id,name,price,price_syp,cost', 'options.attribute'])
             ->where('is_active', true)
             ->where('barcode', $code)
             ->first();
 
         $variant ??= ProductVariant::query()
-            ->with(['product:id,name,price,cost', 'options.attribute'])
+            ->with(['product:id,name,price,price_syp,cost', 'options.attribute'])
             ->where('is_active', true)
             ->where('sku', $code)
             ->first();
@@ -62,5 +62,21 @@ class AdministrativeProductLookupService
         }
 
         return $variant;
+    }
+
+    public function findExactCode(string $code): ?ProductVariant
+    {
+        $code = trim($code);
+
+        if ($code === '' || mb_strlen($code) > 255) {
+            return null;
+        }
+
+        return ProductVariant::query()
+            ->with(['product', 'options.attribute'])
+            ->where('is_active', true)
+            ->where(fn (Builder $query): Builder => $query->where('barcode', $code)->orWhere('sku', $code))
+            ->orderByRaw('CASE WHEN barcode = ? THEN 0 ELSE 1 END', [$code])
+            ->first();
     }
 }

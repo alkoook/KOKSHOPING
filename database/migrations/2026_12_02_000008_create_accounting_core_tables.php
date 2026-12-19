@@ -36,6 +36,10 @@ return new class extends Migration
             $table->string('status', 20)->default('open');
             $table->foreignId('closed_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('closed_at')->nullable();
+            $table->timestamp('revalued_at')->nullable();
+            $table->foreignId('revalued_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->unsignedBigInteger('revaluation_journal_entry_id')->nullable();
+            $table->unsignedBigInteger('revaluation_rate_version_id')->nullable();
             $table->timestamps();
 
             $table->index(['starts_on', 'ends_on', 'status']);
@@ -95,6 +99,10 @@ return new class extends Migration
             $table->foreign('exchange_rate_quote_currency_code')->references('code')->on('currencies')->restrictOnDelete();
         });
 
+        Schema::table('financial_periods', function (Blueprint $table): void {
+            $table->foreign('revaluation_journal_entry_id')->references('id')->on('journal_entries')->restrictOnDelete();
+        });
+
         Schema::create('accounting_account_mappings', function (Blueprint $table): void {
             $table->id();
             $table->string('purpose', 60)->unique();
@@ -110,6 +118,9 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('accounting_account_mappings');
+        Schema::table('financial_periods', function (Blueprint $table): void {
+            $table->dropForeign(['revaluation_journal_entry_id']);
+        });
         Schema::dropIfExists('journal_entry_lines');
         Schema::dropIfExists('journal_entries');
         Schema::dropIfExists('financial_periods');

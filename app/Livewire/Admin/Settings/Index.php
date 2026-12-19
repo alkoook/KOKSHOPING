@@ -75,6 +75,13 @@ class Index extends Component
     /** @var array<string, string> */
     public array $storeInfo = [];
 
+    /** @var array<string, array{url:string, enabled:string}> */
+    public array $social = [];
+
+    public string $socialWhatsAppPhone = '';
+
+    public string $socialWhatsAppMessage = '';
+
     public mixed $primaryLogoUpload = null;
 
     public mixed $darkLogoUpload = null;
@@ -109,6 +116,9 @@ class Index extends Component
             'brand.color.primary', 'brand.color.blue', 'brand.color.navy', 'brand.color.light_indigo', 'brand.color.white',
             'store.legal_name', 'store.phone', 'store.whatsapp', 'store.email', 'store.country', 'store.city',
             'store.address', 'store.working_hours', 'store.registration_number', 'storefront.contact_phone',
+            ...array_map(fn (string $platform): string => 'social.'.$platform.'.url', ['facebook', 'instagram', 'telegram', 'whatsapp', 'x', 'tiktok', 'youtube']),
+            ...array_map(fn (string $platform): string => 'social.'.$platform.'.enabled', ['facebook', 'instagram', 'telegram', 'whatsapp', 'x', 'tiktok', 'youtube']),
+            'social.whatsapp.phone', 'social.whatsapp.message',
             'storefront.contact_address', ...array_values($settings->assetSettingKeys()),
             'invoice.logo_path', 'invoice.alternate_logo_path', 'invoice.signature_path', 'invoice.stamp_path',
             'invoice.seller_name', 'invoice.seller_address', 'invoice.seller_phone', 'invoice.seller_email', 'invoice.seller_registration',
@@ -149,6 +159,14 @@ class Index extends Component
             'working_hours' => (string) ($values['store.working_hours'] ?? ''),
             'registration_number' => (string) ($values['store.registration_number'] ?? ''),
         ];
+        foreach (['facebook', 'instagram', 'telegram', 'whatsapp', 'x', 'tiktok', 'youtube'] as $platform) {
+            $this->social[$platform] = [
+                'url' => (string) ($values['social.'.$platform.'.url'] ?? ''),
+                'enabled' => (string) ($values['social.'.$platform.'.enabled'] ?? '0'),
+            ];
+        }
+        $this->socialWhatsAppPhone = (string) ($values['social.whatsapp.phone'] ?? '');
+        $this->socialWhatsAppMessage = (string) ($values['social.whatsapp.message'] ?? '');
         $this->invoiceSettings = [
             'seller_name' => (string) ($values['invoice.seller_name'] ?? $values['store.legal_name'] ?? ''),
             'seller_address' => (string) ($values['invoice.seller_address'] ?? $values['store.address'] ?? ''),
@@ -217,6 +235,11 @@ class Index extends Component
             'storeInfo.legal_name' => ['nullable', 'string', 'max:255'],
             'storeInfo.phone' => ['nullable', 'string', 'max:40'],
             'storeInfo.whatsapp' => ['nullable', 'string', 'max:40'],
+            'social' => ['required', 'array'],
+            'social.*.url' => ['nullable', 'url', 'starts_with:https://', 'max:500'],
+            'social.*.enabled' => ['required', Rule::in(['0', '1'])],
+            'socialWhatsAppPhone' => ['nullable', 'regex:/^\+?[0-9\s()-]{7,25}$/'],
+            'socialWhatsAppMessage' => ['nullable', 'string', 'max:500'],
             'storeInfo.email' => ['nullable', 'email', 'max:255'],
             'storeInfo.country' => ['nullable', 'string', 'max:120'],
             'storeInfo.city' => ['nullable', 'string', 'max:120'],
@@ -287,6 +310,8 @@ class Index extends Component
             'store.legal_name' => trim($validated['storeInfo']['legal_name'] ?? ''),
             'store.phone' => trim($validated['storeInfo']['phone'] ?? ''),
             'store.whatsapp' => trim($validated['storeInfo']['whatsapp'] ?? ''),
+            'social.whatsapp.phone' => trim($validated['socialWhatsAppPhone'] ?? ''),
+            'social.whatsapp.message' => trim($validated['socialWhatsAppMessage'] ?? ''),
             'store.email' => trim($validated['storeInfo']['email'] ?? ''),
             'store.country' => trim($validated['storeInfo']['country'] ?? ''),
             'store.city' => trim($validated['storeInfo']['city'] ?? ''),
@@ -314,6 +339,10 @@ class Index extends Component
             'invoice.thermal_margin' => $validated['invoiceSettings']['thermal_margin'],
             'invoice.thermal_font_size' => $validated['invoiceSettings']['thermal_font_size'],
         ];
+        foreach (['facebook', 'instagram', 'telegram', 'whatsapp', 'x', 'tiktok', 'youtube'] as $platform) {
+            $storeSettings['social.'.$platform.'.url'] = trim($validated['social'][$platform]['url'] ?? '');
+            $storeSettings['social.'.$platform.'.enabled'] = $validated['social'][$platform]['enabled'];
+        }
         foreach (self::STOREFRONT_KEYS as $property => $key) {
             if (in_array($property, ['contact_phone', 'contact_address'], true)) {
                 continue;

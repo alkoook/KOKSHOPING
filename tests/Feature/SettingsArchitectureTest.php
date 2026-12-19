@@ -172,6 +172,49 @@ test('the settings writer refuses unregistered keys that could contain secrets',
     ))->toThrow(InvalidArgumentException::class);
 });
 
+test('social links are saved centrally and only enabled configured links appear in the storefront', function () {
+    $user = User::factory()->create(['is_active' => true, 'locale' => 'ar', 'theme' => 'system']);
+    Gate::define('settings.manage', fn (User $candidate): bool => $candidate->is($user));
+
+    Livewire::actingAs($user)->test(Index::class)
+        ->set('social.facebook.url', 'https://www.facebook.com/kokilo')
+        ->set('social.facebook.enabled', '1')
+        ->set('social.instagram.url', 'https://www.instagram.com/kokilo')
+        ->set('social.instagram.enabled', '0')
+        ->set('social.whatsapp.enabled', '1')
+        ->set('socialWhatsAppPhone', '+963 944 123 456')
+        ->set('socialWhatsAppMessage', 'مرحباً كوكيلو')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(Setting::query()->where('key', 'social.facebook.url')->value('value'))->toBe('https://www.facebook.com/kokilo')
+        ->and(Setting::query()->where('key', 'social.whatsapp.phone')->value('value'))->toBe('+963 944 123 456');
+
+    $this->get(route('storefront.home'))
+        ->assertSee('https://www.facebook.com/kokilo')
+        ->assertSee('https://wa.me/963944123456?text=', false)
+        ->assertDontSee('https://www.instagram.com/kokilo');
+});
+
+test('social settings reject unsafe links without persisting them', function () {
+    $user = User::factory()->create(['is_active' => true, 'locale' => 'ar', 'theme' => 'system']);
+    Gate::define('settings.manage', fn (User $candidate): bool => $candidate->is($user));
+
+    Livewire::actingAs($user)->test(Index::class)
+        ->set('social.facebook.enabled', '1')
+        ->set('social.facebook.url', 'javascript:alert(1)')
+        ->call('save')
+        ->assertHasErrors(['social.facebook.url']);
+
+    Livewire::actingAs($user)->test(Index::class)
+        ->set('social.facebook.enabled', '1')
+        ->set('social.facebook.url', 'http://www.facebook.com/kokilo')
+        ->call('save')
+        ->assertHasErrors(['social.facebook.url']);
+
+    expect(Setting::query()->where('key', 'social.facebook.url')->exists())->toBeFalse();
+});
+
 test('brand and store settings save while old store values remain compatible', function () {
     $user = User::factory()->create(['is_active' => true, 'locale' => 'ar', 'theme' => 'system']);
     Gate::define('settings.manage', fn (User $candidate): bool => $candidate->is($user));

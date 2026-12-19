@@ -55,6 +55,7 @@ class Form extends Component
         $this->appendVariant($variant, $variant->effectivePrice($this->currency));
         $this->variantSearch = '';
         $this->resetErrorBag('variantSearch');
+        $this->dispatch('product-entry-added');
     }
 
     public function scanBarcode(AdministrativeProductLookupService $lookup): void
@@ -66,9 +67,33 @@ class Form extends Component
             $this->appendVariant($variant, $variant->effectivePrice($this->currency));
             $this->barcodeInput = '';
             $this->resetErrorBag('barcodeInput');
+            $this->dispatch('product-entry-added');
         } catch (DomainException $exception) {
             $this->addError('barcodeInput', UserFacingMessage::fromException($exception));
         }
+    }
+
+    public function submitProductSearch(string $term, int $highlightedIndex, AdministrativeProductLookupService $lookup): void
+    {
+        abort_unless(auth()->user()->can('sales.create'), 403);
+        $term = trim($term);
+        if ($term === '' || mb_strlen($term) > 255) {
+            $this->addError('variantSearch', 'أدخل اسم منتج أو رمز SKU أو باركود صالحاً.');
+
+            return;
+        }
+
+        $variant = $lookup->findExactCode($term) ?? $lookup->search($term)->get(max(0, $highlightedIndex));
+        if ($variant === null) {
+            $this->addError('variantSearch', 'لم يُعثر على صنف مطابق؛ راجع الاسم أو الباركود.');
+
+            return;
+        }
+
+        $this->appendVariant($variant, $variant->effectivePrice($this->currency));
+        $this->variantSearch = '';
+        $this->resetErrorBag('variantSearch');
+        $this->dispatch('product-entry-added');
     }
 
     public function removeLine(int $index): void

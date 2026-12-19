@@ -6,6 +6,22 @@
         ? $metaDescription
         : ($storefrontSettings['storefront.seo_description'] ?? $storefrontSettings['brand.description'] ?? '');
     $metaPixelId = $storefrontSettings['storefront.meta_pixel_id'] ?? null;
+    $socialLabels = ['facebook' => 'Facebook', 'instagram' => 'Instagram', 'telegram' => 'Telegram', 'whatsapp' => 'WhatsApp', 'x' => 'X', 'tiktok' => 'TikTok', 'youtube' => 'YouTube'];
+    $whatsAppPhone = preg_replace('/\D+/', '', (string) ($storefrontSettings['social.whatsapp.phone'] ?? ''));
+    $whatsAppMessage = (string) ($storefrontSettings['social.whatsapp.message'] ?? '');
+    $socialLinks = [];
+    foreach ($socialLabels as $platform => $label) {
+        if (($storefrontSettings['social.'.$platform.'.enabled'] ?? '0') !== '1') {
+            continue;
+        }
+        $url = trim((string) ($storefrontSettings['social.'.$platform.'.url'] ?? ''));
+        if ($platform === 'whatsapp' && $whatsAppPhone !== '') {
+            $url = 'https://wa.me/'.$whatsAppPhone.($whatsAppMessage !== '' ? '?text='.rawurlencode($whatsAppMessage) : '');
+        }
+        if (filter_var($url, FILTER_VALIDATE_URL) && parse_url($url, PHP_URL_SCHEME) === 'https') {
+            $socialLinks[$platform] = ['label' => $label, 'url' => $url];
+        }
+    }
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ app()->isLocale('ar') ? 'rtl' : 'ltr' }}">
@@ -35,6 +51,15 @@
             --kok-brand-white: {{ $brandColors['white'] }};
             --kok-brand-primary-dark: {{ strtoupper($brandColors['primary']) === '#4F46E5' ? '#8B8BFF' : 'color-mix(in oklab, '.$brandColors['primary'].' 42%, white)' }};
         }
+        .store-social-links { display: flex; flex-wrap: wrap; gap: .7rem; margin-block-start: 1rem; }
+        .store-social-links a { display: inline-grid; width: 2.7rem; height: 2.7rem; place-items: center; border: 1px solid var(--kok-border); border-radius: .7rem; color: var(--kok-text); transition: color .18s ease, background-color .18s ease; }
+        .store-social-links a:hover, .store-social-links a:focus-visible { background: var(--kok-surface-2); color: var(--kok-accent); }
+        .store-whatsapp-float { position: fixed; inset-inline-end: 1rem; inset-block-end: max(1rem, env(safe-area-inset-bottom)); z-index: 43; display: grid; width: 3.5rem; height: 3.5rem; place-items: center; border-radius: 50%; background: #25D366; color: #082512; box-shadow: 0 8px 22px rgba(0,0,0,.2); animation: storeWhatsAppPulse 3.6s ease-in-out infinite; }
+        .store-whatsapp-float svg { width: 1.8rem; height: 1.8rem; }
+        .store-whatsapp-float:focus-visible { outline: 3px solid #130926; outline-offset: 3px; }
+        @keyframes storeWhatsAppPulse { 50% { box-shadow: 0 8px 22px rgba(0,0,0,.2), 0 0 0 8px rgba(37,211,102,.16); } }
+        @media (max-width: 1023px) { .store-whatsapp-float { inset-block-end: calc(5.5rem + env(safe-area-inset-bottom)); } .store-whatsapp-float.is-commerce-page { inset-block-end: calc(10rem + env(safe-area-inset-bottom)); } }
+        @media (prefers-reduced-motion: reduce) { .store-whatsapp-float { animation: none; } }
     </style>
     <script>
         (() => {
@@ -228,6 +253,7 @@
                 </div>
                 @if(filled($storefrontSettings['brand.slogan.ar'] ?? null))<p>{{ $storefrontSettings['brand.slogan.ar'] }}</p>@endif
                 <p>{{ filled($storefrontSettings['storefront.footer_text'] ?? null) ? $storefrontSettings['storefront.footer_text'] : ($storefrontSettings['brand.description'] ?? '') }}</p>
+                @if($socialLinks !== [])<nav class="store-social-links" aria-label="التواصل الاجتماعي">@foreach($socialLinks as $platform => $link)<a href="{{ $link['url'] }}" target="_blank" rel="noopener noreferrer" aria-label="{{ $link['label'] }}"><x-storefront.social-icon :name="$platform" /></a>@endforeach</nav>@endif
             </section>
             <section><h2>تسوق</h2><div class="store-footer-links">@foreach($navigationCategories->take(5) as $navigationCategory)<a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate>{{ $navigationCategory->name }}</a>@endforeach</div></section>
             <section><h2>المساعدة</h2><div class="store-footer-links"><a href="{{ route('storefront.tracking') }}" wire:navigate>تتبع الطلب</a>@foreach(['delivery' => 'معلومات التوصيل', 'returns' => 'سياسة الإرجاع', 'privacy' => 'الخصوصية', 'terms' => 'الشروط'] as $pageSlug => $pageLabel)@if(filled($storefrontSettings['storefront.page.'.$pageSlug] ?? null))<a href="{{ route('storefront.pages.show', $pageSlug) }}" wire:navigate>{{ $pageLabel }}</a>@endif @endforeach</div></section>
@@ -245,6 +271,7 @@
         </div>
         <div class="store-shell store-footer-bottom"><span>© {{ now()->year }} {{ $storefrontBrandName }}</span><a href="{{ route('storefront.tracking') }}" wire:navigate>تتبّع طلبك <x-storefront.icon name="arrow" /></a></div>
     </footer>
+    @if(isset($socialLinks['whatsapp']))<a href="{{ $socialLinks['whatsapp']['url'] }}" target="_blank" rel="noopener noreferrer" title="تواصل معنا عبر واتساب" aria-label="تواصل معنا عبر واتساب" @class(['store-whatsapp-float', 'is-commerce-page' => request()->routeIs('storefront.products.show', 'storefront.cart', 'storefront.checkout')])><x-storefront.social-icon name="whatsapp" /></a>@endif
     @unless(request()->routeIs('storefront.checkout'))
         <nav class="store-bottom-nav" aria-label="تنقل المتجر" x-data="{ hidden: false, lastY: window.scrollY }" x-on:scroll.window="if (Math.abs(window.scrollY - lastY) > 8) { hidden = window.scrollY > lastY && window.scrollY > 120; lastY = window.scrollY }" x-bind:class="{ 'is-hidden': hidden }">
             <a @class(['is-active' => request()->routeIs('storefront.home')]) href="{{ route('storefront.home') }}" wire:navigate @if(request()->routeIs('storefront.home')) aria-current="page" @endif><x-storefront.icon name="home" /><span>الرئيسية</span></a>

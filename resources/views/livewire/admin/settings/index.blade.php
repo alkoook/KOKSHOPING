@@ -2,7 +2,7 @@
     <x-page-header title="الإعدادات" description="إدارة إعدادات المنصة والمتجر العام من مكان واحد." />
 
     <nav class="admin-settings-tabs kok-card flex gap-2 p-2" aria-label="أقسام الإعدادات" x-data="{ active: 'general', go(id) { this.active = id; document.getElementById(id)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' }) }, sync() { const sections = [...document.querySelectorAll('.admin-settings-page section[id]')]; this.active = [...sections].reverse().find(section => section.getBoundingClientRect().top <= 165)?.id || 'general' } }" x-on:scroll.window.throttle.100ms="sync()" x-init="sync()">
-        @foreach(['general' => 'عام', 'storefront' => 'واجهة المتجر', 'branding' => 'الهوية', 'payments' => 'المدفوعات', 'notifications' => 'الإشعارات', 'telegram-settings' => 'Telegram', 'printing' => 'الفواتير والطباعة', 'marketing' => 'التسويق'] as $anchor => $label)
+        @foreach(['general' => 'عام', 'storefront' => 'واجهة المتجر', 'branding' => 'الهوية', 'payments' => 'المدفوعات', 'social' => 'التواصل الاجتماعي', 'notifications' => 'الإشعارات', 'telegram-settings' => 'Telegram', 'printing' => 'الفواتير والطباعة', 'marketing' => 'التسويق'] as $anchor => $label)
             <button type="button" class="kok-btn kok-btn-secondary text-xs" x-on:click="go(@js($anchor))" x-bind:class="{ 'is-active': active === @js($anchor) }" x-bind:aria-current="active === @js($anchor) ? 'location' : null">{{ $label }}</button>
         @endforeach
     </nav>
@@ -182,6 +182,24 @@
             @foreach(['show_logo' => 'إظهار الشعار', 'show_seller' => 'إظهار بيانات البائع', 'show_customer' => 'إظهار بيانات العميل / المورد', 'show_tax_registration' => 'إظهار رقم التسجيل', 'show_signature_stamp' => 'إظهار التوقيع والختم'] as $key => $label)
                 <label class="flex items-center gap-3 rounded-xl border border-[var(--kok-border)] p-3 text-sm"><input type="checkbox" value="1" wire:model="invoiceSettings.{{ $key }}" class="rounded border-[var(--kok-border)] text-indigo-600 focus:ring-indigo-500"><span>{{ $label }}</span></label>
             @endforeach
+        </section>
+
+        <section id="social" class="kok-card space-y-5 p-5" aria-labelledby="social-settings-title">
+            <div><h2 id="social-settings-title" class="font-black">التواصل الاجتماعي</h2><p class="mt-1 text-sm text-[var(--kok-muted)]">تظهر الروابط المفعّلة والمهيأة فقط في تذييل المتجر.</p></div>
+            <div class="grid gap-4 md:grid-cols-2">
+                @foreach(['facebook' => 'Facebook', 'instagram' => 'Instagram', 'telegram' => 'Telegram', 'whatsapp' => 'WhatsApp', 'x' => 'X', 'tiktok' => 'TikTok', 'youtube' => 'YouTube'] as $platform => $label)
+                    <div class="rounded-xl border border-[var(--kok-border)] p-4" wire:key="social-setting-{{ $platform }}">
+                        <div class="flex items-center gap-3 text-sm font-semibold"><x-storefront.social-icon :name="$platform" class="h-5 w-5" /><span>{{ $label }}</span><label class="ms-auto"><span class="sr-only">حالة {{ $label }}</span><select wire:model="social.{{ $platform }}.enabled" class="kok-input"><option value="0">معطّل</option><option value="1">مفعّل</option></select></label></div>
+                        <label class="kok-field mt-3"><span class="kok-label">رابط {{ $label }}</span><input type="url" wire:model="social.{{ $platform }}.url" dir="ltr" class="kok-input" placeholder="https://" autocomplete="url"></label>
+                        @error('social.'.$platform.'.url')<small class="text-red-600">أدخل رابطاً آمناً يبدأ بـ https://.</small>@enderror
+                    </div>
+                @endforeach
+            </div>
+            <div class="grid gap-4 md:grid-cols-2">
+                <label class="kok-field"><span class="kok-label">رقم واتساب الدولي</span><input type="tel" wire:model="socialWhatsAppPhone" dir="ltr" class="kok-input" placeholder="+963..."></label>
+                <label class="kok-field"><span class="kok-label">الرسالة الافتراضية</span><input wire:model="socialWhatsAppMessage" class="kok-input" placeholder="مرحباً، أود الاستفسار عن..."></label>
+                @error('socialWhatsAppPhone')<small class="text-red-600">أدخل رقم هاتف دولياً صحيحاً.</small>@enderror
+            </div>
         </section>
 
         <div class="flex flex-wrap items-center justify-between gap-3">

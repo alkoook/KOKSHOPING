@@ -51,6 +51,13 @@ class StorefrontSettings
         'store.city',
         'store.address',
         'store.working_hours',
+        'social.facebook.url', 'social.facebook.enabled',
+        'social.instagram.url', 'social.instagram.enabled',
+        'social.telegram.url', 'social.telegram.enabled',
+        'social.whatsapp.url', 'social.whatsapp.enabled', 'social.whatsapp.phone', 'social.whatsapp.message',
+        'social.x.url', 'social.x.enabled',
+        'social.tiktok.url', 'social.tiktok.enabled',
+        'social.youtube.url', 'social.youtube.enabled',
     ];
 
     /** @var array<string, string> */
@@ -171,6 +178,14 @@ class StorefrontSettings
         'store.address' => 'store-information',
         'store.working_hours' => 'store-information',
         'store.registration_number' => 'store-information',
+        'social.facebook.url' => 'social', 'social.facebook.enabled' => 'social',
+        'social.instagram.url' => 'social', 'social.instagram.enabled' => 'social',
+        'social.telegram.url' => 'social', 'social.telegram.enabled' => 'social',
+        'social.whatsapp.url' => 'social', 'social.whatsapp.enabled' => 'social',
+        'social.whatsapp.phone' => 'social', 'social.whatsapp.message' => 'social',
+        'social.x.url' => 'social', 'social.x.enabled' => 'social',
+        'social.tiktok.url' => 'social', 'social.tiktok.enabled' => 'social',
+        'social.youtube.url' => 'social', 'social.youtube.enabled' => 'social',
     ];
 
     /** @var list<string> */
