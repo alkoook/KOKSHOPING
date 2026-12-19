@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 
-test('thermal labels only render confirmed orders for authorized administrators without changing orders', function () {
+test('thermal order receipts only render eligible orders for authorized administrators without changing orders', function () {
     $user = User::factory()->create(['is_active' => true]);
     Permission::findOrCreate('orders.view', 'web');
     $user->givePermissionTo('orders.view');
@@ -19,13 +19,13 @@ test('thermal labels only render confirmed orders for authorized administrators 
     $pending = Order::factory()->create(['status' => OrderStatus::Pending]);
 
     $this->actingAs($user)->get(route('admin.orders.labels', ['selected_ids' => [$confirmed->id]]))
-        ->assertOk()->assertSee($confirmed->order_number)->assertSee('أحمد محمد علي')->assertSee('30 × 20')
-        ->assertSee('size: 40mm 30mm')->assertSee('معاينة PDF وطباعته');
+        ->assertOk()->assertSee($confirmed->order_number)->assertSee('أحمد محمد علي')
+        ->assertSee('إيصال طلب — ليس فاتورة مالية')->assertSee('معاينة PDF وطباعته');
     $this->get(route('admin.orders.labels', ['selected_ids' => [$pending->id]]))->assertUnprocessable();
     expect($confirmed->fresh()->status)->toBe(OrderStatus::Confirmed);
 });
 
-test('thermal label PDFs use one exact 40 by 30 mm page per order without changing records', function () {
+test('thermal order PDFs use 80 mm pages and one receipt per order without changing records', function () {
     $user = User::factory()->create(['is_active' => true]);
     Permission::findOrCreate('orders.view', 'web');
     $user->givePermissionTo('orders.view');
@@ -42,15 +42,13 @@ test('thermal label PDFs use one exact 40 by 30 mm page per order without changi
         $selected = $orders->take($count);
         $response = $this->actingAs($user)->get(route('admin.orders.labels', [
             'selected_ids' => $selected->modelKeys(), 'format' => 'pdf',
-            'offset_x' => $count === 3 ? 0.5 : 0,
-            'offset_y' => $count === 3 ? 0.5 : 0,
         ]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $contents = $response->getContent();
         expect($contents)->toStartWith('%PDF-');
         expect(preg_match_all('/\/Type\s*\/Page\b/', $contents))->toBe($count);
         expect(preg_match('/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/', $contents, $box))->toBe(1);
-        expect(abs((float) $box[1] - 40 * 72 / 25.4))->toBeLessThan(0.01)
-            ->and(abs((float) $box[2] - 30 * 72 / 25.4))->toBeLessThan(0.01);
+        expect(abs((float) $box[1] - 80 * 72 / 25.4))->toBeLessThan(0.01)
+            ->and((float) $box[2])->toBeGreaterThan(40 * 72 / 25.4);
     }
 
     expect($orders->every(fn (Order $order) => $order->fresh()->status === OrderStatus::Confirmed))->toBeTrue();
@@ -58,7 +56,7 @@ test('thermal label PDFs use one exact 40 by 30 mm page per order without changi
         ->and(DB::table('payments')->count())->toBe($paymentCount);
 });
 
-test('oversized thermal label content is refused instead of being clipped', function () {
+test('long thermal receipts grow instead of clipping the address', function () {
     $user = User::factory()->create(['is_active' => true]);
     Permission::findOrCreate('orders.view', 'web');
     $user->givePermissionTo('orders.view');
@@ -70,15 +68,11 @@ test('oversized thermal label content is refused instead of being clipped', func
 
     $this->actingAs($user)->get(route('admin.orders.labels', [
         'selected_ids' => [$order->id], 'format' => 'pdf',
-    ]))->assertUnprocessable();
-    $order->update(['shipping_address' => str_repeat('ا', 100)]);
-    $this->get(route('admin.orders.labels', [
-        'selected_ids' => [$order->id], 'format' => 'pdf',
-    ]))->assertUnprocessable();
+    ]))->assertOk();
     expect($order->fresh()->status)->toBe(OrderStatus::Confirmed);
 });
 
-test('custom thermal dimensions keep their entered feed direction without swapping', function () {
+test('order receipt PDF uses a fixed 80 mm roll width', function () {
     $user = User::factory()->create(['is_active' => true]);
     Permission::findOrCreate('orders.view', 'web');
     $user->givePermissionTo('orders.view');
@@ -89,11 +83,11 @@ test('custom thermal dimensions keep their entered feed direction without swappi
     ]);
 
     $contents = $this->actingAs($user)->get(route('admin.orders.labels', [
-        'selected_ids' => [$order->id], 'format' => 'pdf', 'width' => 30, 'height' => 40,
+        'selected_ids' => [$order->id], 'format' => 'pdf',
     ]))->assertOk()->getContent();
 
     expect(preg_match('/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/', $contents, $box))->toBe(1);
-    expect((float) $box[1])->toBeLessThan((float) $box[2]);
+    expect(abs((float) $box[1] - 80 * 72 / 25.4))->toBeLessThan(0.01);
 });
 
 test('unauthorized users cannot print labels or bulk change order status', function () {

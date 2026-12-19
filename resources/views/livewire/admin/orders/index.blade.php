@@ -20,7 +20,7 @@
             @if($selectedIds !== [])<a href="{{ route('admin.orders.print', ['filters' => $this->activeFilters(), 'selected_ids' => $selectedIds]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">طباعة المحدد ({{ count($selectedIds) }})</a><button type="button" wire:click="requestExport('pdf', 'selected')" class="kok-btn kok-btn-secondary">PDF للمحدد</button><button type="button" wire:click="requestExport('xlsx', 'selected')" class="kok-btn kok-btn-secondary">XLSX للمحدد</button>@endif
             <a href="{{ route('admin.background-tasks.index') }}" wire:navigate class="kok-btn kok-btn-secondary">ملفات التصدير</a></div>
         @error('selectedIds')<p role="alert" class="text-red-600">{{ $message }}</p>@enderror
-        @if($selectedIds !== [])<a href="{{ route('admin.orders.labels', ['selected_ids' => $selectedIds]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">ملصقات الطلبات المحددة ({{ count($selectedIds) }})</a>@endif
+        @if($selectedIds !== [])<a href="{{ route('admin.orders.labels', ['selected_ids' => $selectedIds]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">طباعة إيصالات المحدد ({{ count($selectedIds) }})</a>@endif
     </section>
 
     <section class="kok-card space-y-3 p-4" aria-label="إدارة الطلبات المحددة">
@@ -49,7 +49,7 @@
                         <td dir="ltr">{{ number_format((float) $order->grand_total, 2) }} {{ $order->currency }}</td>
                         <td><span class="kok-badge" data-status="{{ $order->payment_status->value }}">{{ $order->payment_status->label() }}</span></td>
                         <td><span class="kok-badge" data-status="{{ $order->status->value }}">{{ $order->status->label() }}</span></td>
-                        <td class="space-y-1"><a href="{{ route('admin.orders.show', $order) }}" wire:navigate class="kok-btn kok-btn-secondary">إدارة الطلب</a>@if($order->status === \App\Enums\OrderStatus::Confirmed)<a href="{{ route('admin.orders.labels', ['selected_ids' => [$order->id]]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">طباعة ملصق</a>@endif</td>
+                        <td class="space-y-1"><a href="{{ route('admin.orders.show', $order) }}" wire:navigate class="kok-btn kok-btn-secondary">إدارة الطلب</a>@if(in_array($order->status, [\App\Enums\OrderStatus::Confirmed, \App\Enums\OrderStatus::Processing, \App\Enums\OrderStatus::Shipped, \App\Enums\OrderStatus::Delivered, \App\Enums\OrderStatus::FailedDelivery], true))<a href="{{ route('admin.orders.labels', ['selected_ids' => [$order->id]]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">طباعة الطلب</a>@endif</td>
                     </tr>
                 @empty
                     <tr><td colspan="8"><x-empty-state title="لا توجد طلبات" description="ستظهر الطلبات هنا عند تسجيلها." /></td></tr>

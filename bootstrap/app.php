@@ -29,11 +29,19 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (DomainException $exception, Request $request) {
+            if (app()->environment('local') && config('app.debug')) {
+                return null;
+            }
+
             $message = UserFacingMessage::fromException($exception);
 
             return $request->expectsJson() ? response()->json(['message' => $message], 422) : response($message, 422);
         });
         $exceptions->render(function (QueryException $exception, Request $request) {
+            if (app()->environment('local') && config('app.debug')) {
+                return null;
+            }
+
             $message = trans('interface.errors.operation_failed', [], 'ar');
 
             return $request->expectsJson() ? response()->json(['message' => $message], 500) : response($message, 500);

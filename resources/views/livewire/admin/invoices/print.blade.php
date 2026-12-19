@@ -9,7 +9,10 @@
         : ($assetUrls['logo'] ?? $assetUrls['alternate-logo'] ?? null);
     $logoUrl ??= asset('images/branding/KOKILO-Brand-Assets/kokilo-logo-black.png');
     $formatAmount = static function ($amount) use ($presentation): string {
-        $formatted = number_format((float) $amount, 2, '.', ',');
+        $parts = explode('.', (string) $amount, 2);
+        $integer = preg_replace('/\B(?=(\d{3})+(?!\d))/', ',', $parts[0]);
+        $fraction = rtrim($parts[1] ?? '', '0');
+        $formatted = $integer.($fraction !== '' ? '.'.$fraction : '');
 
         return $presentation['number_format'] === 'arabic'
             ? strtr($formatted, ['0' => '٠', '1' => '١', '2' => '٢', '3' => '٣', '4' => '٤', '5' => '٥', '6' => '٦', '7' => '٧', '8' => '٨', '9' => '٩', ',' => '٬', '.' => '٫'])
@@ -99,7 +102,7 @@
         @if(bccomp($invoice->shipping_total, '0', 4) !== 0)<div><span>الشحن</span><bdi dir="ltr">{{ $formatAmount($invoice->shipping_total) }}</bdi></div>@endif
         <div class="invoice-print-grand-total"><strong>الإجمالي النهائي</strong><strong dir="ltr">{{ $formatAmount($invoice->grand_total) }} {{ $invoice->currency }}</strong></div>
         <div><span>المدفوع</span><bdi dir="ltr">{{ $formatAmount($invoice->paid_total) }} {{ $invoice->currency }}</bdi></div>
-        <div><span>الرصيد المحاسبي المتبقي</span><bdi dir="ltr">@if(($documentType === 'sales' ? ($accountingSummary['receivable'] ?? null) : ($accountingOverview['payable'] ?? null)) !== null){{ $formatAmount($documentType === 'sales' ? $accountingSummary['receivable']->outstanding_amount : $accountingOverview['payable']->outstanding_amount) }} {{ $invoice->currency }}@else—@endif</bdi></div>
+        <div><span>الرصيد المتبقي</span><bdi dir="ltr">@if(($documentType === 'sales' ? ($accountingSummary['receivable'] ?? null) : ($accountingOverview['payable'] ?? null)) !== null){{ $formatAmount($documentType === 'sales' ? $accountingSummary['receivable']->outstanding_amount : $accountingOverview['payable']->outstanding_amount) }} {{ $invoice->currency }}@else—@endif</bdi></div>
         @if($documentType === 'sales')<div><span>المبلغ المسترد</span><bdi dir="ltr">{{ $formatAmount($invoice->refunded_total) }} {{ $invoice->currency }}</bdi></div>@endif
         <div><span>حالة السداد</span><strong>{{ $invoice->payment_status->label() }}</strong></div>
         @if($exchangeRateLine)

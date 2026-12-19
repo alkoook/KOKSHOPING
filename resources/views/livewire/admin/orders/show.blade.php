@@ -1,5 +1,8 @@
 <div class="space-y-6">
     <x-page-header :title="'الطلب '.$order->order_number" description="تفاصيل الطلب والدفع والحركة التشغيلية في سجل واحد.">
+        @if(in_array($order->status, [\App\Enums\OrderStatus::Confirmed, \App\Enums\OrderStatus::Processing, \App\Enums\OrderStatus::Shipped, \App\Enums\OrderStatus::Delivered, \App\Enums\OrderStatus::FailedDelivery], true))
+            @can('orders.view')<a href="{{ route('admin.orders.labels', ['selected_ids' => [$order->id]]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-primary">طباعة الطلب</a>@endcan
+        @endif
         <a href="{{ route('admin.orders.index') }}" wire:navigate class="kok-btn kok-btn-secondary">العودة للطلبات</a>
     </x-page-header>
 
