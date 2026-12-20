@@ -41,10 +41,11 @@
                     @can('orders.view') <x-nav-link :href="route('admin.orders.index')" :active="request()->routeIs('admin.orders.*')" icon="orders">الطلبات <span class="admin-nav-badge" x-data="{ count: {{ \App\Models\AdminNotification::query()->where('user_id', auth()->id())->where('kind', 'order')->whereNull('read_at')->count() }} }" x-on:kok:order-count.window="count = $event.detail.count" x-show="count > 0" x-text="count" aria-label="طلبات جديدة"></span></x-nav-link> @endcan
                     @can('sales.view') <x-nav-link :href="route('admin.sales.index')" :active="request()->routeIs('admin.sales.*')" icon="sales">المبيعات</x-nav-link> @endcan
                 </x-admin.nav-group>
-                <x-admin.nav-group name="catalog" title="المنتجات والمخزون" icon="products" :active="request()->routeIs('admin.products.*', 'admin.categories.*', 'admin.catalog.*', 'admin.promotions.*', 'admin.inventory.*')">
+                <x-admin.nav-group name="catalog" title="المنتجات والمخزون" icon="products" :active="request()->routeIs('admin.products.*', 'admin.categories.*', 'admin.catalog.*', 'admin.promotions.*', 'admin.bundles.*', 'admin.inventory.*')">
                     @can('catalog.view') <x-nav-link :href="route('admin.products.index')" :active="request()->routeIs('admin.products.*')" icon="products">المنتجات</x-nav-link> @endcan
                     @can('categories.manage') <x-nav-link :href="route('admin.categories.index')" :active="request()->routeIs('admin.categories.*')" icon="categories">التصنيفات</x-nav-link> @endcan
                     @can('promotions.manage') <x-nav-link :href="route('admin.promotions.index')" :active="request()->routeIs('admin.promotions.*')" icon="products">العروض</x-nav-link> @endcan
+                    @can('promotions.manage') <x-nav-link :href="route('admin.bundles.index')" :active="request()->routeIs('admin.bundles.*')" icon="products">الباقات</x-nav-link> @endcan
                     @canany(['brands.manage', 'attributes.manage']) <x-nav-link :href="route('admin.catalog.master-data')" :active="request()->routeIs('admin.catalog.*')" icon="catalog">بيانات الكتالوج</x-nav-link> @endcanany
                     @can('inventory.view') <x-nav-link :href="route('admin.inventory.index')" :active="request()->routeIs('admin.inventory.*')" icon="inventory">المخزون</x-nav-link> @endcan
                 </x-admin.nav-group>

@@ -7,6 +7,7 @@ use App\Enums\OrderStatus;
 use App\Enums\PartyStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Models\Bundle;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\ProductVariant;
@@ -34,23 +35,29 @@ class StorefrontOrderService
         private ShippingQuoteService $shipping,
         private StorefrontPaymentAvailability $paymentAvailability,
         private PromotionPricingService $promotions,
+        private BundleCatalogService $bundles,
     ) {}
 
     /**
      * @param  array<int, int>  $cart
+     * @param  array<int, int>  $bundles
      * @param  array{name: string, phone: string, address: string, shipping_method_id?: int, shipping_area_id?: int, alternative_phone?: string|null, region?: string, city?: string, area?: string, landmark?: string|null, notes?: string|null, payment_reference?: string|null, payment_method?: string}  $customerData
      */
-    public function place(array $cart, array $customerData, string $idempotencyKey): Order
+    public function place(array $cart, array $customerData, string $idempotencyKey, array $bundles = []): Order
     {
         try {
-            return DB::transaction(function () use ($cart, $customerData, $idempotencyKey): Order {
+            return DB::transaction(function () use ($cart, $customerData, $idempotencyKey, $bundles): Order {
                 $existingOrder = Order::query()->where('idempotency_key', $idempotencyKey)->first();
 
                 if ($existingOrder !== null) {
                     return $existingOrder->load(['items', 'paymentAttempts']);
                 }
 
-                if ($cart === [] || count($cart) > 50) {
+                if ($cart === [] && $bundles === []) {
+                    throw new DomainException('السلة فارغة أو تتجاوز الحد الأقصى للمنتجات.');
+                }
+
+                if (count($cart) + count($bundles) > 50) {
                     throw new DomainException('السلة فارغة أو تتجاوز الحد الأقصى للمنتجات.');
                 }
 
@@ -75,10 +82,34 @@ class StorefrontOrderService
                     throw new DomainException('أحد منتجات السلة لم يعد متاحاً. حدّث السلة ثم حاول مجدداً.');
                 }
 
+                ksort($bundles);
+                $bundleModels = $bundles === []
+                    ? collect()
+                    : Bundle::query()->available(now()->toDateTimeString())
+                        ->whereIn('id', array_keys($bundles))
+                        ->with(['items.variant.product', 'items.variant.options.attribute:id,name', 'items.variant.supplierAvailability'])
+                        ->lockForUpdate()
+                        ->get()
+                        ->keyBy('id');
+
+                if ($bundleModels->count() !== count($bundles)) {
+                    throw new DomainException('إحدى الباقات لم تعد متاحة. حدّث السلة ثم حاول مجدداً.');
+                }
+
                 $requiresOwnedInventory = $variants->contains(fn (ProductVariant $variant): bool => $variant->product->fulfillment_mode !== FulfillmentMode::SupplierSourced
                     && $variant->track_inventory
                     && $variant->product->track_inventory,
                 );
+                foreach ($bundleModels as $bundle) {
+                    foreach ($bundle->items as $item) {
+                        $variant = $item->variant;
+                        if ($variant->product->fulfillment_mode !== FulfillmentMode::SupplierSourced
+                            && $variant->track_inventory
+                            && $variant->product->track_inventory) {
+                            $requiresOwnedInventory = true;
+                        }
+                    }
+                }
                 $warehouse = $this->storefrontWarehouse($requiresOwnedInventory);
 
                 $normalizedPhone = $this->phones->normalize($customerData['phone']);
@@ -110,12 +141,48 @@ class StorefrontOrderService
                         'effective_unit_price' => $offer['effective_unit_price'],
                         'discount_total' => $offer['discount_total'],
                         'promotion_id' => $offer['promotion_id'],
+                        'bundle_id' => null,
+                        'bundle_quantity' => null,
                         'line_total' => $offer['line_total'],
                         'attributes_snapshot' => $variant->options->map(fn ($option): array => [
                             'attribute' => $option->attribute->name,
                             'value' => $option->label,
                         ])->values()->all(),
                     ];
+                }
+
+                foreach ($bundles as $bundleId => $quantity) {
+                    if ($quantity < 1 || $quantity > 99) {
+                        throw new DomainException('يجب أن تكون كمية كل باقة بين 1 و99.');
+                    }
+
+                    /** @var Bundle $bundle */
+                    $bundle = $bundleModels->get($bundleId);
+                    $this->bundles->assertPurchasable($bundle, $currency, $quantity);
+                    $quote = $this->bundles->quote($bundle, $quantity, $currency);
+
+                    foreach ($quote['lines'] as $line) {
+                        $variant = $line['variant'];
+                        $this->supplierFulfillment->assertCanOrder($variant, $line['quantity']);
+                        $subtotal = bcadd($subtotal, bcmul($line['original_unit_price'], $line['quantity'], 4), 4);
+                        $discountTotal = bcadd($discountTotal, $line['discount_total'], 4);
+                        $preparedLines[] = [
+                            'variant' => $variant,
+                            'quantity' => $line['quantity'],
+                            'unit_price' => $line['original_unit_price'],
+                            'original_unit_price' => $line['original_unit_price'],
+                            'effective_unit_price' => $line['effective_unit_price'],
+                            'discount_total' => $line['discount_total'],
+                            'promotion_id' => null,
+                            'bundle_id' => $bundle->id,
+                            'bundle_quantity' => (string) $quantity,
+                            'line_total' => $line['line_total'],
+                            'attributes_snapshot' => $variant->options->map(fn ($option): array => [
+                                'attribute' => $option->attribute->name,
+                                'value' => $option->label,
+                            ])->values()->all(),
+                        ];
+                    }
                 }
 
                 $paymentMethod = PaymentMethod::tryFrom($customerData['payment_method'] ?? PaymentMethod::ShamCash->value);
@@ -132,8 +199,15 @@ class StorefrontOrderService
                     throw new DomainException('يلزم مرجع تحويل Sham Cash صالح.');
                 }
 
+                $shippingUnits = $cart;
+                foreach ($bundles as $bundleId => $quantity) {
+                    foreach ($bundleModels->get($bundleId)->items as $item) {
+                        $shippingUnits[$item->product_variant_id] = ($shippingUnits[$item->product_variant_id] ?? 0) + $quantity * (int) round((float) $item->quantity);
+                    }
+                }
+
                 $shipping = isset($customerData['shipping_method_id'], $customerData['shipping_area_id'])
-                    ? $this->shipping->quote($cart, (int) $customerData['shipping_method_id'], (int) $customerData['shipping_area_id'])
+                    ? $this->shipping->quote($shippingUnits, (int) $customerData['shipping_method_id'], (int) $customerData['shipping_area_id'])
                     : null;
                 if ($shipping === null && ShippingMethod::query()->exists()) {
                     throw new DomainException('يرجى اختيار طريقة الشحن ومنطقة التوصيل.');
@@ -185,6 +259,8 @@ class StorefrontOrderService
                         'original_unit_price' => $line['original_unit_price'],
                         'effective_unit_price' => $line['effective_unit_price'],
                         'promotion_id' => $line['promotion_id'],
+                        'bundle_id' => $line['bundle_id'],
+                        'bundle_quantity' => $line['bundle_quantity'],
                         'discount_total' => $line['discount_total'],
                         'line_total' => $line['line_total'],
                         'attributes_snapshot' => $line['attributes_snapshot'],
@@ -203,6 +279,10 @@ class StorefrontOrderService
 
                 foreach (collect($preparedLines)->pluck('promotion_id')->filter()->unique() as $promotionId) {
                     Promotion::query()->whereKey($promotionId)->increment('usage_count');
+                }
+
+                foreach (array_keys($bundles) as $bundleId) {
+                    Bundle::query()->whereKey($bundleId)->increment('usage_count');
                 }
 
                 $order->statusHistory()->create([

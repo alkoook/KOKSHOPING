@@ -37,6 +37,12 @@ class Index extends Component
 
     public ?int $categoryId = null;
 
+    /** @var list<int> */
+    public array $multiProductIds = [];
+
+    /** @var list<int> */
+    public array $multiVariantIds = [];
+
     public string $discountType = 'percentage';
 
     public string $value = '';
@@ -98,6 +104,8 @@ class Index extends Component
         $this->productId = $promotion->product_id;
         $this->variantId = $promotion->product_variant_id;
         $this->categoryId = $promotion->category_id;
+        $this->multiProductIds = $promotion->products()->pluck('products.id')->map(fn ($id): int => (int) $id)->all();
+        $this->multiVariantIds = $promotion->variants()->pluck('product_variants.id')->map(fn ($id): int => (int) $id)->all();
         $this->startsAt = $promotion->starts_at?->timezone(config('app.business_timezone'))->format('Y-m-d\TH:i') ?? '';
         $this->endsAt = $promotion->ends_at?->timezone(config('app.business_timezone'))->format('Y-m-d\TH:i') ?? '';
         $this->showForm = true;
@@ -110,10 +118,14 @@ class Index extends Component
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:5000'],
             'badge' => ['nullable', 'string', 'max:80'],
-            'scope' => ['required', 'in:product,variant,category'],
+            'scope' => ['required', 'in:product,variant,category,multi'],
             'productId' => ['nullable', 'integer', Rule::exists('products', 'id')->whereNull('deleted_at')],
             'variantId' => ['nullable', 'integer', Rule::exists('product_variants', 'id')->whereNull('deleted_at')],
             'categoryId' => ['nullable', 'integer', Rule::exists('categories', 'id')->whereNull('deleted_at')],
+            'multiProductIds' => ['array', 'max:200'],
+            'multiProductIds.*' => ['integer', Rule::exists('products', 'id')->whereNull('deleted_at')],
+            'multiVariantIds' => ['array', 'max:200'],
+            'multiVariantIds.*' => ['integer', Rule::exists('product_variants', 'id')->whereNull('deleted_at')],
             'discountType' => ['required', 'in:fixed_price,percentage,fixed_amount,quantity_price'],
             'value' => ['required', 'regex:/^\d{1,10}(?:\.\d{1,4})?$/', 'gt:0'],
             'currencyCode' => [Rule::excludeIf($this->discountType === 'percentage'), 'required', Rule::exists('currencies', 'code')->where('is_active', true)],
@@ -143,7 +155,8 @@ class Index extends Component
         ]);
         if (($data['scope'] === 'product' && ! $data['productId'])
             || ($data['scope'] === 'variant' && ! $data['variantId'])
-            || ($data['scope'] === 'category' && ! $data['categoryId'])) {
+            || ($data['scope'] === 'category' && ! $data['categoryId'])
+            || ($data['scope'] === 'multi' && $data['multiProductIds'] === [] && $data['multiVariantIds'] === [])) {
             $this->addError('scope', 'اختر هدف العرض المطلوب.');
 
             return;
@@ -182,11 +195,18 @@ class Index extends Component
         if ($path) {
             $values['image_path'] = $path;
         }
-        DB::transaction(function () use ($values, $audit): void {
+        DB::transaction(function () use ($values, $audit, $data): void {
             $promotion = $this->editingId
                 ? Promotion::query()->findOrFail($this->editingId)
                 : new Promotion(['created_by' => auth()->id()]);
             $promotion->fill($values)->save();
+            if ($data['scope'] === 'multi') {
+                $promotion->products()->sync($data['multiProductIds']);
+                $promotion->variants()->sync($data['multiVariantIds']);
+            } else {
+                $promotion->products()->sync([]);
+                $promotion->variants()->sync([]);
+            }
             $audit->record($this->editingId ? 'promotion.updated' : 'promotion.created', $promotion, auth()->user(), newValues: $values, request: request());
         });
         $this->resetForm();
@@ -234,6 +254,7 @@ class Index extends Component
 
         return view('livewire.admin.promotions.index', [
             'promotions' => Promotion::query()->with(['product:id,name', 'variant:id,product_id,sku', 'category:id,name'])
+                ->withCount(['products', 'variants'])
                 ->when($this->search !== '', fn ($query) => $query->where('title', 'like', '%'.$this->search.'%'))
                 ->latest('id')->paginate(15),
             'products' => Product::query()->orderBy('name')->limit(500)->get(['id', 'name']),
@@ -245,7 +266,7 @@ class Index extends Component
 
     private function resetForm(): void
     {
-        $this->reset(['editingId', 'title', 'description', 'badge', 'productId', 'variantId', 'categoryId', 'value', 'minimumQuantity', 'usageLimit', 'priority', 'startsAt', 'endsAt', 'isActive', 'showOnHome', 'image', 'showForm']);
+        $this->reset(['editingId', 'title', 'description', 'badge', 'productId', 'variantId', 'categoryId', 'multiProductIds', 'multiVariantIds', 'value', 'minimumQuantity', 'usageLimit', 'priority', 'startsAt', 'endsAt', 'isActive', 'showOnHome', 'image', 'showForm']);
         $this->scope = 'product';
         $this->discountType = 'percentage';
         $this->minimumQuantity = 1;

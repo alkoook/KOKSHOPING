@@ -121,7 +121,7 @@ class Checkout extends Component
                 'shipping_area_id' => $validated['shippingAreaId'],
                 'payment_reference' => $validated['paymentReference'] ?? null,
                 'payment_method' => $validated['paymentMethod'],
-            ], $validated['idempotencyKey']);
+            ], $validated['idempotencyKey'], $cart->rawBundles());
         } catch (DomainException $exception) {
             $this->addError('checkout', UserFacingMessage::fromException($exception));
 
@@ -154,7 +154,7 @@ class Checkout extends Component
         $shippingFee = null;
         if ($this->shippingMethodId !== null && $this->shippingAreaId !== null) {
             try {
-                $shippingFee = $shipping->quote($cart->raw(), $this->shippingMethodId, $this->shippingAreaId)['fee'];
+                $shippingFee = $shipping->quote($cart->expandedRaw(), $this->shippingMethodId, $this->shippingAreaId)['fee'];
                 $totals['grand_total'] = bcadd($totals['grand_total'], $shippingFee, 4);
             } catch (DomainException) {
                 $shippingFee = null;
@@ -164,7 +164,8 @@ class Checkout extends Component
 
         return view('livewire.storefront.checkout', [
             'items' => $cart->items(),
-            'hasUnpricedItems' => $cart->items()->contains(fn (array $item): bool => ! $item['is_priced']),
+            'bundleItems' => $cart->bundleItems(),
+            'hasUnpricedItems' => $cart->items()->contains(fn (array $item): bool => ! $item['is_priced']) || $cart->bundleItems()->contains(fn (array $item): bool => ! $item['is_priced']),
             'totals' => $totals,
             'shippingMethods' => $methods,
             'shippingFee' => $shippingFee,

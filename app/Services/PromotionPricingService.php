@@ -6,6 +6,7 @@ use App\Models\ProductVariant;
 use App\Models\Promotion;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class PromotionPricingService
 {
@@ -18,9 +19,14 @@ class PromotionPricingService
             if ($currency === 'USD') {
                 $query->whereNotNull('compare_at_price')->whereColumn('compare_at_price', '>', 'price');
             }
+
+            $multiPromotionIds = $active()->where('scope', 'multi')->select('promotions.id');
+
             $query->orWhereIn('id', $active()->where('scope', 'product')->select('product_id'))
                 ->orWhereIn('category_id', $active()->where('scope', 'category')->select('category_id'))
-                ->orWhereHas('variants', fn (Builder $variants): Builder => $variants->whereIn('id', $active()->where('scope', 'variant')->select('product_variant_id')));
+                ->orWhereIn('id', DB::table('promotion_products')->whereIn('promotion_id', $multiPromotionIds)->select('product_id'))
+                ->orWhereHas('variants', fn (Builder $variants): Builder => $variants->whereIn('id', $active()->where('scope', 'variant')->select('product_variant_id')))
+                ->orWhereHas('variants', fn (Builder $variants): Builder => $variants->whereIn('id', DB::table('promotion_variants')->whereIn('promotion_id', $multiPromotionIds)->select('product_variant_id')));
         });
     }
 
@@ -40,7 +46,11 @@ class PromotionPricingService
             ->where(function (Builder $builder) use ($variant): void {
                 $builder->where(fn (Builder $q): Builder => $q->where('scope', 'variant')->where('product_variant_id', $variant->id))
                     ->orWhere(fn (Builder $q): Builder => $q->where('scope', 'product')->where('product_id', $variant->product_id))
-                    ->orWhere(fn (Builder $q): Builder => $q->where('scope', 'category')->where('category_id', $variant->product->category_id));
+                    ->orWhere(fn (Builder $q): Builder => $q->where('scope', 'category')->where('category_id', $variant->product->category_id))
+                    ->orWhere(fn (Builder $q): Builder => $q->where('scope', 'multi')
+                        ->where(fn (Builder $multi): Builder => $multi
+                            ->whereHas('products', fn (Builder $products): Builder => $products->whereKey($variant->product_id))
+                            ->orWhereHas('variants', fn (Builder $variants): Builder => $variants->whereKey($variant->id))));
             })->orderBy('id');
         if ($lock) {
             $query->lockForUpdate();

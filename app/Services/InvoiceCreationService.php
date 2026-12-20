@@ -71,6 +71,8 @@ class InvoiceCreationService
                     'original_unit_price' => $item->original_unit_price,
                     'effective_unit_price' => $item->effective_unit_price,
                     'promotion_id' => $item->promotion_id,
+                    'bundle_id' => $item->bundle_id,
+                    'bundle_quantity' => $item->bundle_quantity,
                     'discount_total' => $item->discount_total,
                     'tax_total' => $item->tax_total,
                     'line_total' => $item->line_total,

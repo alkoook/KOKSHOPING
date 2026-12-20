@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Promotion extends Model
@@ -44,7 +45,12 @@ class Promotion extends Model
                     ->whereHas('variant', fn (Builder $variant): Builder => $variant->where('is_active', true)
                         ->whereHas('product', fn (Builder $product): Builder => $product->published())))
                 ->orWhere(fn (Builder $target): Builder => $target->where('scope', 'category')
-                    ->whereHas('category', fn (Builder $category): Builder => $category->publiclyVisible()));
+                    ->whereHas('category', fn (Builder $category): Builder => $category->publiclyVisible()))
+                ->orWhere(fn (Builder $target): Builder => $target->where('scope', 'multi')
+                    ->where(fn (Builder $multi): Builder => $multi
+                        ->whereHas('products', fn (Builder $product): Builder => $product->published())
+                        ->orWhereHas('variants', fn (Builder $variant): Builder => $variant->where('is_active', true)
+                            ->whereHas('product', fn (Builder $product): Builder => $product->published()))));
         });
     }
 
@@ -61,5 +67,15 @@ class Promotion extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    public function products(): BelongsToMany
+    {
+        return $this->belongsToMany(Product::class, 'promotion_products');
+    }
+
+    public function variants(): BelongsToMany
+    {
+        return $this->belongsToMany(ProductVariant::class, 'promotion_variants');
     }
 }

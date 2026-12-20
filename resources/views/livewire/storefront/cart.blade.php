@@ -26,6 +26,24 @@
                         <strong class="store-cart-line-total" dir="ltr">{{ number_format((float) $item['line_total'], 2) }} <small>{{ $totals['currency'] }}</small></strong>
                     </article>
                 @endforeach
+                @foreach($bundleItems as $item)
+                    @php $bundle = $item['bundle']; @endphp
+                    <article class="store-cart-item">
+                        <a href="{{ route('storefront.bundles.show', $bundle) }}" wire:navigate class="store-cart-media">
+                            @if($bundle->image_path)<img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($bundle->image_path) }}" alt="{{ $bundle->name }}" loading="lazy" decoding="async">@else<span class="store-image-fallback"><x-storefront.icon name="image" /><span class="sr-only">لا توجد صورة</span></span>@endif
+                        </a>
+                        <div class="store-cart-copy">
+                            <p>باقة</p>
+                            <h2><a href="{{ route('storefront.bundles.show', $bundle) }}" wire:navigate>{{ $bundle->name }}</a></h2>
+                            <small>{{ $bundle->items_count ?? $bundle->items->count() }} مكوّن</small>
+                            @if($item['is_priced'])<x-storefront.price :amount="$item['unit_price']" :currency="$totals['currency']" :compare-at="$item['discount_total'] !== '0.0000' ? $item['original_unit_price'] : null" />@else<small class="store-field-error">السعر غير متاح بهذه العملة.</small>@endif
+                            @if($item['discount_total'] !== '0.0000')<small>وفّرت {{ number_format((float) $item['discount_total'], 2) }} {{ $totals['currency'] }}</small>@endif
+                            <button type="button" wire:click="removeBundle({{ $bundle->id }})" class="store-remove-btn">إزالة</button>
+                        </div>
+                        <div class="store-field store-cart-quantity"><span>الكمية</span><div class="store-cart-stepper"><button type="button" @disabled($item['quantity'] <= 1) wire:click="updateBundle({{ $bundle->id }}, {{ max(1, $item['quantity'] - 1) }})" aria-label="تقليل كمية {{ $bundle->name }}">−</button><input type="number" min="1" max="99" value="{{ $item['quantity'] }}" wire:change="updateBundle({{ $bundle->id }}, $event.target.value)" class="store-input" aria-label="كمية {{ $bundle->name }}"><button type="button" @disabled($item['quantity'] >= 99) wire:click="updateBundle({{ $bundle->id }}, {{ min(99, $item['quantity'] + 1) }})" aria-label="زيادة كمية {{ $bundle->name }}">+</button></div></div>
+                        <strong class="store-cart-line-total" dir="ltr">{{ number_format((float) $item['line_total'], 2) }} <small>{{ $totals['currency'] }}</small></strong>
+                    </article>
+                @endforeach
             </section>
 
             <aside class="store-order-summary sticky top-32">

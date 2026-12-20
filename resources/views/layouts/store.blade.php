@@ -153,6 +153,7 @@
 
             <nav class="store-primary-nav" aria-label="التنقل الرئيسي">
                 <a href="{{ route('storefront.offers') }}" wire:navigate @if(request()->routeIs('storefront.offers')) aria-current="page" @endif>العروض</a>
+                <a href="{{ route('storefront.bundles') }}" wire:navigate @if(request()->routeIs('storefront.bundles*')) aria-current="page" @endif>الباقات</a>
                 <a href="{{ route('storefront.tracking') }}" wire:navigate @if(request()->routeIs('storefront.tracking')) aria-current="page" @endif>تتبع الطلب</a>
             </nav>
 
