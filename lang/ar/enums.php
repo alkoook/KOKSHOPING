@@ -14,6 +14,8 @@ return [
         'sales_tax_payable' => 'ضرائب مبيعات مستحقة', 'recoverable_purchase_tax' => 'ضرائب مشتريات قابلة للاسترداد',
     ],
     'DocumentStatus' => ['draft' => 'مسودة', 'posted' => 'مرحّلة', 'cancelled' => 'ملغاة'],
+    'FeedbackType' => ['suggestion' => 'اقتراح', 'opinion' => 'رأي', 'complaint' => 'شكوى'],
+    'FeedbackStatus' => ['new' => 'جديد', 'under_review' => 'قيد المراجعة', 'resolved' => 'تمت المعالجة', 'archived' => 'مؤرشف'],
     'FinancialAccountPurpose' => [
         'product_sales_revenue' => 'إيراد مبيعات المنتجات', 'shipping_revenue' => 'إيراد الشحن',
         'sales_returns_and_allowances' => 'مردودات ومسموحات المبيعات', 'cost_of_goods_sold' => 'تكلفة البضاعة المباعة',

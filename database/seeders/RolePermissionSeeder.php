@@ -69,6 +69,9 @@ class RolePermissionSeeder extends Seeder
             'supplier_availability.manage',
             'supplier_procurements.manage',
 
+            // Feedback
+            'feedback.manage',
+
             // Finance
             'expenses.manage',
             'accounting.accounts.manage',

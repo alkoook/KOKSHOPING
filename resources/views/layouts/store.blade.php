@@ -154,6 +154,7 @@
             <nav class="store-primary-nav" aria-label="التنقل الرئيسي">
                 <a href="{{ route('storefront.offers') }}" wire:navigate @if(request()->routeIs('storefront.offers')) aria-current="page" @endif>العروض</a>
                 <a href="{{ route('storefront.bundles') }}" wire:navigate @if(request()->routeIs('storefront.bundles*')) aria-current="page" @endif>الباقات</a>
+                <a href="{{ route('storefront.feedback') }}" wire:navigate @if(request()->routeIs('storefront.feedback')) aria-current="page" @endif>آراؤكم</a>
                 <a href="{{ route('storefront.tracking') }}" wire:navigate @if(request()->routeIs('storefront.tracking')) aria-current="page" @endif>تتبع الطلب</a>
             </nav>
 
@@ -257,7 +258,7 @@
                 @if($socialLinks !== [])<nav class="store-social-links" aria-label="التواصل الاجتماعي">@foreach($socialLinks as $platform => $link)<a href="{{ $link['url'] }}" target="_blank" rel="noopener noreferrer" aria-label="{{ $link['label'] }}"><x-storefront.social-icon :name="$platform" /></a>@endforeach</nav>@endif
             </section>
             <section><h2>تسوق</h2><div class="store-footer-links">@foreach($navigationCategories->take(5) as $navigationCategory)<a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate>{{ $navigationCategory->name }}</a>@endforeach</div></section>
-            <section><h2>المساعدة</h2><div class="store-footer-links"><a href="{{ route('storefront.tracking') }}" wire:navigate>تتبع الطلب</a>@foreach(['delivery' => 'معلومات التوصيل', 'returns' => 'سياسة الإرجاع', 'privacy' => 'الخصوصية', 'terms' => 'الشروط'] as $pageSlug => $pageLabel)@if(filled($storefrontSettings['storefront.page.'.$pageSlug] ?? null))<a href="{{ route('storefront.pages.show', $pageSlug) }}" wire:navigate>{{ $pageLabel }}</a>@endif @endforeach</div></section>
+            <section><h2>المساعدة</h2><div class="store-footer-links"><a href="{{ route('storefront.tracking') }}" wire:navigate>تتبع الطلب</a><a href="{{ route('storefront.feedback') }}" wire:navigate>آراؤكم واقتراحاتكم</a>@foreach(['delivery' => 'معلومات التوصيل', 'returns' => 'سياسة الإرجاع', 'privacy' => 'الخصوصية', 'terms' => 'الشروط'] as $pageSlug => $pageLabel)@if(filled($storefrontSettings['storefront.page.'.$pageSlug] ?? null))<a href="{{ route('storefront.pages.show', $pageSlug) }}" wire:navigate>{{ $pageLabel }}</a>@endif @endforeach</div></section>
             <section><h2>تواصل معنا</h2><div class="store-footer-links">
                 @php($storePhone = $storefrontSettings['store.phone'] ?? $storefrontSettings['storefront.contact_phone'] ?? null)
                 @php($storeAddress = $storefrontSettings['store.address'] ?? $storefrontSettings['storefront.contact_address'] ?? null)

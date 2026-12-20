@@ -65,6 +65,11 @@
                         @can('suppliers.manage') <x-nav-link :href="route('admin.suppliers.index')" :active="request()->routeIs('admin.suppliers.index', 'admin.suppliers.show')" icon="suppliers">دليل الموردين</x-nav-link> @endcan
                     </x-admin.nav-group>
                 @endcanany
+                @can('feedback.manage')
+                    <x-admin.nav-group name="support" title="الدعم" icon="bell" :active="request()->routeIs('admin.feedback.*')">
+                        <x-nav-link :href="route('admin.feedback.index')" :active="request()->routeIs('admin.feedback.index')" icon="bell">آراء الزبائن</x-nav-link>
+                    </x-admin.nav-group>
+                @endcan
                 <x-admin.nav-group name="finance" title="المالية" icon="expenses" :active="request()->routeIs('admin.expenses.*', 'admin.accounting.treasury')">
                     @can('expenses.manage') <x-nav-link :href="route('admin.expenses.index')" :active="request()->routeIs('admin.expenses.*')" icon="expenses">المصروفات</x-nav-link> @endcan
                     @canany(['accounting.treasury.configure', 'accounting.treasury.manage']) <x-nav-link :href="route('admin.accounting.treasury')" :active="request()->routeIs('admin.accounting.treasury')" icon="expenses">خزينة المتجر</x-nav-link> @endcanany

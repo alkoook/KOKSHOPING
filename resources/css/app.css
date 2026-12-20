@@ -2954,3 +2954,34 @@ html[data-store-theme='midnight'] .storefront-body .store-celestial-field i { op
 .storefront-body .store-cart-media img, .storefront-body .store-checkout-item-media img { object-fit: contain; }
 .storefront-body .store-hero-media, .storefront-body .store-hero-media img { width: 100%; height: auto; min-height: 0; max-height: none; aspect-ratio: auto; object-fit: contain; }
 @media (max-width: 639px) { .storefront-body .store-gallery-current { max-width: min(100%, calc(var(--image-ratio, 1) * min(62dvh, 34rem))); max-height: min(62dvh, 34rem); } }
+
+/* Customer feedback page */
+.store-feedback-layout { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 1.25rem; align-items: start; padding-block: 1.5rem 3rem; }
+.store-feedback-form { display: grid; gap: 1.1rem; border: 1px solid var(--kok-border); border-radius: 1.25rem; background: var(--kok-surface); padding: clamp(1.25rem, 3vw, 2rem); box-shadow: 0 10px 28px rgba(35, 44, 91, .05); }
+.store-feedback-types { display: flex; flex-wrap: wrap; gap: .6rem; }
+.store-feedback-type { flex: 1 1 9rem; }
+.store-feedback-type input { position: absolute; opacity: 0; pointer-events: none; }
+.store-feedback-type span { display: flex; align-items: center; gap: .5rem; min-height: 3rem; border: 1px solid var(--kok-border); border-radius: var(--store-radius-md); background: var(--kok-surface-2); padding: .6rem .85rem; color: var(--kok-muted); font-size: .82rem; font-weight: 700; cursor: pointer; transition: border-color 160ms ease, color 160ms ease, background 160ms ease; }
+.store-feedback-type input:checked + span { border-color: var(--kok-accent); background: color-mix(in srgb, var(--kok-accent) 9%, transparent); color: var(--kok-accent); }
+.store-feedback-type input:focus-visible + span { box-shadow: 0 0 0 3px color-mix(in srgb, var(--kok-accent) 18%, transparent); }
+.store-feedback-previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: .6rem; margin-block-start: .8rem; }
+.store-feedback-preview { position: relative; margin: 0; border: 1px solid var(--kok-border); border-radius: var(--store-radius-md); overflow: hidden; }
+.store-feedback-preview img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.store-feedback-preview button { position: absolute; inset-block-start: .35rem; inset-inline-end: .35rem; display: grid; place-content: center; width: 1.5rem; height: 1.5rem; border: 0; border-radius: 999px; background: rgba(15, 12, 28, .7); color: #fff; font-size: 1rem; line-height: 1; cursor: pointer; }
+.store-feedback-side { display: grid; gap: .75rem; }
+.store-feedback-side p { display: flex; gap: .7rem; border: 1px solid var(--kok-border); border-radius: 1rem; background: var(--kok-surface); padding: .9rem; color: var(--kok-text); font-size: .8rem; }
+.store-feedback-side p svg { flex: none; margin-block-start: .15rem; color: var(--kok-accent); }
+.store-feedback-side strong { display: block; font-size: .84rem; }
+.store-feedback-side small { display: block; margin-block-start: .25rem; color: var(--kok-muted); line-height: 1.6; }
+.store-feedback-success { border: 1px solid var(--kok-border); border-radius: 1.25rem; background: var(--kok-surface); padding: 2.5rem 1.5rem; }
+.store-feedback-success-icon { display: grid; place-content: center; width: 3.25rem; height: 3.25rem; margin-inline: auto; border-radius: 999px; background: color-mix(in srgb, var(--kok-success) 14%, transparent); color: var(--kok-success); }
+.store-feedback-success-icon svg { width: 1.7rem; height: 1.7rem; }
+.store-honeypot { position: absolute; inset-inline-start: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.store-feedback-consent { display: flex; align-items: flex-start; gap: .7rem; color: var(--kok-text); font-size: .82rem; line-height: 1.7; cursor: pointer; }
+.store-feedback-consent input { flex: none; width: 1.1rem; height: 1.1rem; margin-block-start: .25rem; accent-color: var(--kok-accent); }
+.store-feedback-wall { padding-block: 2.5rem 1rem; }
+.store-feedback-wall-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 1rem; }
+.store-feedback-quote { margin: 0; border: 1px solid var(--kok-border); border-radius: 1rem; background: var(--kok-surface); padding: 1.1rem; }
+.store-feedback-quote blockquote { margin: 0; color: var(--kok-text); font-size: .85rem; line-height: 1.8; }
+.store-feedback-quote figcaption { margin-block-start: .75rem; color: var(--kok-accent); font-size: .78rem; font-weight: 750; }
+@media (max-width: 899px) { .store-feedback-layout { grid-template-columns: 1fr; } .store-feedback-side { order: -1; } }

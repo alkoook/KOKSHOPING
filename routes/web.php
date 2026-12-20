@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\BackgroundTaskDownloadController;
+use App\Http\Controllers\Admin\CustomerFeedbackImageController;
 use App\Http\Controllers\Admin\DeliveryLabelController;
 use App\Http\Controllers\Admin\DeliveryManifestController;
 use App\Http\Controllers\Admin\DeliveryProofDownloadController;
@@ -28,6 +29,7 @@ use App\Livewire\Admin\Delivery\BatchShow as DeliveryBatchShow;
 use App\Livewire\Admin\Delivery\Companies as DeliveryCompanies;
 use App\Livewire\Admin\Delivery\Index as DeliveryIndex;
 use App\Livewire\Admin\Expenses\Index as ExpensesIndex;
+use App\Livewire\Admin\Feedback\Index as FeedbackIndex;
 use App\Livewire\Admin\Inventory\Index as InventoryIndex;
 use App\Livewire\Admin\Orders\Index as OrdersIndex;
 use App\Livewire\Admin\Orders\Show;
@@ -58,6 +60,7 @@ use App\Livewire\Storefront\BundleShow as StorefrontBundleShow;
 use App\Livewire\Storefront\Cart as StorefrontCart;
 use App\Livewire\Storefront\CategoryPage;
 use App\Livewire\Storefront\Checkout;
+use App\Livewire\Storefront\Feedback as StorefrontFeedback;
 use App\Livewire\Storefront\Home;
 use App\Livewire\Storefront\Offers;
 use App\Livewire\Storefront\OrderTracking;
@@ -75,6 +78,7 @@ Route::livewire('/search', StorefrontSearch::class)->name('storefront.search');
 Route::livewire('/offers', Offers::class)->name('storefront.offers');
 Route::livewire('/bundles', StorefrontBundles::class)->name('storefront.bundles');
 Route::livewire('/bundles/{bundle}', StorefrontBundleShow::class)->name('storefront.bundles.show');
+Route::livewire('/feedback', StorefrontFeedback::class)->name('storefront.feedback');
 Route::livewire('/cart', StorefrontCart::class)->name('storefront.cart');
 Route::livewire('/checkout', Checkout::class)->middleware('throttle:30,1')->name('storefront.checkout');
 Route::livewire('/track', OrderTracking::class)->middleware('throttle:60,1')->name('storefront.tracking');
@@ -105,6 +109,8 @@ Route::prefix('admin')->middleware(['auth', 'user.active'])->name('admin.')->gro
     Route::livewire('/products', ProductsIndex::class)->middleware('permission:catalog.view')->name('products.index');
     Route::livewire('/promotions', PromotionsIndex::class)->middleware('permission:promotions.manage')->name('promotions.index');
     Route::livewire('/bundles', BundlesIndex::class)->middleware('permission:promotions.manage')->name('bundles.index');
+    Route::livewire('/feedback', FeedbackIndex::class)->middleware('permission:feedback.manage')->name('feedback.index');
+    Route::get('/feedback/{image}/image', CustomerFeedbackImageController::class)->middleware('permission:feedback.manage')->name('feedback.image');
     Route::livewire('/products/create', ProductForm::class)->middleware('permission:products.create')->name('products.create');
     Route::livewire('/products/{product}/edit', ProductForm::class)->middleware('permission:products.update')->name('products.edit');
     Route::livewire('/inventory', InventoryIndex::class)->middleware('permission:inventory.view')->name('inventory.index');

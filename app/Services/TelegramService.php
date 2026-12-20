@@ -11,7 +11,7 @@ use Throwable;
 
 class TelegramService
 {
-    public const EVENTS = ['new_orders', 'order_status', 'payment', 'sales_invoice', 'purchase_invoice', 'low_stock', 'administrative'];
+    public const EVENTS = ['new_orders', 'order_status', 'payment', 'sales_invoice', 'purchase_invoice', 'low_stock', 'administrative', 'customer_feedback'];
 
     public function token(): ?string
     {

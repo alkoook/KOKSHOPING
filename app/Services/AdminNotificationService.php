@@ -22,6 +22,7 @@ class AdminNotificationService
                 'admin.orders.show' => 'orders.view',
                 'admin.sales.show' => 'sales.view',
                 'admin.purchases.show' => 'purchases.view',
+                'admin.feedback.index' => 'feedback.manage',
                 default => $kind === 'order' ? 'orders.view' : 'dashboard.view',
             };
             User::query()->where('is_active', true)->with('roles.permissions')->chunkById(100, function ($users) use ($eventKey, $kind, $title, $message, $routeName, $routeId, $permission): void {
