@@ -2,7 +2,7 @@
 <div class="space-y-6">
     <x-page-header :title="$invoice->invoice_number" description="فاتورة بيع قابلة للتتبع: بنود، مخزون، دفعات، مرتجعات، وقيم تكلفة تاريخية.">
         <div class="flex flex-wrap gap-2 print:hidden">
-            <a href="{{ route('admin.sales.thermal-pdf', $invoice) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">معاينة PDF والطباعة الحرارية</a>
+            <a href="{{ route('admin.sales.thermal-pdf', $invoice) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V3h12v6M6 18H4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2m12 0h2a2 2 0 0 0 2-2v-5a2 2 0 0 0-2-2h-2M6 15h12v6H6z"/></svg><span>طباعة حرارية</span></a>
             <button type="button" x-on:click="window.kokiloPrintInvoice('a4')" class="kok-btn kok-btn-secondary">طباعة A4</button>
             <a href="{{ route('admin.sales.index') }}" wire:navigate class="kok-btn kok-btn-secondary">العودة</a>
             @if($invoice->status === \App\Enums\DocumentStatus::Draft && auth()->user()->can('sales.create'))

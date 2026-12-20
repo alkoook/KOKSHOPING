@@ -19,7 +19,7 @@ class ThermalInvoicePdfController extends Controller
 {
     public function sales(SalesInvoice $invoice, InvoicePresentationService $presentation, SalesInvoiceAccountingService $accounting, ThermalPdfRenderer $renderer, StorefrontSettings $settings): Response
     {
-        $invoice->load(['items', 'payments']);
+        $invoice->load(['items', 'payments', 'returns']);
         $overview = $accounting->overview($invoice, auth()->user());
 
         return $this->pdf($invoice, null, $presentation->dataForSales($invoice), $overview['receivable']?->outstanding_amount, $renderer, $settings);
@@ -27,7 +27,7 @@ class ThermalInvoicePdfController extends Controller
 
     public function purchase(PurchaseInvoice $invoice, InvoicePresentationService $presentation, PurchaseInvoiceAccountingService $accounting, ThermalPdfRenderer $renderer, StorefrontSettings $settings): Response
     {
-        $invoice->load(['items', 'payments']);
+        $invoice->load(['items', 'payments', 'returns']);
         $overview = $accounting->overview($invoice, auth()->user());
 
         return $this->pdf($invoice, null, $presentation->dataForPurchase($invoice), $overview['payable']?->outstanding_amount, $renderer, $settings);
@@ -56,6 +56,8 @@ class ThermalInvoicePdfController extends Controller
             $width = 80;
         }
         $margin = max(2, min(9, (int) $settings->getManaged('invoice.thermal_margin', '4')));
+        $contentWidth = max(40, min($width - (2 * $margin), (int) $settings->getManaged('invoice.thermal_content_width', '72')));
+        $margin = (int) floor(($width - $contentWidth) / 2);
         $font = max(8, min(14, (int) $settings->getManaged('invoice.thermal_font_size', '10')));
         $html = view('admin.invoices.thermal-pdf', compact('invoice', 'return', 'presentation', 'outstanding', 'font'))->render();
         try {

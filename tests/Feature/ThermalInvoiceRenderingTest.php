@@ -66,6 +66,26 @@ test('authorized users can preview variable-length thermal invoice PDFs without 
         ->and($purchase->fresh()->status)->toBe($purchase->status);
 });
 
+test('sales and purchase PDF receipts keep exact paper width and one page at every supported size', function (string $width) {
+    Setting::query()->create(['key' => 'invoice.thermal_width', 'value' => $width, 'type' => 'string', 'group' => 'invoice', 'is_public' => false]);
+    Setting::query()->create(['key' => 'invoice.thermal_content_width', 'value' => (string) ((int) $width - 8), 'type' => 'string', 'group' => 'invoice', 'is_public' => false]);
+
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('sales.view', 'web');
+    Permission::findOrCreate('purchases.view', 'web');
+    $user->givePermissionTo(['sales.view', 'purchases.view']);
+
+    $urls = [route('admin.sales.thermal-pdf', SalesInvoice::factory()->create(['currency' => 'USD'])), route('admin.purchases.thermal-pdf', PurchaseInvoice::factory()->create(['currency' => 'SYP']))];
+    $this->get($urls[0])->assertRedirect();
+
+    foreach ($urls as $url) {
+        $contents = $this->actingAs($user)->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf')->getContent();
+        expect(preg_match('/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/', $contents, $box))->toBe(1)
+            ->and(abs((float) $box[1] - ((int) $width * 72 / 25.4)))->toBeLessThan(0.01)
+            ->and(preg_match_all('/\/Type\s*\/Page\b/', $contents))->toBe(1);
+    }
+})->with(['80', '72', '58']);
+
 test('return credit and debit notes have private thermal PDF previews bound to their invoice', function () {
     $user = User::factory()->create(['is_active' => true]);
     Permission::findOrCreate('sales.view', 'web');
