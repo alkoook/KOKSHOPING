@@ -35,8 +35,8 @@ use App\Services\PaymentService;
 use App\Services\PurchaseInvoiceService;
 use App\Services\SalesInvoiceService;
 use App\Services\StorefrontOrderService;
-use App\Services\TreasuryService;
 use App\Services\TelegramService;
+use App\Services\TreasuryService;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\DB;
@@ -214,8 +214,7 @@ class QuickDemoSeeder extends Seeder
                     }
                 }
                 $this->assertComplete();
-                }, attempts: 3);
-            });
+            }, attempts: 3);
         } finally {
             app()->instance(TelegramService::class, $telegram);
             Http::swap($http);
