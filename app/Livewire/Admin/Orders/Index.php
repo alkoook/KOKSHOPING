@@ -44,6 +44,9 @@ class Index extends Component
 
     public string $bulkShippingMethodId = '';
 
+    /** @var list<array{id:int, order_number:string, status_value:string, status_label:string}> */
+    public array $printIneligible = [];
+
     public function selectPage(): void
     {
         abort_unless(auth()->user()->can('orders.view'), 403);
@@ -55,6 +58,54 @@ class Index extends Component
     public function clearSelection(): void
     {
         $this->selectedIds = [];
+        $this->printIneligible = [];
+    }
+
+    public function printSelectedLabels(): void
+    {
+        abort_unless(auth()->user()->can('orders.view'), 403);
+        $this->validate([
+            'selectedIds' => ['required', 'array', 'min:1', 'max:500'],
+            'selectedIds.*' => ['required', 'integer', 'distinct'],
+        ]);
+
+        $ids = array_values(array_unique(array_map('intval', $this->selectedIds)));
+        $printable = OrderStatus::printable();
+        $orders = Order::query()->whereKey($ids)->get(['id', 'order_number', 'status'])->keyBy('id');
+
+        $ineligible = [];
+        foreach ($ids as $id) {
+            $order = $orders->get($id);
+            if ($order === null || ! in_array($order->status, $printable, true)) {
+                $ineligible[] = [
+                    'id' => $id,
+                    'order_number' => $order?->order_number ?? (string) $id,
+                    'status_value' => $order?->status->value ?? 'missing',
+                    'status_label' => $order?->status->label() ?? 'غير موجود',
+                ];
+            }
+        }
+
+        if ($ineligible !== []) {
+            $this->printIneligible = $ineligible;
+            $this->dispatch('kok-toast', type: 'warning', message: 'لا يمكن طباعة إيصالات بعض الطلبات المحددة؛ راجع التنبيه أدناه وألغِ تحديدها ثم أعد المحاولة.');
+
+            return;
+        }
+
+        $this->printIneligible = [];
+        $this->dispatch('kok-open-print-tab', url: route('admin.orders.labels', ['selected_ids' => $ids]));
+    }
+
+    public function deselectIneligible(): void
+    {
+        if ($this->printIneligible === []) {
+            return;
+        }
+
+        $ineligibleIds = array_column($this->printIneligible, 'id');
+        $this->selectedIds = array_values(array_diff(array_map('intval', $this->selectedIds), $ineligibleIds));
+        $this->printIneligible = [];
     }
 
     private function selectedOrders(): array
@@ -135,6 +186,10 @@ class Index extends Component
         if (in_array($property, ['search', 'status', 'paymentStatus', 'from', 'to', 'areaId', 'shippingMethodId'], true)) {
             $this->selectedIds = [];
             $this->resetPage();
+        }
+
+        if ($property === 'selectedIds') {
+            $this->printIneligible = [];
         }
     }
 

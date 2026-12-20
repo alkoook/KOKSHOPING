@@ -22,11 +22,21 @@ class OrderThermalLabelController extends Controller
             'selected_ids.*' => ['required', 'integer', 'distinct'],
             'format' => ['nullable', 'in:pdf'],
         ]);
-        $printableStatuses = [OrderStatus::Confirmed, OrderStatus::Processing, OrderStatus::Shipped, OrderStatus::Delivered, OrderStatus::FailedDelivery];
-        $orders = Order::query()->with(['items', 'salesInvoice'])->whereKey($validated['selected_ids'])->whereIn('status', $printableStatuses)
+        $printableStatuses = OrderStatus::printable();
+        $selectedIds = array_values(array_unique(array_map('intval', $validated['selected_ids'])));
+        $orders = Order::query()->with(['items', 'salesInvoice'])->whereKey($selectedIds)->whereIn('status', $printableStatuses)
             ->orderBy('id')->get();
-        if ($orders->count() !== count($validated['selected_ids'])) {
-            abort(422, 'يمكن طباعة إيصالات الطلبات المؤكدة ومراحلها اللاحقة فقط.');
+        if ($orders->count() !== count($selectedIds)) {
+            $selected = Order::query()->whereKey($selectedIds)->get(['id', 'order_number', 'status'])->keyBy('id');
+            $ineligibleNumbers = [];
+            foreach ($selectedIds as $id) {
+                $order = $selected->get($id);
+                if ($order === null || ! in_array($order->status, $printableStatuses, true)) {
+                    $ineligibleNumbers[] = $order?->order_number ?? (string) $id;
+                }
+            }
+
+            return redirect()->route('admin.orders.index')->with('warning', 'لا يمكن طباعة إيصالات الطلبات التالية لأن حالتها لا تسمح بذلك: '.implode('، ', $ineligibleNumbers).'.');
         }
 
         $amountsDue = $orders->mapWithKeys(fn (Order $order): array => [$order->id => $manifests->amountToCollect($order)])->all();

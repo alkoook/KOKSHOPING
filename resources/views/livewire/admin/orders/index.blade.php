@@ -1,4 +1,4 @@
-<div class="space-y-6">
+<div class="space-y-6" x-data="{ openPrintTab(url) { window.open(url, '_blank', 'noopener') } }" x-on:kok-open-print-tab.window="openPrintTab($event.detail.url)">
     <x-page-header title="الطلبات" description="طلبات الإدارة والمتجر العام في دورة تشغيلية واحدة." />
     @error('orderStatus')<div class="kok-card border-rose-500/40 p-4 text-sm text-rose-700 dark:text-rose-300" role="alert">{{ $message }}</div>@enderror
 
@@ -20,7 +20,19 @@
             @if($selectedIds !== [])<a href="{{ route('admin.orders.print', ['filters' => $this->activeFilters(), 'selected_ids' => $selectedIds]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">طباعة المحدد ({{ count($selectedIds) }})</a><button type="button" wire:click="requestExport('pdf', 'selected')" class="kok-btn kok-btn-secondary">PDF للمحدد</button><button type="button" wire:click="requestExport('xlsx', 'selected')" class="kok-btn kok-btn-secondary">XLSX للمحدد</button>@endif
             <a href="{{ route('admin.background-tasks.index') }}" wire:navigate class="kok-btn kok-btn-secondary">ملفات التصدير</a></div>
         @error('selectedIds')<p role="alert" class="text-red-600">{{ $message }}</p>@enderror
-        @if($selectedIds !== [])<a href="{{ route('admin.orders.labels', ['selected_ids' => $selectedIds]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">طباعة إيصالات المحدد ({{ count($selectedIds) }})</a>@endif
+        @if($printIneligible !== [])
+            <div class="kok-card border-amber-500/40 p-4 text-sm text-amber-800 dark:text-amber-300" role="alert" aria-label="طلبات غير قابلة للطباعة">
+                <strong class="block font-bold">تعذّرت طباعة إيصالات بعض الطلبات المحددة</strong>
+                <p class="mt-1">تُطبع إيصالات الطلبات المؤكدة ومراحلها اللاحقة فقط، والحالات التالية لا تسمح بالطباعة. ألغِ تحديد هذه الطلبات ثم أعد المحاولة.</p>
+                <ul class="mt-2 space-y-1">
+                    @foreach($printIneligible as $item)
+                        <li class="flex flex-wrap items-center gap-2"><span dir="ltr" class="font-extrabold">{{ $item['order_number'] }}</span><span class="kok-badge" data-status="{{ $item['status_value'] }}">{{ $item['status_label'] }}</span></li>
+                    @endforeach
+                </ul>
+                <button type="button" wire:click="deselectIneligible" class="kok-btn kok-btn-secondary mt-3">إلغاء تحديد الطلبات غير المؤهلة ({{ count($printIneligible) }})</button>
+            </div>
+        @endif
+        @if($selectedIds !== [])<button type="button" wire:click="printSelectedLabels" class="kok-btn kok-btn-secondary">طباعة إيصالات المحدد ({{ count($selectedIds) }})</button>@endif
     </section>
 
     <section class="kok-card space-y-3 p-4" aria-label="إدارة الطلبات المحددة">

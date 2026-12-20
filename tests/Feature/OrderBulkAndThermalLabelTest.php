@@ -21,7 +21,9 @@ test('thermal order receipts only render eligible orders for authorized administ
     $this->actingAs($user)->get(route('admin.orders.labels', ['selected_ids' => [$confirmed->id]]))
         ->assertOk()->assertSee($confirmed->order_number)->assertSee('أحمد محمد علي')
         ->assertSee('إيصال طلب — ليس فاتورة مالية')->assertSee('معاينة PDF وطباعته');
-    $this->get(route('admin.orders.labels', ['selected_ids' => [$pending->id]]))->assertUnprocessable();
+    $this->get(route('admin.orders.labels', ['selected_ids' => [$pending->id]]))
+        ->assertRedirect(route('admin.orders.index'))
+        ->assertSessionHas('warning', fn (string $message): bool => str_contains($message, $pending->order_number));
     expect($confirmed->fresh()->status)->toBe(OrderStatus::Confirmed);
 });
 
@@ -136,4 +138,80 @@ test('select page selects filtered rows and bulk changes only allowed statuses o
     expect($pending->fresh()->status)->toBe(OrderStatus::Cancelled)
         ->and($confirmed->fresh()->status)->toBe(OrderStatus::Confirmed)
         ->and($pending->salesInvoice()->count())->toBe(0);
+});
+
+test('mixed eligible and under-review selection warns without printing, changing, or excluding orders', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    $confirmed = Order::factory()->create(['status' => OrderStatus::Confirmed]);
+    $pending = Order::factory()->create(['status' => OrderStatus::Pending]);
+
+    Livewire::actingAs($user)->test(Index::class)
+        ->set('selectedIds', [$confirmed->id, $pending->id])
+        ->call('printSelectedLabels')
+        ->assertDispatched('kok-toast', type: 'warning')
+        ->assertNotDispatched('kok-open-print-tab')
+        ->assertSet('selectedIds', [$confirmed->id, $pending->id])
+        ->assertSet('printIneligible.0.id', $pending->id)
+        ->assertSet('printIneligible.0.order_number', $pending->order_number)
+        ->assertSet('printIneligible.0.status_label', 'قيد المراجعة');
+
+    expect($confirmed->fresh()->status)->toBe(OrderStatus::Confirmed)
+        ->and($pending->fresh()->status)->toBe(OrderStatus::Pending);
+});
+
+test('operator can deselect only the ineligible orders while keeping the eligible selection', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    $confirmed = Order::factory()->create(['status' => OrderStatus::Confirmed]);
+    $pending = Order::factory()->create(['status' => OrderStatus::Pending]);
+
+    Livewire::actingAs($user)->test(Index::class)
+        ->set('selectedIds', [$confirmed->id, $pending->id])
+        ->call('printSelectedLabels')
+        ->assertSet('printIneligible.0.id', $pending->id)
+        ->call('deselectIneligible')
+        ->assertSet('selectedIds', [$confirmed->id])
+        ->assertSet('printIneligible', []);
+});
+
+test('all-eligible selection opens the thermal print document in a new tab', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    $confirmed = Order::factory()->create(['status' => OrderStatus::Confirmed]);
+    $shipped = Order::factory()->create(['status' => OrderStatus::Shipped]);
+
+    $url = route('admin.orders.labels', ['selected_ids' => [$confirmed->id, $shipped->id]]);
+
+    Livewire::actingAs($user)->test(Index::class)
+        ->set('selectedIds', [$confirmed->id, $shipped->id])
+        ->call('printSelectedLabels')
+        ->assertNotDispatched('kok-toast')
+        ->assertDispatched('kok-open-print-tab', url: $url)
+        ->assertSet('printIneligible', []);
+});
+
+test('direct print URL with mixed statuses redirects gracefully without exposing errors or changing orders', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    $confirmed = Order::factory()->create(['status' => OrderStatus::Confirmed]);
+    $pending = Order::factory()->create(['status' => OrderStatus::Pending]);
+    $cancelled = Order::factory()->create(['status' => OrderStatus::Cancelled]);
+
+    $this->actingAs($user)->get(route('admin.orders.labels', [
+        'selected_ids' => [$confirmed->id, $pending->id, $cancelled->id],
+    ]))->assertRedirect(route('admin.orders.index'))
+        ->assertSessionHas('warning', function (string $message) use ($pending, $cancelled, $confirmed): bool {
+            return str_contains($message, $pending->order_number)
+                && str_contains($message, $cancelled->order_number)
+                && ! str_contains($message, $confirmed->order_number);
+        });
+
+    expect($confirmed->fresh()->status)->toBe(OrderStatus::Confirmed)
+        ->and($pending->fresh()->status)->toBe(OrderStatus::Pending)
+        ->and($cancelled->fresh()->status)->toBe(OrderStatus::Cancelled);
 });

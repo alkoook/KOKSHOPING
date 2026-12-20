@@ -34,6 +34,12 @@ enum OrderStatus: string
         return in_array($status, $this->allowedTransitions(), true);
     }
 
+    /** @return list<self> */
+    public static function printable(): array
+    {
+        return [self::Confirmed, self::Processing, self::Shipped, self::Delivered, self::FailedDelivery];
+    }
+
     public function label(): string
     {
         return trans('enums.'.class_basename(self::class).'.'.$this->value, [], 'ar');
