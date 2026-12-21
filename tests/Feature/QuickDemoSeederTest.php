@@ -68,10 +68,10 @@ test('quick demo uses real accounting workflows and remains unchanged on rerun',
 
     $actor = User::query()->where('email', 'quick-demo-admin@example.test')->firstOrFail();
     $invoice = SalesInvoice::query()->where('notes', 'KOKILO-QUICK-DEMO-SALE-1')->firstOrFail();
-    $this->actingAs($actor)->get(route('admin.sales.thermal-pdf', $invoice))->assertOk()->assertHeader('content-type', 'application/pdf');
-    $this->get(route('admin.purchases.thermal-pdf', PurchaseInvoice::query()->where('supplier_invoice_number', 'QD-PI-2')->firstOrFail()))
-        ->assertOk()->assertHeader('content-type', 'application/pdf');
-    $this->get(route('admin.orders.labels', ['selected_ids' => [$delivered->id], 'format' => 'pdf']))->assertOk()->assertHeader('content-type', 'application/pdf');
+    $this->actingAs($actor)->get(route('admin.sales.thermal-print', $invoice))->assertOk()->assertSee('window.print()');
+    $this->get(route('admin.purchases.thermal-print', PurchaseInvoice::query()->where('supplier_invoice_number', 'QD-PI-2')->firstOrFail()))
+        ->assertOk()->assertSee('window.print()');
+    $this->get(route('admin.orders.labels', ['selected_ids' => [$delivered->id]]))->assertOk()->assertSee('window.print()');
 
     $before = [JournalEntry::query()->count(), TreasuryMovement::query()->count(), Payment::query()->count(),
         PurchaseInvoice::query()->count(), Order::query()->count(), SalesInvoice::query()->count()];

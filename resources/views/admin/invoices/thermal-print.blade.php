@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ar" dir="rtl" style="--thermal-paper: {{ $width }}mm; --thermal-content: {{ $contentWidth }}mm; --thermal-font: {{ $font }}pt">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{{ $return ? 'طباعة إشعار المرتجع' : 'طباعة الفاتورة' }} — KOKILO</title>
+    @include('admin.invoices.thermal-styles')
+</head>
+<body>
+    <nav class="thermal-controls" aria-label="أدوات طباعة الإيصال"><button type="button" onclick="window.kokiloThermalPrint()">طباعة</button><span>معاينة الإيصال الحراري</span></nav>
+    <main class="thermal-sheet">@include('admin.invoices.thermal-receipt')</main>
+    @include('admin.invoices.thermal-autoprint')
+</body>
+</html>

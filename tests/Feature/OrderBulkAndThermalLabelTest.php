@@ -20,14 +20,14 @@ test('thermal order receipts only render eligible orders for authorized administ
 
     $this->actingAs($user)->get(route('admin.orders.labels', ['selected_ids' => [$confirmed->id]]))
         ->assertOk()->assertSee($confirmed->order_number)->assertSee('أحمد محمد علي')
-        ->assertSee('إيصال طلب — ليس فاتورة مالية')->assertSee('معاينة PDF وطباعته');
+        ->assertSee('إيصال طلب — ليس فاتورة مالية')->assertSee('window.print()');
     $this->get(route('admin.orders.labels', ['selected_ids' => [$pending->id]]))
         ->assertRedirect(route('admin.orders.index'))
         ->assertSessionHas('warning', fn (string $message): bool => str_contains($message, $pending->order_number));
     expect($confirmed->fresh()->status)->toBe(OrderStatus::Confirmed);
 });
 
-test('thermal order PDFs use 80 mm pages and one receipt per order without changing records', function () {
+test('thermal order HTML provides one receipt per selected order without changing records', function () {
     $user = User::factory()->create(['is_active' => true]);
     Permission::findOrCreate('orders.view', 'web');
     $user->givePermissionTo('orders.view');
@@ -43,14 +43,13 @@ test('thermal order PDFs use 80 mm pages and one receipt per order without chang
     foreach ([1, 3] as $count) {
         $selected = $orders->take($count);
         $response = $this->actingAs($user)->get(route('admin.orders.labels', [
-            'selected_ids' => $selected->modelKeys(), 'format' => 'pdf',
-        ]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+            'selected_ids' => $selected->modelKeys(),
+        ]))->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8')->assertHeader('Cache-Control', 'no-store, private');
         $contents = $response->getContent();
-        expect($contents)->toStartWith('%PDF-');
-        expect(preg_match_all('/\/Type\s*\/Page\b/', $contents))->toBe($count);
-        expect(preg_match('/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/', $contents, $box))->toBe(1);
-        expect(abs((float) $box[1] - 80 * 72 / 25.4))->toBeLessThan(0.01)
-            ->and((float) $box[2])->toBeGreaterThan(40 * 72 / 25.4);
+        expect(substr_count($contents, 'class="thermal-sheet"'))->toBe($count)
+            ->and($contents)->toContain('--thermal-paper: 80mm')
+            ->toContain('window.print()')
+            ->not->toContain('application/pdf');
     }
 
     expect($orders->every(fn (Order $order) => $order->fresh()->status === OrderStatus::Confirmed))->toBeTrue();
@@ -69,12 +68,12 @@ test('long thermal receipts grow instead of clipping the address', function () {
     ]);
 
     $this->actingAs($user)->get(route('admin.orders.labels', [
-        'selected_ids' => [$order->id], 'format' => 'pdf',
-    ]))->assertOk();
+        'selected_ids' => [$order->id],
+    ]))->assertOk()->assertSee($order->shipping_address);
     expect($order->fresh()->status)->toBe(OrderStatus::Confirmed);
 });
 
-test('order receipt PDF uses a fixed 80 mm roll width', function () {
+test('order receipt HTML uses the configured thermal roll width', function () {
     $user = User::factory()->create(['is_active' => true]);
     Permission::findOrCreate('orders.view', 'web');
     $user->givePermissionTo('orders.view');
@@ -85,11 +84,10 @@ test('order receipt PDF uses a fixed 80 mm roll width', function () {
     ]);
 
     $contents = $this->actingAs($user)->get(route('admin.orders.labels', [
-        'selected_ids' => [$order->id], 'format' => 'pdf',
+        'selected_ids' => [$order->id],
     ]))->assertOk()->getContent();
 
-    expect(preg_match('/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/', $contents, $box))->toBe(1);
-    expect(abs((float) $box[1] - 80 * 72 / 25.4))->toBeLessThan(0.01);
+    expect($contents)->toContain('--thermal-paper: 80mm')->toContain('padding: 10mm');
 });
 
 test('unauthorized users cannot print labels or bulk change order status', function () {
@@ -97,7 +95,7 @@ test('unauthorized users cannot print labels or bulk change order status', funct
     $order = Order::factory()->create(['status' => OrderStatus::Pending]);
 
     $this->actingAs($user)->get(route('admin.orders.labels', ['selected_ids' => [$order->id]]))->assertForbidden();
-    $this->get(route('admin.orders.labels', ['selected_ids' => [$order->id], 'format' => 'pdf']))->assertForbidden();
+    $this->get(route('admin.orders.labels', ['selected_ids' => [$order->id]]))->assertForbidden();
     Livewire::actingAs($user)->test(Index::class)->set('selectedIds', [$order->id])->set('bulkStatus', 'confirmed')
         ->call('changeSelectedStatus')->assertForbidden();
     expect($order->fresh()->status)->toBe(OrderStatus::Pending);

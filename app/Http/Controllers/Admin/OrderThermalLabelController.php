@@ -6,21 +6,19 @@ use App\Enums\OrderStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\OrderShippingManifestService;
-use App\Services\OrderThermalLabelPdf;
-use DomainException;
-use Illuminate\Contracts\View\View;
+use App\Services\StorefrontSettings;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\Response;
+use Illuminate\Http\Response;
 
 class OrderThermalLabelController extends Controller
 {
-    public function __invoke(Request $request, OrderThermalLabelPdf $pdf, OrderShippingManifestService $manifests): View|Response
+    public function __invoke(Request $request, OrderShippingManifestService $manifests, StorefrontSettings $settings): Response|RedirectResponse
     {
         abort_unless($request->user()?->can('orders.view'), 403);
         $validated = $request->validate([
             'selected_ids' => ['required', 'array', 'min:1', 'max:500'],
             'selected_ids.*' => ['required', 'integer', 'distinct'],
-            'format' => ['nullable', 'in:pdf'],
         ]);
         $printableStatuses = OrderStatus::printable();
         $selectedIds = array_values(array_unique(array_map('intval', $validated['selected_ids'])));
@@ -41,20 +39,15 @@ class OrderThermalLabelController extends Controller
 
         $amountsDue = $orders->mapWithKeys(fn (Order $order): array => [$order->id => $manifests->amountToCollect($order)])->all();
 
-        if (($validated['format'] ?? null) === 'pdf') {
-            try {
-                $contents = $pdf->render($orders, $amountsDue);
-            } catch (DomainException $exception) {
-                abort(422, $exception->getMessage());
-            }
-
-            return response($contents, 200, [
-                'Content-Type' => 'application/pdf',
-                'Content-Disposition' => 'inline; filename="kokilo-order-receipts.pdf"',
-                'Cache-Control' => 'private, no-store',
-            ]);
+        $width = (int) $settings->getManaged('invoice.thermal_width', '80');
+        if (! in_array($width, [58, 72, 80], true)) {
+            $width = 80;
         }
+        $margin = max(2, min(9, (int) $settings->getManaged('invoice.thermal_margin', '4')));
+        $contentWidth = max(40, min($width - (2 * $margin), (int) $settings->getManaged('invoice.thermal_content_width', '72')));
+        $font = max(8, min(14, (int) $settings->getManaged('invoice.thermal_font_size', '10')));
 
-        return view('admin.orders.thermal-labels', ['orders' => $orders, 'amountsDue' => $amountsDue]);
+        return response()->view('admin.orders.thermal-labels', compact('orders', 'amountsDue', 'width', 'contentWidth', 'font'))
+            ->header('Cache-Control', 'private, no-store');
     }
 }
