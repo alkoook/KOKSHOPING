@@ -31,6 +31,7 @@ use App\Livewire\Admin\Delivery\Index as DeliveryIndex;
 use App\Livewire\Admin\Expenses\Index as ExpensesIndex;
 use App\Livewire\Admin\Feedback\Index as FeedbackIndex;
 use App\Livewire\Admin\Inventory\Index as InventoryIndex;
+use App\Livewire\Admin\Orders\Create as OrdersCreate;
 use App\Livewire\Admin\Orders\Index as OrdersIndex;
 use App\Livewire\Admin\Orders\Show;
 use App\Livewire\Admin\Products\Form as ProductForm;
@@ -121,6 +122,7 @@ Route::prefix('admin')->middleware(['auth', 'user.active'])->name('admin.')->gro
     Route::livewire('/suppliers/debts', SupplierDebts::class)->middleware('permission:suppliers.manage')->name('suppliers.debts');
     Route::livewire('/suppliers/{supplier}', SupplierShow::class)->middleware('permission:suppliers.manage')->name('suppliers.show');
     Route::livewire('/orders', OrdersIndex::class)->middleware('permission:orders.view')->name('orders.index');
+    Route::livewire('/orders/create', OrdersCreate::class)->middleware('permission:orders.update')->name('orders.create');
     Route::get('/orders/print', OrderShippingPrintController::class)->middleware('permission:orders.view')->name('orders.print');
     Route::get('/orders/labels', OrderThermalLabelController::class)->middleware('permission:orders.view')->name('orders.labels');
     Route::livewire('/orders/{order}', Show::class)->middleware('permission:orders.view')->name('orders.show');

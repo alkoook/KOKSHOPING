@@ -4,7 +4,7 @@
     $image = $product->images->first();
     $secondaryImage = $product->images->skip(1)->first();
     $basePrice = $product->storefrontPrice($currency);
-    $quotes = $product->variants->filter(fn ($variant) => $variant->is_active && bccomp($currency === 'SYP'
+    $quotes = $product->storefrontVariants()->filter(fn ($variant) => bccomp($currency === 'SYP'
         ? ($variant->price_syp ?? $product->price_syp ?? '0.0000')
         : ($variant->price ?? $product->price), '0', 4) > 0)
         ->map(function ($variant) use ($product, $currency) {
@@ -14,7 +14,7 @@
     $bestQuote = $quotes->sort(fn ($left, $right) => bccomp($left['effective_unit_price'], $right['effective_unit_price'], 4))->first();
     $price = $bestQuote['effective_unit_price'] ?? $basePrice;
     $comparePrice = ($bestQuote['promotion_id'] ?? null) ? $bestQuote['original_unit_price'] : ($currency === 'USD' ? $product->compare_at_price : null);
-    $activeVariants = $product->variants->filter(fn ($variant) => $variant->is_active);
+    $activeVariants = $product->storefrontVariants();
     $quickVariant = $activeVariants->count() === 1 ? $activeVariants->first() : null;
     $canQuickAdd = $quickVariant && bccomp($quickVariant->availableQuantity(), '0', 4) > 0 && bccomp($quickVariant->effectivePrice($currency), '0', 4) > 0;
 @endphp

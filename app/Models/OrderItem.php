@@ -8,12 +8,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-#[Fillable(['order_id', 'product_variant_id', 'promotion_id', 'bundle_id', 'bundle_quantity', 'product_name', 'sku', 'quantity', 'unit_price', 'original_unit_price', 'effective_unit_price', 'discount_total', 'tax_total', 'line_total', 'attributes_snapshot'])]
+#[Fillable(['order_id', 'product_variant_id', 'promotion_id', 'bundle_id', 'bundle_quantity', 'product_name', 'sku', 'quantity', 'unit_price', 'original_unit_price', 'effective_unit_price', 'automatic_discount_total', 'manual_discount_total', 'discount_total', 'tax_total', 'line_total', 'attributes_snapshot'])]
 class OrderItem extends Model
 {
     protected function casts(): array
     {
-        return ['quantity' => 'decimal:4', 'unit_price' => 'decimal:4', 'original_unit_price' => 'decimal:4', 'effective_unit_price' => 'decimal:4', 'discount_total' => 'decimal:4', 'tax_total' => 'decimal:4', 'line_total' => 'decimal:4', 'bundle_quantity' => 'decimal:4', 'attributes_snapshot' => 'array'];
+        return ['quantity' => 'decimal:4', 'unit_price' => 'decimal:4', 'original_unit_price' => 'decimal:4', 'effective_unit_price' => 'decimal:4', 'automatic_discount_total' => 'decimal:4', 'manual_discount_total' => 'decimal:4', 'discount_total' => 'decimal:4', 'tax_total' => 'decimal:4', 'line_total' => 'decimal:4', 'bundle_quantity' => 'decimal:4', 'attributes_snapshot' => 'array'];
     }
 
     public function fulfillmentLabel(): string

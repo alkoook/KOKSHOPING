@@ -47,6 +47,10 @@ class Index extends Component
 
     public string $value = '';
 
+    public string $tierLines = '';
+
+    public string $overflowStrategy = '';
+
     public string $currencyCode = 'USD';
 
     public int $minimumQuantity = 1;
@@ -95,6 +99,8 @@ class Index extends Component
         $this->scope = $promotion->scope;
         $this->discountType = $promotion->discount_type;
         $this->value = (string) $promotion->value;
+        $this->tierLines = collect($promotion->quantity_tiers ?? [])->map(fn ($price, $quantity): string => $quantity.' = '.$price)->implode("\n");
+        $this->overflowStrategy = $promotion->overflow_strategy ?? '';
         $this->currencyCode = $promotion->currency_code ?? $this->currencyCode;
         $this->minimumQuantity = $promotion->minimum_quantity;
         $this->usageLimit = $promotion->usage_limit;
@@ -126,8 +132,10 @@ class Index extends Component
             'multiProductIds.*' => ['integer', Rule::exists('products', 'id')->whereNull('deleted_at')],
             'multiVariantIds' => ['array', 'max:200'],
             'multiVariantIds.*' => ['integer', Rule::exists('product_variants', 'id')->whereNull('deleted_at')],
-            'discountType' => ['required', 'in:fixed_price,percentage,fixed_amount,quantity_price'],
-            'value' => ['required', 'regex:/^\d{1,10}(?:\.\d{1,4})?$/', 'gt:0'],
+            'discountType' => ['required', 'in:fixed_price,percentage,fixed_amount,quantity_price,mixed_quantity_total'],
+            'value' => [Rule::excludeIf($this->discountType === 'mixed_quantity_total'), 'required', 'regex:/^\d{1,10}(?:\.\d{1,4})?$/', 'gt:0'],
+            'tierLines' => [Rule::requiredIf($this->discountType === 'mixed_quantity_total'), 'string', 'max:2000'],
+            'overflowStrategy' => [Rule::requiredIf($this->discountType === 'mixed_quantity_total'), Rule::in(['exact', 'repeat'])],
             'currencyCode' => [Rule::excludeIf($this->discountType === 'percentage'), 'required', Rule::exists('currencies', 'code')->where('is_active', true)],
             'minimumQuantity' => ['required', 'integer', 'min:1', 'max:99'],
             'usageLimit' => ['nullable', 'integer', 'min:1'],
@@ -171,6 +179,19 @@ class Index extends Component
 
             return;
         }
+        $tiers = null;
+        if ($data['discountType'] === 'mixed_quantity_total') {
+            $tiers = [];
+            foreach (preg_split('/\R/u', trim($data['tierLines'])) as $line) {
+                if (! preg_match('/^\s*([2-9]|[1-9][0-9])\s*=\s*(\d{1,10}(?:\.\d{1,4})?)\s*$/', $line, $matches)
+                    || isset($tiers[$matches[1] ?? '']) || bccomp($matches[2] ?? '0', '0', 4) <= 0) {
+                    $this->addError('tierLines', 'اكتب كل شريحة مرة واحدة بصيغة: الكمية = السعر، مثل 2 = 1800.');
+
+                    return;
+                }
+                $tiers[$matches[1]] = $matches[2];
+            }
+        }
         $path = $this->image?->store('promotions', 'public');
         $timezone = config('app.business_timezone');
         $values = [
@@ -182,7 +203,9 @@ class Index extends Component
             'product_variant_id' => $data['scope'] === 'variant' ? $data['variantId'] : null,
             'category_id' => $data['scope'] === 'category' ? $data['categoryId'] : null,
             'discount_type' => $data['discountType'],
-            'value' => $data['value'],
+            'value' => $data['value'] ?? '0.0000',
+            'quantity_tiers' => $tiers,
+            'overflow_strategy' => $data['discountType'] === 'mixed_quantity_total' ? $data['overflowStrategy'] : null,
             'currency_code' => $data['discountType'] === 'percentage' ? null : $data['currencyCode'],
             'minimum_quantity' => $data['minimumQuantity'],
             'usage_limit' => $data['usageLimit'],
@@ -269,6 +292,8 @@ class Index extends Component
         $this->reset(['editingId', 'title', 'description', 'badge', 'productId', 'variantId', 'categoryId', 'multiProductIds', 'multiVariantIds', 'value', 'minimumQuantity', 'usageLimit', 'priority', 'startsAt', 'endsAt', 'isActive', 'showOnHome', 'image', 'showForm']);
         $this->scope = 'product';
         $this->discountType = 'percentage';
+        $this->tierLines = '';
+        $this->overflowStrategy = '';
         $this->minimumQuantity = 1;
         $this->resetValidation();
     }

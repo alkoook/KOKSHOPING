@@ -1,5 +1,5 @@
 <div class="space-y-6" x-data="{ openPrintTab(url) { window.open(url, '_blank', 'noopener') } }" x-on:kok-open-print-tab.window="openPrintTab($event.detail.url)">
-    <x-page-header title="الطلبات" description="طلبات الإدارة والمتجر العام في دورة تشغيلية واحدة." />
+    <x-page-header title="الطلبات" description="طلبات الإدارة والمتجر العام في دورة تشغيلية واحدة."><a href="{{ route('admin.orders.create') }}" wire:navigate class="kok-btn kok-btn-primary">+ إنشاء طلب يدوي</a></x-page-header>
     @error('orderStatus')<div class="kok-card border-rose-500/40 p-4 text-sm text-rose-700 dark:text-rose-300" role="alert">{{ $message }}</div>@enderror
 
     <div class="kok-card grid gap-3 p-4 md:grid-cols-3">
@@ -9,6 +9,7 @@
             @foreach($statuses as $item)<option value="{{ $item->value }}">{{ $item->label() }}</option>@endforeach
         </select>
         <select wire:model.live="paymentStatus" class="kok-input"><option value="">كل حالات الدفع</option>@foreach($paymentStatuses as $item)<option value="{{ $item->value }}">{{ $item->label() }}</option>@endforeach</select>
+        <select wire:model.live="orderSource" class="kok-input"><option value="">كل مصادر الطلبات</option><option value="storefront">المتجر الإلكتروني</option><option value="facebook">فيسبوك</option><option value="instagram">إنستغرام</option><option value="whatsapp">واتساب</option><option value="phone">اتصال هاتفي</option><option value="direct">طلب مباشر</option><option value="other">أخرى</option></select>
         <label class="kok-field"><span class="kok-label">من تاريخ</span><input wire:model.live="from" type="date" class="kok-input"></label>
         <label class="kok-field"><span class="kok-label">إلى تاريخ</span><input wire:model.live="to" type="date" class="kok-input"></label>
         <select wire:model.live="areaId" class="kok-input"><option value="">كل المناطق</option>@foreach($areas as $area)<option value="{{ $area->id }}">{{ $area->name }}</option>@endforeach</select>
@@ -55,7 +56,7 @@
                 @forelse($orders as $order)
                     <tr>
                         <td><input type="checkbox" wire:model.live="selectedIds" value="{{ $order->id }}" wire:key="order-select-{{ $order->id }}" aria-label="تحديد الطلب {{ $order->order_number }}"></td>
-                        <td><a href="{{ route('admin.orders.show', $order) }}" wire:navigate class="font-extrabold hover:text-[var(--kok-accent-strong)]">{{ $order->order_number }}</a><p class="text-xs text-[var(--kok-muted)]">{{ $order->created_at->format('Y-m-d H:i') }}</p></td>
+                        <td><a href="{{ route('admin.orders.show', $order) }}" wire:navigate class="font-extrabold hover:text-[var(--kok-accent-strong)]">{{ $order->order_number }}</a><p class="text-xs text-[var(--kok-muted)]">{{ $order->created_at->format('Y-m-d H:i') }} · {{ $order->sourceLabel() }}</p></td>
                         <td><p>{{ $order->customer_name }}</p><p class="text-xs text-[var(--kok-muted)]" dir="ltr">{{ $order->customer_phone }}</p></td>
                         <td>{{ $order->items_count }}</td>
                         <td dir="ltr">{{ number_format((float) $order->grand_total, 2) }} {{ $order->currency }}</td>

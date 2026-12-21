@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
-#[Fillable(['order_number', 'tracking_token', 'customer_id', 'source_warehouse_id', 'shipping_method_id', 'shipping_area_id', 'shipping_method_name', 'customer_name', 'customer_phone', 'customer_alternative_phone', 'customer_email', 'shipping_address', 'shipping_region', 'shipping_city', 'shipping_area', 'shipping_landmark', 'status', 'payment_status', 'payment_method', 'channel', 'currency', 'subtotal', 'discount_total', 'tax_total', 'shipping_total', 'grand_total', 'notes', 'idempotency_key', 'created_by', 'confirmed_at', 'fulfilled_at', 'cancelled_at'])]
+#[Fillable(['order_number', 'tracking_token', 'customer_id', 'source_warehouse_id', 'shipping_method_id', 'shipping_area_id', 'shipping_method_name', 'customer_name', 'customer_phone', 'customer_alternative_phone', 'customer_email', 'shipping_address', 'shipping_region', 'shipping_city', 'shipping_area', 'shipping_landmark', 'status', 'payment_status', 'payment_method', 'channel', 'order_source', 'internal_notes', 'manual_discount_reason', 'manual_discount_by', 'shipping_override_reason', 'currency', 'subtotal', 'discount_total', 'tax_total', 'shipping_total', 'grand_total', 'notes', 'idempotency_key', 'created_by', 'confirmed_at', 'fulfilled_at', 'cancelled_at'])]
 class Order extends Model
 {
     /** @use HasFactory<OrderFactory> */
@@ -80,5 +80,19 @@ class Order extends Model
     public function deliveryAssignment(): HasOne
     {
         return $this->hasOne(DeliveryAssignment::class, 'active_order_id');
+    }
+
+    public function sourceLabel(): string
+    {
+        return match ($this->order_source) {
+            'storefront' => 'المتجر الإلكتروني',
+            'facebook' => 'فيسبوك',
+            'instagram' => 'إنستغرام',
+            'whatsapp' => 'واتساب',
+            'phone' => 'اتصال هاتفي',
+            'direct' => 'طلب مباشر',
+            'other' => 'أخرى',
+            default => 'غير محدد',
+        };
     }
 }

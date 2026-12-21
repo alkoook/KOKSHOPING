@@ -51,11 +51,13 @@ class OrderService
 
             $lockedOrder->update(['status' => $status, ...$timestamps]);
 
-            if ($status === OrderStatus::Delivered && $lockedOrder->channel === 'storefront' && ! $lockedOrder->items()->exists()) {
+            $requiresSalesInvoice = $lockedOrder->channel === 'storefront'
+                || ($lockedOrder->channel === 'admin' && $lockedOrder->order_source !== null);
+            if ($status === OrderStatus::Delivered && $requiresSalesInvoice && ! $lockedOrder->items()->exists()) {
                 throw new DomainException('لا يمكن تسليم طلب متجر بلا بنود وفاتورة مالية.');
             }
 
-            if ($status === OrderStatus::Delivered && $lockedOrder->channel === 'storefront' && $lockedOrder->items()->exists()) {
+            if ($status === OrderStatus::Delivered && $requiresSalesInvoice && $lockedOrder->items()->exists()) {
                 if (! $actor->can('sales.create')) {
                     throw new DomainException('تسليم الطلب يتطلب صلاحية إنشاء فاتورة البيع.');
                 }

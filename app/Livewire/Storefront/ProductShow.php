@@ -72,6 +72,7 @@ class ProductShow extends Component
             return;
         }
 
+        $previousTotal = $cart->totals()['grand_total'];
         try {
             $cart->add($variant->id, $validated['quantity']);
         } catch (DomainException $exception) {
@@ -85,7 +86,8 @@ class ProductShow extends Component
         $this->dispatch(
             'meta-pixel-add-to-cart',
             contentIds: [(string) $variant->id],
-            value: app(PromotionPricingService::class)->quote($variant, $validated['quantity'], app(StorefrontSettings::class)->get('currency.default', 'USD'))['line_total'],
+            value: bccomp($cart->totals()['grand_total'], $previousTotal, 4) > 0
+                ? bcsub($cart->totals()['grand_total'], $previousTotal, 4) : '0.0000',
             currency: app(StorefrontSettings::class)->get('currency.default', 'USD'),
             quantity: $validated['quantity'],
         );
@@ -162,7 +164,7 @@ class ProductShow extends Component
             'images',
             'attributeValues.attribute',
             'attributeValues.option',
-            'variants' => fn ($query) => $query->where('is_active', true)->with(['options.attribute', 'inventoryLevels', 'supplierAvailability', 'images']),
+            'variants' => fn ($query) => $query->where('is_active', true)->sellable()->with(['options.attribute', 'inventoryLevels', 'supplierAvailability', 'images']),
         ]);
     }
 

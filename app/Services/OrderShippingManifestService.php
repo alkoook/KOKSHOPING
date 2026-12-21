@@ -22,6 +22,7 @@ class OrderShippingManifestService
                 ->orWhere('customer_phone', 'like', '%'.$filters['search'].'%')))
             ->when(filled($filters['status'] ?? null), fn (Builder $builder) => $builder->where('status', $filters['status']))
             ->when(filled($filters['payment_status'] ?? null), fn (Builder $builder) => $builder->where('payment_status', $filters['payment_status']))
+            ->when(filled($filters['order_source'] ?? null), fn (Builder $builder) => $builder->where('order_source', $filters['order_source']))
             ->when(filled($filters['area_id'] ?? null), fn (Builder $builder) => $builder->where('shipping_area_id', $filters['area_id']))
             ->when(filled($filters['shipping_method_id'] ?? null), fn (Builder $builder) => $builder->where('shipping_method_id', $filters['shipping_method_id']));
 
@@ -96,6 +97,7 @@ class OrderShippingManifestService
                 $this->amountToCollect($order),
                 $order->currency,
                 $order->status->label(),
+                $order->sourceLabel(),
             ];
         }
     }

@@ -8,6 +8,7 @@ use App\Enums\PartyStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Models\Bundle;
+use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\ProductVariant;
@@ -45,6 +46,15 @@ class StorefrontOrderService
      */
     public function place(array $cart, array $customerData, string $idempotencyKey, array $bundles = []): Order
     {
+        if (isset($customerData['order_source'])) {
+            abort_unless(auth()->user()?->can('orders.update'), 403);
+            if (! in_array($customerData['order_source'], ['facebook', 'instagram', 'whatsapp', 'phone', 'direct', 'other'], true)) {
+                throw new DomainException('مصدر الطلب غير صالح.');
+            }
+        }
+        if (isset($customerData['currency']) && ! isset($customerData['order_source'])) {
+            abort(403);
+        }
         try {
             return DB::transaction(function () use ($cart, $customerData, $idempotencyKey, $bundles): Order {
                 $existingOrder = Order::query()->where('idempotency_key', $idempotencyKey)->first();
@@ -71,6 +81,7 @@ class StorefrontOrderService
                 $variants = ProductVariant::query()
                     ->whereIn('id', array_keys($cart))
                     ->where('is_active', true)
+                    ->sellable()
                     ->whereHas('product', fn (Builder $query): Builder => $query->published())
                     ->with(['product', 'options.attribute:id,name', 'supplierAvailability'])
                     ->orderBy('id')
@@ -117,7 +128,13 @@ class StorefrontOrderService
                 $subtotal = '0.0000';
                 $discountTotal = '0.0000';
                 $preparedLines = [];
-                $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
+                $currency = $customerData['currency'] ?? ($this->settings->get('currency.default', 'USD') ?: 'USD');
+                if (! in_array($currency, ['USD', 'SYP'], true) || ! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
+                    throw new DomainException('عملة الطلب غير مفعلة أو غير مدعومة.');
+                }
+                $quotes = $this->promotions->quoteLines(collect($cart)->map(fn (int $quantity, int $variantId): array => [
+                    'variant' => $variants->get($variantId), 'quantity' => $quantity,
+                ])->values(), $currency, lock: true);
 
                 foreach ($cart as $variantId => $quantity) {
                     if ($quantity < 1 || $quantity > 99) {
@@ -130,7 +147,7 @@ class StorefrontOrderService
                         throw new DomainException('أحد المنتجات غير مسعّر بعملة المتجر الحالية؛ راجع السلة قبل إتمام الطلب.');
                     }
                     $this->supplierFulfillment->assertCanOrder($variant, (string) $quantity);
-                    $offer = $this->promotions->quote($variant, $quantity, $currency, lock: true);
+                    $offer = $quotes[$variantId];
                     $subtotal = bcadd($subtotal, bcmul($offer['original_unit_price'], (string) $quantity, 4), 4);
                     $discountTotal = bcadd($discountTotal, $offer['discount_total'], 4);
                     $preparedLines[] = [
@@ -185,6 +202,45 @@ class StorefrontOrderService
                     }
                 }
 
+                $manualDiscountReason = null;
+                if (isset($customerData['manual_discount_type'])) {
+                    abort_unless(isset($customerData['order_source']) && auth()->user()?->can('sales.create'), 403);
+                    if ($bundles !== []) {
+                        throw new DomainException('لا يمكن تطبيق خصم يدوي على باقة ذات سعر مستقل.');
+                    }
+                    $manualDiscountReason = trim((string) ($customerData['manual_discount_reason'] ?? ''));
+                    $type = $customerData['manual_discount_type'];
+                    $value = (string) ($customerData['manual_discount_value'] ?? '');
+                    if (! in_array($type, ['fixed', 'percentage', 'final_total'], true)
+                        || preg_match('/^\d{1,10}(?:\.\d{1,4})?$/', $value) !== 1
+                        || mb_strlen($manualDiscountReason) < 5 || mb_strlen($manualDiscountReason) > 500) {
+                        throw new DomainException('حدد الخصم اليدوي وسببه بوضوح قبل حفظ الطلب.');
+                    }
+                    $manualDiscount = $this->promotions->manualDiscountAmount($type, $value, $subtotal);
+                    if ($manualDiscount === null) {
+                        throw new DomainException('الخصم اليدوي يتجاوز قيمة المنتجات أو يجعل الإجمالي سالباً.');
+                    }
+                    $remainingDiscount = $manualDiscount;
+                    foreach ($preparedLines as $index => &$line) {
+                        $grossLine = bcmul($line['original_unit_price'], (string) $line['quantity'], 4);
+                        $share = $index === count($preparedLines) - 1
+                            ? $remainingDiscount
+                            : bcdiv(bcmul($manualDiscount, $grossLine, 8), $subtotal, 4);
+                        if (bccomp($share, $grossLine, 4) > 0) {
+                            throw new DomainException('تعذر توزيع الخصم على بنود الطلب دون تجاوز سعر أحدها.');
+                        }
+                        $remainingDiscount = bcsub($remainingDiscount, $share, 4);
+                        $line['automatic_discount_total'] = $line['discount_total'];
+                        $line['manual_discount_total'] = $share;
+                        $line['discount_total'] = $share;
+                        $line['line_total'] = bcsub($grossLine, $share, 4);
+                        $line['effective_unit_price'] = bcdiv($line['line_total'], (string) $line['quantity'], 4);
+                        $line['promotion_id'] = null;
+                    }
+                    unset($line);
+                    $discountTotal = $manualDiscount;
+                }
+
                 $paymentMethod = PaymentMethod::tryFrom($customerData['payment_method'] ?? PaymentMethod::ShamCash->value);
 
                 if (! in_array($paymentMethod, [PaymentMethod::ShamCash, PaymentMethod::CashOnDelivery], true)) {
@@ -207,7 +263,7 @@ class StorefrontOrderService
                 }
 
                 $shipping = isset($customerData['shipping_method_id'], $customerData['shipping_area_id'])
-                    ? $this->shipping->quote($shippingUnits, (int) $customerData['shipping_method_id'], (int) $customerData['shipping_area_id'])
+                    ? $this->shipping->quote($shippingUnits, (int) $customerData['shipping_method_id'], (int) $customerData['shipping_area_id'], $currency)
                     : null;
                 if ($shipping === null && ShippingMethod::query()->exists()) {
                     throw new DomainException('يرجى اختيار طريقة الشحن ومنطقة التوصيل.');
@@ -217,6 +273,17 @@ class StorefrontOrderService
                     throw new DomainException('الدفع عند الاستلام غير متاح لطريقة الشحن المختارة. اختر طريقة شحن أو دفع أخرى.');
                 }
                 $shippingFee = $shipping['fee'] ?? '0.0000';
+                $shippingOverrideReason = null;
+                if (array_key_exists('shipping_override_amount', $customerData)) {
+                    abort_unless(isset($customerData['order_source']) && auth()->user()?->can('sales.create'), 403);
+                    $shippingOverrideReason = trim((string) ($customerData['shipping_override_reason'] ?? ''));
+                    $override = (string) $customerData['shipping_override_amount'];
+                    if (preg_match('/^\d{1,10}(?:\.\d{1,4})?$/', $override) !== 1
+                        || mb_strlen($shippingOverrideReason) < 5 || mb_strlen($shippingOverrideReason) > 500) {
+                        throw new DomainException('أدخل أجرة توصيل صالحة وسبب تعديل واضحاً.');
+                    }
+                    $shippingFee = $override;
+                }
 
                 $order = Order::query()->create([
                     'order_number' => $this->numbers->next('order', 'ORD'),
@@ -237,7 +304,13 @@ class StorefrontOrderService
                     'status' => OrderStatus::Pending,
                     'payment_status' => $paymentMethod === PaymentMethod::ShamCash ? PaymentStatus::PendingVerification : PaymentStatus::Unpaid,
                     'payment_method' => $paymentMethod,
-                    'channel' => 'storefront',
+                    'channel' => isset($customerData['order_source']) ? 'admin' : 'storefront',
+                    'order_source' => $customerData['order_source'] ?? 'storefront',
+                    'internal_notes' => $customerData['internal_notes'] ?? null,
+                    'created_by' => isset($customerData['order_source']) ? auth()->id() : null,
+                    'manual_discount_reason' => $manualDiscountReason,
+                    'manual_discount_by' => $manualDiscountReason !== null ? auth()->id() : null,
+                    'shipping_override_reason' => $shippingOverrideReason,
                     'currency' => $currency,
                     'subtotal' => $subtotal,
                     'discount_total' => $discountTotal,
@@ -262,6 +335,8 @@ class StorefrontOrderService
                         'bundle_id' => $line['bundle_id'],
                         'bundle_quantity' => $line['bundle_quantity'],
                         'discount_total' => $line['discount_total'],
+                        'automatic_discount_total' => $line['automatic_discount_total'] ?? $line['discount_total'],
+                        'manual_discount_total' => $line['manual_discount_total'] ?? null,
                         'line_total' => $line['line_total'],
                         'attributes_snapshot' => $line['attributes_snapshot'],
                     ]);
@@ -288,17 +363,20 @@ class StorefrontOrderService
                 $order->statusHistory()->create([
                     'from_status' => null,
                     'to_status' => OrderStatus::Pending,
-                    'changed_by' => null,
-                    'notes' => 'Storefront guest checkout.',
+                    'changed_by' => isset($customerData['order_source']) ? auth()->id() : null,
+                    'notes' => isset($customerData['order_source']) ? 'إنشاء طلب يدوي من الإدارة.' : 'طلب من المتجر الإلكتروني.',
                 ]);
                 if ($paymentMethod === PaymentMethod::ShamCash) {
                     $paymentKey = Uuid::uuid5(Uuid::NAMESPACE_DNS, $idempotencyKey.':sham-cash')->toString();
                     $this->payments->createPendingShamCash($order, (string) $customerData['payment_reference'], $paymentKey);
                 }
-                $this->audit->record('storefront.order_created', $order, null, newValues: [
+                $this->audit->record(isset($customerData['order_source']) ? 'admin.manual_order_created' : 'storefront.order_created', $order, auth()->user(), newValues: [
                     'order_number' => $order->order_number,
+                    'order_source' => $order->order_source,
                     'customer_id' => $customer->id,
                     'grand_total' => $order->grand_total,
+                    'manual_discount_reason' => $manualDiscountReason,
+                    'shipping_override_reason' => $shippingOverrideReason,
                     'payment_method' => $paymentMethod->value,
                 ], request: request());
 

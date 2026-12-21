@@ -122,9 +122,9 @@ class CommercialReadinessService
     }
 
     /** @return list<string> */
-    public function checkoutBlockers(PaymentMethod $method): array
+    public function checkoutBlockers(PaymentMethod $method, ?string $transactionCurrency = null): array
     {
-        $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
+        $currency = $transactionCurrency ?? ($this->settings->get('currency.default', 'USD') ?: 'USD');
         $missing = [];
 
         if (! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {

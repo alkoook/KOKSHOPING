@@ -13,7 +13,7 @@ use Throwable;
 
 class AdminNotificationService
 {
-    public function __construct(private TelegramService $telegram) {}
+    public function __construct(private TelegramService $telegram, private OrderShippingManifestService $manifests) {}
 
     public function publish(string $eventKey, string $kind, string $title, string $message, ?string $routeName = null, ?int $routeId = null, ?string $telegramEvent = null, ?string $telegramMessage = null): void
     {
@@ -82,6 +82,7 @@ class AdminNotificationService
             '✨ KOKILO | طلب جديد',
             '━━━━━━━━━━━━',
             '🧾 الطلب: '.$this->telegramText($order->order_number),
+            'المصدر: '.$order->sourceLabel(),
             '🕒 الوقت: '.$order->created_at?->timezone(config('app.business_timezone'))->format('Y-m-d H:i'),
             '👤 العميل: '.$this->telegramText($order->customer_name),
             '📞 الهاتف: '.$this->telegramText($order->customer_phone),
@@ -93,6 +94,7 @@ class AdminNotificationService
             'الخصم: '.$this->telegramAmount((string) $order->discount_total).' '.$order->currency,
             'الشحن: '.$this->telegramAmount((string) $order->shipping_total).' '.$order->currency,
             '💰 الإجمالي: '.$this->telegramAmount((string) $order->grand_total).' '.$order->currency,
+            'التحصيل عند التسليم: '.$this->telegramAmount($this->manifests->amountToCollect($order)).' '.$order->currency,
             '🚚 التوصيل: '.($delivery !== '' ? $delivery : 'غير محدد'),
             '💳 الدفع: '.($order->payment_method?->label() ?? 'غير محدد').' · '.($order->payment_status?->label() ?? 'غير محدد'),
             '📦 حالة الطلب: '.($order->status?->label() ?? 'غير محدد'),

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\FulfillmentMode;
 use Database\Factories\ProductVariantFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,14 @@ class ProductVariant extends Model
     protected function casts(): array
     {
         return ['cost' => 'decimal:4', 'price' => 'decimal:4', 'price_syp' => 'decimal:4', 'weight' => 'decimal:4', 'track_inventory' => 'boolean', 'is_active' => 'boolean'];
+    }
+
+    public function scopeSellable(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $builder): Builder => $builder
+            ->where('option_signature', '!=', 'default')
+            ->orWhereDoesntHave('product.variants', fn (Builder $variants): Builder => $variants
+                ->where('is_active', true)->where('option_signature', '!=', 'default')));
     }
 
     public function product(): BelongsTo

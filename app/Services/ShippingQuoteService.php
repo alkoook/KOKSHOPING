@@ -14,10 +14,10 @@ class ShippingQuoteService
     /** @param array<int, int> $cart
      * @return array{method_id: int, area_id: int, method_name: string, area_name: string, fee: string}
      */
-    public function quote(array $cart, int $methodId, int $areaId): array
+    public function quote(array $cart, int $methodId, int $areaId, ?string $transactionCurrency = null): array
     {
         $method = ShippingMethod::query()->whereKey($methodId)->where('is_active', true)->first();
-        $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
+        $currency = $transactionCurrency ?? ($this->settings->get('currency.default', 'USD') ?: 'USD');
         $area = ShippingArea::query()->whereKey($areaId)->where('shipping_method_id', $methodId)
             ->where('currency_code', $currency)->where('is_active', true)->first();
 

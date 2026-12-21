@@ -16,7 +16,7 @@ class Promotion extends Model
     protected $fillable = [
         'title', 'description', 'badge', 'image_path', 'scope', 'product_id', 'product_variant_id', 'category_id',
         'discount_type', 'value', 'currency_code', 'minimum_quantity', 'usage_limit', 'usage_count', 'priority',
-        'is_active', 'show_on_home', 'starts_at', 'ends_at', 'created_by',
+        'is_active', 'show_on_home', 'starts_at', 'ends_at', 'created_by', 'quantity_tiers', 'overflow_strategy',
     ];
 
     protected function casts(): array
@@ -25,6 +25,7 @@ class Promotion extends Model
             'value' => 'decimal:4', 'minimum_quantity' => 'integer', 'usage_limit' => 'integer',
             'usage_count' => 'integer', 'priority' => 'integer', 'is_active' => 'boolean',
             'show_on_home' => 'boolean', 'starts_at' => 'datetime', 'ends_at' => 'datetime',
+            'quantity_tiers' => 'array',
         ];
     }
 

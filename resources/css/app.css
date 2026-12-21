@@ -1486,7 +1486,9 @@ html.theme-transitioning .storefront-body, html.theme-transitioning .storefront-
 
     body * { visibility: hidden !important; }
     .invoice-print-document,
-    .invoice-print-document * { visibility: visible !important; }
+    .invoice-print-document *,
+    .thermal-sheet,
+    .thermal-sheet * { visibility: visible !important; }
     .invoice-print-document {
         position: absolute;
         inset: 0 auto auto 0;

@@ -54,7 +54,7 @@ class QuickAdd extends Component
 
     private function performAdd(int $variantId, int $quantity, StorefrontCart $cart, PromotionPricingService $pricing, StorefrontSettings $settings): bool
     {
-        $previousQuantity = $cart->raw()[$variantId] ?? 0;
+        $previousTotal = $cart->totals()['grand_total'];
 
         try {
             $cart->add($variantId, $quantity);
@@ -67,15 +67,13 @@ class QuickAdd extends Component
             return false;
         }
 
-        $variant = ProductVariant::query()->with('product')->findOrFail($variantId);
         $currency = $settings->get('currency.default', 'USD') ?: 'USD';
-        $newTotal = $pricing->quote($variant, $previousQuantity + $quantity, $currency)['line_total'];
-        $previousTotal = $previousQuantity > 0 ? $pricing->quote($variant, $previousQuantity, $currency)['line_total'] : '0.0000';
+        $newTotal = $cart->totals()['grand_total'];
         $this->dispatch('cart-updated');
         $this->dispatch('storefront-cart-added');
         $this->dispatch('meta-pixel-add-to-cart',
             contentIds: [(string) $variantId],
-            value: bcsub($newTotal, $previousTotal, 4),
+            value: bccomp($newTotal, $previousTotal, 4) > 0 ? bcsub($newTotal, $previousTotal, 4) : '0.0000',
             currency: $currency,
             quantity: $quantity,
         );

@@ -20,6 +20,7 @@ class OrderShippingPrintController extends Controller
             'filters.search' => ['nullable', 'string', 'max:120'],
             'filters.status' => ['nullable', Rule::enum(OrderStatus::class)],
             'filters.payment_status' => ['nullable', Rule::enum(PaymentStatus::class)],
+            'filters.order_source' => ['nullable', 'in:storefront,facebook,instagram,whatsapp,phone,direct,other'],
             'filters.from' => ['nullable', 'date_format:Y-m-d'],
             'filters.to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:filters.from'],
             'filters.area_id' => ['nullable', 'integer', 'exists:shipping_areas,id'],

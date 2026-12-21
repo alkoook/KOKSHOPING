@@ -35,6 +35,7 @@ class StorefrontCart
         $variant = ProductVariant::query()
             ->whereKey($variantId)
             ->where('is_active', true)
+            ->sellable()
             ->whereHas('product', fn (Builder $query): Builder => $query->published())
             ->with(['product', 'inventoryLevels', 'supplierAvailability'])
             ->first();
@@ -62,6 +63,7 @@ class StorefrontCart
         $variant = ProductVariant::query()
             ->whereKey($variantId)
             ->where('is_active', true)
+            ->sellable()
             ->whereHas('product', fn (Builder $query): Builder => $query->published())
             ->with(['product', 'inventoryLevels', 'supplierAvailability'])
             ->first();
@@ -185,6 +187,7 @@ class StorefrontCart
         $variants = ProductVariant::query()
             ->whereIn('id', array_keys($cart))
             ->where('is_active', true)
+            ->sellable()
             ->whereHas('product', fn (Builder $query): Builder => $query->published())
             ->with([
                 'product.images',
@@ -203,16 +206,20 @@ class StorefrontCart
             $cart = $validCart;
         }
 
-        return collect($cart)->map(function (int $quantity, int $variantId) use ($variants): ?array {
+        $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
+        $quotes = $this->promotions->quoteLines(collect($cart)->map(fn (int $quantity, int $variantId): array => [
+            'variant' => $variants->get($variantId), 'quantity' => $quantity,
+        ])->filter(fn (array $line): bool => $line['variant'] !== null)->values(), $currency);
+
+        return collect($cart)->map(function (int $quantity, int $variantId) use ($variants, $currency, $quotes): ?array {
             $variant = $variants->get($variantId);
 
             if ($variant === null) {
                 return null;
             }
 
-            $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
             $isPriced = bccomp($variant->effectivePrice($currency), '0', 4) > 0;
-            $offer = $this->promotions->quote($variant, $quantity, $currency);
+            $offer = $quotes[$variantId];
 
             return [
                 'variant' => $variant,

@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 
 #[Fillable(['category_id', 'brand_id', 'unit_id', 'name', 'slug', 'sku_base', 'type', 'status', 'short_description', 'description', 'cost', 'price', 'price_syp', 'compare_at_price', 'track_inventory', 'fulfillment_mode', 'is_featured', 'published_at', 'seo_title', 'seo_description'])]
 class Product extends Model
@@ -112,7 +113,7 @@ class Product extends Model
 
     public function storefrontPrice(string $currency = 'USD'): string
     {
-        $activeVariants = $this->variants->filter(fn (ProductVariant $variant): bool => $variant->is_active);
+        $activeVariants = $this->storefrontVariants();
 
         return $activeVariants
             ->map(fn (ProductVariant $variant): string => $currency === 'SYP'
@@ -125,7 +126,7 @@ class Product extends Model
 
     public function hasAvailableStock(): bool
     {
-        return $this->variants->contains(function (ProductVariant $variant): bool {
+        return $this->storefrontVariants()->contains(function (ProductVariant $variant): bool {
             if (! $variant->is_active) {
                 return false;
             }
@@ -145,6 +146,16 @@ class Product extends Model
 
             return bccomp($availableQuantity, '0.0000', 4) > 0;
         });
+    }
+
+    /** @return Collection<int, ProductVariant> */
+    public function storefrontVariants(): Collection
+    {
+        $active = $this->variants->filter(fn (ProductVariant $variant): bool => $variant->is_active);
+
+        return $active->contains(fn (ProductVariant $variant): bool => $variant->option_signature !== 'default')
+            ? $active->filter(fn (ProductVariant $variant): bool => $variant->option_signature !== 'default')
+            : $active;
     }
 
     public function category(): BelongsTo

@@ -29,6 +29,8 @@ class Index extends Component
 
     public string $paymentStatus = '';
 
+    public string $orderSource = '';
+
     public string $from = '';
 
     public string $to = '';
@@ -183,7 +185,7 @@ class Index extends Component
 
     public function updated(string $property): void
     {
-        if (in_array($property, ['search', 'status', 'paymentStatus', 'from', 'to', 'areaId', 'shippingMethodId'], true)) {
+        if (in_array($property, ['search', 'status', 'paymentStatus', 'orderSource', 'from', 'to', 'areaId', 'shippingMethodId'], true)) {
             $this->selectedIds = [];
             $this->resetPage();
         }
@@ -198,7 +200,7 @@ class Index extends Component
     {
         return [
             'search' => trim($this->search), 'status' => $this->status,
-            'payment_status' => $this->paymentStatus, 'from' => $this->from, 'to' => $this->to,
+            'payment_status' => $this->paymentStatus, 'order_source' => $this->orderSource, 'from' => $this->from, 'to' => $this->to,
             'area_id' => $this->areaId, 'shipping_method_id' => $this->shippingMethodId,
         ];
     }
@@ -211,6 +213,7 @@ class Index extends Component
             'search' => ['nullable', 'string', 'max:120'],
             'status' => ['nullable', 'in:'.implode(',', array_column(OrderStatus::cases(), 'value'))],
             'paymentStatus' => ['nullable', 'in:'.implode(',', array_column(PaymentStatus::cases(), 'value'))],
+            'orderSource' => ['nullable', 'in:storefront,facebook,instagram,whatsapp,phone,direct,other'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'areaId' => ['nullable', 'integer', 'exists:shipping_areas,id'],

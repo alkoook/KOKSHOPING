@@ -174,6 +174,8 @@
                     <div><dt class="kok-muted">العنوان</dt><dd class="font-bold">{{ collect([$order->shipping_region, $order->shipping_city, $order->shipping_area, $order->shipping_address])->filter()->implode('، ') }}</dd></div>
                     @if($order->shipping_landmark)<div><dt class="kok-muted">علامة مميزة</dt><dd>{{ $order->shipping_landmark }}</dd></div>@endif
                     @if($order->notes)<div><dt class="kok-muted">ملاحظات العميل على الطلب</dt><dd class="whitespace-pre-line">{{ $order->notes }}</dd></div>@endif
+                    <div><dt class="kok-muted">مصدر الطلب</dt><dd>{{ $order->sourceLabel() }}</dd></div>
+                    @if($order->internal_notes)<div><dt class="kok-muted">ملاحظة إدارية داخلية</dt><dd class="whitespace-pre-line">{{ $order->internal_notes }}</dd></div>@endif
                 </dl>
             </section>
 
