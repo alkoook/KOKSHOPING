@@ -19,7 +19,7 @@ test('portrait, landscape, and square product images stay uncropped on mobile an
     const cards = ratios.map(item => `<article class="store-product-card"><a class="store-product-media"><img class="store-product-image" src="${image(item.width, item.height, item.color)}" alt="${item.name}"></a></article>`).join('');
     const galleryImages = ratios.map((item, index) => `<img class="store-gallery-current" src="${image(item.width, item.height, item.color)}" alt="${item.name}" ${index ? 'style="display:none"' : ''}>`).join('');
 
-    for (const viewportWidth of [390, 1440]) {
+    for (const viewportWidth of [375, 768, 1440, 1920]) {
         await page.setViewportSize({ width: viewportWidth, height: 900 });
         for (const theme of ['moonlight', 'midnight', 'eclipse']) {
             await page.setContent(`<html data-store-theme="${theme}" dir="rtl"><head><style>${css}</style></head><body class="storefront-body"><main style="max-width:1100px;margin:auto;padding:16px"><div class="store-gallery"><div class="store-gallery-main">${galleryImages}</div><div class="store-gallery-thumbs">${ratios.map(item => `<button class="store-gallery-thumb"><img src="${image(item.width, item.height, item.color)}" alt="${item.name}"></button>`).join('')}</div></div><div class="store-product-grid">${cards}</div></main></body></html>`);
@@ -40,10 +40,13 @@ test('portrait, landscape, and square product images stay uncropped on mobile an
                 expect(result.height).toBeLessThanOrEqual(630);
 
                 const card = page.locator('.store-product-card .store-product-image').nth(index);
-                const cardResult = await card.evaluate(element => ({ naturalRatio: element.naturalWidth / element.naturalHeight, renderedRatio: element.getBoundingClientRect().width / element.getBoundingClientRect().height, mediaHeight: element.parentElement.getBoundingClientRect().height, imageHeight: element.getBoundingClientRect().height }));
-                expect(Math.abs(cardResult.renderedRatio - cardResult.naturalRatio)).toBeLessThan(0.02);
-                expect(Math.abs(cardResult.mediaHeight - cardResult.imageHeight)).toBeLessThan(2);
+                const cardResult = await card.evaluate(element => ({ fit: getComputedStyle(element).objectFit, mediaRatio: element.parentElement.getBoundingClientRect().width / element.parentElement.getBoundingClientRect().height, imageHeight: element.getBoundingClientRect().height }));
+                expect(cardResult.fit).toBe('contain');
+                expect(Math.abs(cardResult.mediaRatio - 1)).toBeLessThan(0.02);
+                expect(cardResult.imageHeight).toBeGreaterThan(0);
             }
+            const columns = await page.locator('.store-product-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length);
+            expect(columns).toBe(viewportWidth < 768 ? 2 : viewportWidth < 1200 ? 3 : 4);
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewportWidth + 1);
             await page.screenshot({ path: `storage/app/playwright/image-ratios-${theme}-${viewportWidth}.png`, fullPage: true });
         }

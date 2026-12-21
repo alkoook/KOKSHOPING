@@ -37,15 +37,18 @@
     </section>
 
     <section class="kok-card space-y-3 p-4" aria-label="إدارة الطلبات المحددة">
-        <div class="flex flex-wrap items-center gap-2"><strong>الطلبات المحددة: {{ count($selectedIds) }}</strong><button type="button" wire:click="selectPage" class="kok-btn kok-btn-secondary">تحديد كل طلبات الصفحة</button><button type="button" wire:click="clearSelection" class="kok-btn kok-btn-secondary">إلغاء التحديد</button></div>
+        <div class="flex flex-wrap items-center gap-2"><strong>الطلبات المحددة: {{ count($selectedIds) }}</strong><button type="button" wire:click="selectPage" class="kok-btn kok-btn-secondary">تحديد كل طلبات الصفحة</button><button type="button" wire:click="selectAllFiltered" class="kok-btn kok-btn-secondary">تحديد جميع النتائج المرشّحة</button><button type="button" wire:click="clearSelection" class="kok-btn kok-btn-secondary">إلغاء التحديد</button></div>
         @can('orders.update')
             <div class="flex flex-wrap items-end gap-3">
-                <label class="kok-field"><span class="kok-label">المرحلة التالية</span><select wire:model="bulkStatus" class="kok-input"><option value="">اختر الحالة</option>@foreach($statuses as $item)@if(in_array($item->value, ['confirmed', 'processing', 'shipped', 'delivered', 'failed_delivery', 'cancelled'], true))<option value="{{ $item->value }}">{{ $item->label() }}</option>@endif @endforeach</select></label>
+                <label class="kok-field"><span class="kok-label">المرحلة التالية</span><select wire:model.change="bulkStatus" class="kok-input"><option value="">اختر الحالة</option>@foreach($statuses as $item)@if(in_array($item->value, ['confirmed', 'processing', 'shipped', 'delivered', 'failed_delivery', 'cancelled'], true))<option value="{{ $item->value }}">{{ $item->label() }}</option>@endif @endforeach</select></label>
                 <button type="button" wire:click="changeSelectedStatus" wire:loading.attr="disabled" class="kok-btn kok-btn-primary">تحديث حالة المحدد</button>
-                <label class="kok-field"><span class="kok-label">شركة التوصيل</span><select wire:model="bulkShippingMethodId" class="kok-input"><option value="">اختر الشركة</option>@foreach($companyMethods as $method)<option value="{{ $method->id }}">{{ $method->name }}</option>@endforeach</select></label>
+                <label class="kok-field"><span class="kok-label">شركة التوصيل</span><select wire:model.change="bulkShippingMethodId" class="kok-input"><option value="">اختر الشركة</option>@foreach($companyMethods as $method)<option value="{{ $method->id }}">{{ $method->name }}</option>@endforeach</select></label>
                 <button type="button" wire:click="assignSelectedShippingMethod" wire:loading.attr="disabled" class="kok-btn kok-btn-secondary">إسناد الشركة للمحدد</button>
             </div>
             <p class="text-sm kok-muted">تُنفّذ انتقالات الحالة المسموحة فقط، ويُعرض سبب فشل كل طلب.</p>
+            @error('bulkStatus')<p role="alert" class="text-sm text-rose-600">{{ $message }}</p>@enderror
+            @error('bulkShippingMethodId')<p role="alert" class="text-sm text-rose-600">{{ $message }}</p>@enderror
+            @if($bulkResult !== '')<div role="status" aria-live="polite" class="rounded-lg border border-[var(--kok-border)] p-3 text-sm"><strong>{{ $bulkResult }}</strong>@if($bulkFailures !== [])<ul class="mt-2 list-inside list-disc space-y-1">@foreach($bulkFailures as $failure)<li>{{ $failure }}</li>@endforeach</ul>@endif</div>@endif
         @endcan
     </section>
 

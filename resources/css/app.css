@@ -2720,7 +2720,7 @@ html[data-store-theme='royal'] .storefront-body .store-home-hero { background: r
 .storefront-body .store-section-heading h2 { font-size: clamp(1.7rem, 3vw, 3rem); line-height: 1.3; }
 .storefront-body .store-section-link { display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; white-space: nowrap; }
 .storefront-body .store-section-link .store-icon { width: 1rem; }
-@media (min-width: 1024px) { .storefront-body .store-curated-section .store-product-grid:has(> :nth-child(4)) { grid-template-columns: 2fr 1fr 1fr 1fr; } .storefront-body .store-curated-section .store-product-grid:has(> :nth-child(4)) > :first-child .store-product-media { aspect-ratio: 1 / 1; } }
+@media (min-width: 1024px) { .storefront-body .store-curated-section .store-product-grid:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .storefront-body .store-product-card { border: 0; box-shadow: 0 12px 30px rgba(20, 7, 45, .09); }
 .storefront-body .store-product-media { position: relative; overflow: hidden; }
 .storefront-body .store-product-media::after { display: block; position: absolute; inset: auto 0 0; height: 30%; background: linear-gradient(transparent, rgba(20, 7, 45, .42)); opacity: 0; content: ''; transition: opacity 300ms ease; }
@@ -2933,6 +2933,16 @@ html[data-store-theme='midnight'] .storefront-body .store-celestial-field i { op
 .storefront-body .store-hero-media img { object-fit: contain; }
 .storefront-body .store-cart-media img,
 .storefront-body .store-checkout-item-media img { object-fit: contain; }
+/* A consistent commerce grid retains complete artwork without changing the source files. */
+.storefront-body .store-product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.storefront-body .store-product-card { display: flex; height: 100%; flex-direction: column; }
+.storefront-body .store-product-media { display: grid; width: 100%; aspect-ratio: 1 / 1; place-items: center; overflow: hidden; }
+.storefront-body .store-product-media > .store-product-image,
+.storefront-body .store-product-media > .store-product-image-secondary { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center; transform: none; }
+.storefront-body .store-product-body { display: flex; flex: 1; flex-direction: column; gap: .55rem; }
+.storefront-body .store-product-foot { margin-block-start: auto; }
+@media (min-width: 768px) { .storefront-body .store-product-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .storefront-body .store-product-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .storefront-body .store-cart-confirmation { position: fixed; inset: 0; z-index: 420; display: grid; place-items: center; background: rgba(19, 9, 38, .72); padding: 1rem; }
 .storefront-body .store-cart-confirmation-panel { width: min(100%, 28rem); border: 1px solid var(--kok-border); border-radius: 1rem; background: var(--kok-surface); padding: clamp(1.25rem, 4vw, 2rem); color: var(--kok-text); text-align: center; box-shadow: 0 24px 60px rgba(19, 9, 38, .25); }
 .storefront-body .store-cart-confirmation-icon { display: grid; width: 3rem; height: 3rem; place-items: center; margin-inline: auto; border-radius: 50%; background: var(--kok-accent); color: var(--onpri); }
@@ -2943,9 +2953,9 @@ html[data-store-theme='midnight'] .storefront-body .store-celestial-field i { op
 @media (max-width: 639px) { .storefront-body .store-cart-confirmation-actions { flex-direction: column; } }
 @media (prefers-reduced-motion: reduce) { .storefront-body .store-cart-confirmation-panel { transition: none; } }
 
-/* Preserve the entire product silhouette at every source aspect ratio. */
-.storefront-body .store-product-card .store-product-media { display: block; height: auto; aspect-ratio: auto; background: var(--kok-surface-2); }
-.storefront-body .store-product-media > .store-product-image:not(.store-product-image-secondary) { position: relative; inset: auto; display: block; width: 100%; height: auto; max-height: none; object-fit: contain; }
+/* Equal card frames contain the complete image without cropping; the details gallery remains fluid. */
+.storefront-body .store-product-card .store-product-media { display: grid; height: auto; aspect-ratio: 1; background: var(--kok-surface-2); }
+.storefront-body .store-product-media > .store-product-image:not(.store-product-image-secondary) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-height: none; object-fit: contain; }
 .storefront-body .store-product-media > .store-product-image-secondary { object-fit: contain; }
 .storefront-body .store-product-card:hover .store-product-image,
 .storefront-body .store-gallery-main:hover > img { transform: none; }

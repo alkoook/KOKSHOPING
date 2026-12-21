@@ -2,6 +2,7 @@
 
 use App\Enums\OrderStatus;
 use App\Enums\TreasuryAccountType;
+use App\Livewire\Admin\Products\Form as ProductForm;
 use App\Livewire\Admin\Shipping\Index as ShippingIndex;
 use App\Livewire\Storefront\Checkout;
 use App\Models\Currency;
@@ -52,6 +53,22 @@ test('shipping is free only for an all-eligible cart or a reached quantity thres
     expect($quotes->quote([$firstVariant->id => 1], $method->id, $area->id)['fee'])->toBe('0.0000')
         ->and($quotes->quote([$firstVariant->id => 1, $secondVariant->id => 1], $method->id, $area->id)['fee'])->toBe('5.0000')
         ->and($quotes->quote([$firstVariant->id => 2, $secondVariant->id => 1], $method->id, $area->id)['fee'])->toBe('0.0000');
+});
+
+test('saving product free-shipping selections persists and applies before the quantity threshold', function () {
+    [$product, , $variant, , $method, $area] = shippingFixture();
+    $product->update(['is_featured' => false]);
+    $user = User::factory()->create(['is_active' => true]);
+    $this->seed(RolePermissionSeeder::class);
+    $user->assignRole('Super Admin');
+
+    Livewire::actingAs($user)->test(ProductForm::class, ['product' => $product])
+        ->set('freeShippingMethodIds', [(string) $method->id])
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($product->fresh()->freeShippingMethods()->count())->toBe(1)
+        ->and(app(ShippingQuoteService::class)->quote([$variant->id => 1], $method->id, $area->id)['fee'])->toBe('0.0000');
 });
 
 test('inactive or mismatched shipping areas are rejected', function () {

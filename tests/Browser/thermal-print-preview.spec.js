@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const cairo = fs.readFileSync('resources/css/fonts/cairo-arabic.woff2').toString('base64');
 const logo = fs.readFileSync('public/images/branding/KOKILO-Brand-Assets/kokilo-logo-black.png').toString('base64');
 const styles = fs.readFileSync('resources/views/admin/invoices/thermal-styles.blade.php', 'utf8')
-    .replace("@vite('resources/css/app.css')", `<style>@font-face { font-family: 'Store Cairo'; src: url(data:font/woff2;base64,${cairo}) format('woff2'); font-weight: 400 800; }</style>`);
+    .replaceAll(/\{\{ Vite::asset\('resources\/css\/fonts\/cairo-(?:arabic|latin)\.woff2'\) \}\}/g, `data:font/woff2;base64,${cairo}`);
 const printScript = fs.readFileSync('resources/views/admin/invoices/thermal-autoprint.blade.php', 'utf8');
 
 function receipt(kind, currency, long) {

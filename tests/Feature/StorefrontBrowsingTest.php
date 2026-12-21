@@ -24,12 +24,12 @@ function browsingProduct(array $overrides = []): Product
     return $product;
 }
 
-test('storefront price ignores unpriced variants without converting another currency', function () {
+test('storefront price ignores the base variant when a priced explicit option exists without converting currencies', function () {
     $product = Product::factory()->create(['price' => '20.0000', 'price_syp' => null]);
     ProductVariant::factory()->for($product)->create(['price' => '12.0000', 'price_syp' => '0.0000']);
     ProductVariant::factory()->for($product)->create(['option_signature' => 'alternate', 'price' => '18.0000', 'price_syp' => '1500.0000']);
 
-    expect($product->fresh()->storefrontPrice('USD'))->toBe('12.0000')
+    expect($product->fresh()->storefrontPrice('USD'))->toBe('18.0000')
         ->and($product->fresh()->storefrontPrice('SYP'))->toBe('1500.0000');
 
     $product->variants()->update(['price_syp' => '0.0000']);

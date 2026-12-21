@@ -113,7 +113,9 @@ test('bulk company assignment preserves the shipping fee and refuses sent orders
     $sent = Order::factory()->create(['status' => OrderStatus::Shipped, 'shipping_area' => 'المزة', 'shipping_total' => '3.0000']);
 
     Livewire::actingAs($user)->test(Index::class)->set('selectedIds', [$eligible->id, $sent->id])
-        ->set('bulkShippingMethodId', (string) $method->id)->call('assignSelectedShippingMethod')->assertHasErrors('selectedIds');
+        ->set('bulkShippingMethodId', (string) $method->id)->call('assignSelectedShippingMethod')->assertHasErrors('selectedIds')
+        ->assertSet('bulkResult', 'تم تنفيذ الإجراء لـ 1 من أصل 2 طلب.')
+        ->assertCount('bulkFailures', 1);
 
     expect($eligible->fresh()->shipping_method_id)->toBe($method->id)
         ->and($eligible->fresh()->shipping_area_id)->toBe($area->id)
@@ -131,11 +133,25 @@ test('select page selects filtered rows and bulk changes only allowed statuses o
 
     Livewire::actingAs($user)->test(Index::class)->set('status', 'pending')->call('selectPage')
         ->assertSet('selectedIds', [$pending->id])->set('bulkStatus', 'cancelled')
-        ->call('changeSelectedStatus')->assertHasNoErrors();
+        ->call('changeSelectedStatus')->assertHasNoErrors()
+        ->assertSet('bulkResult', 'تم تنفيذ الإجراء لـ 1 من أصل 1 طلب.')
+        ->assertSet('bulkFailures', []);
 
     expect($pending->fresh()->status)->toBe(OrderStatus::Cancelled)
         ->and($confirmed->fresh()->status)->toBe(OrderStatus::Confirmed)
         ->and($pending->salesInvoice()->count())->toBe(0);
+});
+
+test('select all filtered includes orders beyond the current page and excludes other statuses', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    Order::factory()->count(22)->create(['status' => OrderStatus::Pending]);
+    Order::factory()->create(['status' => OrderStatus::Confirmed]);
+
+    Livewire::actingAs($user)->test(Index::class)->set('status', 'pending')
+        ->call('selectAllFiltered')->assertHasNoErrors()
+        ->assertCount('selectedIds', 22);
 });
 
 test('mixed eligible and under-review selection warns without printing, changing, or excluding orders', function () {

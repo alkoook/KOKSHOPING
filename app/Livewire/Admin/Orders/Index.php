@@ -46,6 +46,11 @@ class Index extends Component
 
     public string $bulkShippingMethodId = '';
 
+    public string $bulkResult = '';
+
+    /** @var list<string> */
+    public array $bulkFailures = [];
+
     /** @var list<array{id:int, order_number:string, status_value:string, status_label:string}> */
     public array $printIneligible = [];
 
@@ -57,10 +62,27 @@ class Index extends Component
         $this->selectedIds = array_values(array_unique([...$this->selectedIds, ...$ids]));
     }
 
+    public function selectAllFiltered(): void
+    {
+        abort_unless(auth()->user()->can('orders.view'), 403);
+        $ids = app(OrderShippingManifestService::class)->query($this->activeFilters())
+            ->limit(501)->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        if (count($ids) > 500) {
+            $this->addError('selectedIds', 'يمكن تحديد 500 طلب كحد أقصى دفعة واحدة. ضيّق المرشحات ثم أعد المحاولة.');
+
+            return;
+        }
+
+        $this->selectedIds = $ids;
+        $this->resetErrorBag('selectedIds');
+    }
+
     public function clearSelection(): void
     {
         $this->selectedIds = [];
         $this->printIneligible = [];
+        $this->bulkResult = '';
+        $this->bulkFailures = [];
     }
 
     public function printSelectedLabels(): void
@@ -158,6 +180,9 @@ class Index extends Component
 
     private function processSelected(callable $action): void
     {
+        $this->resetErrorBag('selectedIds');
+        $this->bulkResult = '';
+        $this->bulkFailures = [];
         try {
             $ids = $this->selectedOrders();
         } catch (DomainException $exception) {
@@ -166,18 +191,25 @@ class Index extends Component
             return;
         }
         $failed = [];
+        $successful = 0;
         foreach ($ids as $id) {
             try {
                 $action($id);
+                $successful++;
             } catch (\Throwable $exception) {
                 $number = Order::query()->whereKey($id)->value('order_number') ?? (string) $id;
                 $failed[] = $number.': '.($exception instanceof DomainException ? UserFacingMessage::fromException($exception) : 'تعذّر تنفيذ العملية. راجع الطلب.');
+                if (! ($exception instanceof DomainException)) {
+                    report($exception);
+                }
             }
         }
         $this->selectedIds = [];
+        $this->bulkResult = 'تم تنفيذ الإجراء لـ '.$successful.' من أصل '.count($ids).' طلب.';
+        $this->bulkFailures = $failed;
         if ($failed !== []) {
-            $this->addError('selectedIds', implode(' | ', $failed));
-            $this->dispatch('kok-toast', type: 'warning', message: 'اكتملت بعض العمليات، وتعذّر تنفيذ '.count($failed).' طلب.');
+            $this->addError('selectedIds', $this->bulkResult);
+            $this->dispatch('kok-toast', type: 'warning', message: ($successful > 0 ? 'اكتملت بعض العمليات، ' : '').'تعذّر تنفيذ '.count($failed).' طلب.');
         } else {
             $this->dispatch('kok-toast', type: 'success', message: 'تم تحديث '.count($ids).' طلب بنجاح.');
         }

@@ -1,5 +1,6 @@
-@vite('resources/css/app.css')
 <style>
+    @font-face { font-family: 'Store Cairo'; src: url('{{ Vite::asset('resources/css/fonts/cairo-arabic.woff2') }}') format('woff2'); font-style: normal; font-weight: 400 800; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC; }
+    @font-face { font-family: 'Store Cairo'; src: url('{{ Vite::asset('resources/css/fonts/cairo-latin.woff2') }}') format('woff2'); font-style: normal; font-weight: 400 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6-02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
     body { background: #e8e8e8; color: #000; font: 700 var(--thermal-font, 9pt)/1.38 'Store Cairo', Tahoma, sans-serif; }
