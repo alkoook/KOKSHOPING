@@ -36,6 +36,17 @@
         @if($selectedIds !== [])<button type="button" wire:click="printSelectedLabels" class="kok-btn kok-btn-secondary">طباعة إيصالات المحدد ({{ count($selectedIds) }})</button>@endif
     </section>
 
+    <section class="kok-card space-y-3 p-4" aria-label="تصدير لشركة التوصيل">
+        <h2 class="font-black">تصدير لشركة التوصيل</h2>
+        <p class="text-sm kok-muted">يُستخدم قالب الشركة الأصلي. يشمل الملف الطلبات المؤكدة فقط؛ ثمن البضاعة المتبقي منفصل عن أجور الشحن.</p>
+        <div class="flex flex-wrap items-end gap-3">
+            <label class="kok-field"><span class="kok-label">نوع الطرد</span><select wire:model="shippingPackageType" class="kok-input">@foreach($packageTypes as $packageType)<option value="{{ $packageType }}">{{ $packageType }}</option>@endforeach</select></label>
+            <button type="button" wire:click="exportForShippingCompany('all')" wire:loading.attr="disabled" class="kok-btn kok-btn-primary">تصدير جميع النتائج المرشّحة</button>
+            @if($selectedIds !== [])<button type="button" wire:click="exportForShippingCompany('selected')" wire:loading.attr="disabled" class="kok-btn kok-btn-secondary">تصدير المحدد ({{ count($selectedIds) }})</button>@endif
+        </div>
+        @error('shippingPackageType')<p role="alert" class="text-sm text-rose-600">{{ $message }}</p>@enderror
+    </section>
+
     <section class="kok-card space-y-3 p-4" aria-label="إدارة الطلبات المحددة">
         <div class="flex flex-wrap items-center gap-2"><strong>الطلبات المحددة: {{ count($selectedIds) }}</strong><button type="button" wire:click="selectPage" class="kok-btn kok-btn-secondary">تحديد كل طلبات الصفحة</button><button type="button" wire:click="selectAllFiltered" class="kok-btn kok-btn-secondary">تحديد جميع النتائج المرشّحة</button><button type="button" wire:click="clearSelection" class="kok-btn kok-btn-secondary">إلغاء التحديد</button></div>
         @can('orders.update')

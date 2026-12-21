@@ -645,7 +645,9 @@ class Form extends Component
             'shortDescription' => ['nullable', 'string', 'max:1000'], 'description' => ['nullable', 'string', 'max:20000'],
             'seoTitle' => ['nullable', 'string', 'max:255'], 'seoDescription' => ['nullable', 'string', 'max:1000'],
             'trackInventory' => ['boolean'], 'fulfillmentMode' => ['required', Rule::enum(FulfillmentMode::class)], 'isFeatured' => ['boolean'],
-            'publishAt' => ['nullable', 'required_if:status,'.ProductStatus::Scheduled->value, 'date', 'after:now'],
+            'publishAt' => $this->status === ProductStatus::Scheduled->value
+                ? ['required', 'date', 'after:now']
+                : ['nullable', 'date'],
             'selectedTagIds' => ['array', 'max:50'],
             'selectedTagIds.*' => ['integer', 'distinct', Rule::exists('tags', 'id')->where('is_active', true)],
             'freeShippingMethodIds' => ['array'],

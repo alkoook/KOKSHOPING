@@ -18,7 +18,7 @@ class BackgroundTaskDownloadController extends Controller
         if ($backgroundTask->kind === 'delivery_manifest') {
             $batch = DeliveryBatch::query()->with('courier')->find($backgroundTask->parameters['batch_id'] ?? null);
             abort_unless($batch !== null && ($user->can('delivery.dispatch') || ($user->can('delivery.view') && $batch->courier->user_id === $user->id)), 403);
-        } elseif ($backgroundTask->kind === 'orders_manifest') {
+        } elseif (in_array($backgroundTask->kind, ['orders_manifest', 'shipping_company_import'], true)) {
             abort_unless($user->can('orders.view'), 403);
         } elseif ($backgroundTask->kind === 'merchant_customer_debts') {
             abort_unless($user->can('customers.manage'), 403);

@@ -6,6 +6,7 @@ use App\Models\Bundle;
 use App\Models\BundleItem;
 use App\Models\ProductVariant;
 use App\Services\AuditService;
+use App\Services\StorefrontSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -24,9 +25,9 @@ class Index extends Component
 
     public string $description = '';
 
-    public string $priceUsd = '';
+    public string $bundleCurrency = 'SYP';
 
-    public string $priceSyp = '';
+    public string $bundlePrice = '';
 
     public bool $isActive = false;
 
@@ -54,10 +55,11 @@ class Index extends Component
         abort_unless(auth()->user()?->can('promotions.manage'), 403);
     }
 
-    public function create(): void
+    public function create(StorefrontSettings $settings): void
     {
         abort_unless(auth()->user()?->can('promotions.manage'), 403);
         $this->resetForm();
+        $this->bundleCurrency = $settings->get('currency.default', 'SYP') === 'USD' ? 'USD' : 'SYP';
         $this->items = [['product_variant_id' => null, 'quantity' => '1']];
         $this->showForm = true;
     }
@@ -69,8 +71,9 @@ class Index extends Component
         $this->editingId = $bundle->id;
         $this->name = $bundle->name;
         $this->description = $bundle->description ?? '';
-        $this->priceUsd = (string) $bundle->price_usd;
-        $this->priceSyp = (string) $bundle->price_syp;
+        $preferredCurrency = app(StorefrontSettings::class)->get('currency.default', 'SYP');
+        $this->bundleCurrency = $preferredCurrency === 'USD' && bccomp((string) $bundle->price_usd, '0', 4) > 0 ? 'USD' : (bccomp((string) $bundle->price_syp, '0', 4) > 0 ? 'SYP' : 'USD');
+        $this->bundlePrice = $bundle->price($this->bundleCurrency);
         $this->isActive = $bundle->is_active;
         $this->showOnHome = $bundle->show_on_home;
         $this->usageLimit = $bundle->usage_limit;
@@ -88,6 +91,13 @@ class Index extends Component
         $this->items[] = ['product_variant_id' => null, 'quantity' => '1'];
     }
 
+    public function updatedBundleCurrency(): void
+    {
+        $this->bundlePrice = $this->editingId
+            ? Bundle::query()->findOrFail($this->editingId)->price($this->bundleCurrency)
+            : '';
+    }
+
     public function removeItem(int $index): void
     {
         unset($this->items[$index]);
@@ -100,22 +110,23 @@ class Index extends Component
         $data = $this->validate([
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:5000'],
-            'priceUsd' => ['required', 'regex:/^\d{1,10}(?:\.\d{1,4})?$/'],
-            'priceSyp' => ['required', 'regex:/^\d{1,10}(?:\.\d{1,4})?$/'],
+            'bundleCurrency' => ['required', 'in:USD,SYP'],
+            'bundlePrice' => ['required', 'regex:/^\d{1,10}(?:\.\d{1,4})?$/'],
             'usageLimit' => ['nullable', 'integer', 'min:1'],
             'startsAt' => ['nullable', 'required_with:endsAt', 'date'],
             'endsAt' => ['nullable', 'date', 'after:startsAt'],
             'isActive' => ['boolean'],
             'showOnHome' => ['boolean'],
             'image' => ['nullable', 'image', 'max:3072'],
-            'items' => ['required', 'array', 'min:1', 'max:50'],
+            'items' => ['required', 'array', 'min:'.($this->editingId ? 1 : 2), 'max:50'],
             'items.*.product_variant_id' => ['required', 'integer', Rule::exists('product_variants', 'id')->whereNull('deleted_at')],
             'items.*.quantity' => ['required', 'regex:/^\d{1,10}(?:\.\d{1,4})?$/', 'gt:0'],
         ], [
             'name.required' => 'أدخل اسم الباقة.',
-            'priceUsd.required' => 'أدخل سعر الباقة بالدولار.',
-            'priceSyp.required' => 'أدخل سعر الباقة بالليرة.',
-            'items.required' => 'أضف مكوّناً واحداً على الأقل للباقة.',
+            'bundlePrice.required' => 'أدخل السعر النهائي للباقة.',
+            'bundleCurrency.in' => 'اختر عملة الباقة المدعومة.',
+            'items.required' => 'أضف منتجين أو خيارين مختلفين على الأقل للباقة.',
+            'items.min' => 'أضف منتجين أو خيارين مختلفين على الأقل للباقة.',
             'items.*.product_variant_id.required' => 'اختر خيار المنتج.',
             'items.*.quantity.required' => 'أدخل كمية المكوّن.',
             'items.*.quantity.gt' => 'يجب أن تكون كمية المكوّن أكبر من صفر.',
@@ -124,19 +135,26 @@ class Index extends Component
             'image' => 'اختر ملف صورة صالحاً.',
         ]);
 
-        if (bccomp($data['priceUsd'], '0', 4) <= 0 && bccomp($data['priceSyp'], '0', 4) <= 0) {
-            $this->addError('priceUsd', 'حدد سعراً موجباً بعملة واحدة على الأقل.');
+        if (bccomp($data['bundlePrice'], '0', 4) <= 0) {
+            $this->addError('bundlePrice', 'يجب أن يكون السعر النهائي للباقة أكبر من صفر.');
+
+            return;
+        }
+        $variantIds = array_column($data['items'], 'product_variant_id');
+        if (count($variantIds) !== count(array_unique($variantIds))) {
+            $this->addError('items', 'لا تكرر خيار المنتج في الباقة؛ عدّل كميته في السطر نفسه.');
 
             return;
         }
 
         $path = $this->image?->store('bundles', 'public');
         $timezone = config('app.business_timezone');
+        $existing = $this->editingId ? Bundle::query()->findOrFail($this->editingId) : null;
         $values = [
             'name' => trim($data['name']),
             'description' => $data['description'] ?: null,
-            'price_usd' => $data['priceUsd'],
-            'price_syp' => $data['priceSyp'],
+            'price_usd' => $data['bundleCurrency'] === 'USD' ? $data['bundlePrice'] : ($existing?->price_usd ?? '0.0000'),
+            'price_syp' => $data['bundleCurrency'] === 'SYP' ? $data['bundlePrice'] : ($existing?->price_syp ?? '0.0000'),
             'usage_limit' => $data['usageLimit'],
             'is_active' => $data['isActive'],
             'show_on_home' => $data['showOnHome'],
@@ -212,7 +230,7 @@ class Index extends Component
 
     private function resetForm(): void
     {
-        $this->reset(['editingId', 'name', 'description', 'priceUsd', 'priceSyp', 'usageLimit', 'startsAt', 'endsAt', 'isActive', 'showOnHome', 'image', 'items', 'showForm']);
+        $this->reset(['editingId', 'name', 'description', 'bundleCurrency', 'bundlePrice', 'usageLimit', 'startsAt', 'endsAt', 'isActive', 'showOnHome', 'image', 'items', 'showForm']);
         $this->resetValidation();
     }
 }

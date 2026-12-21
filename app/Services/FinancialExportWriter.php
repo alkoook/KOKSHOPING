@@ -27,7 +27,7 @@ use ZipArchive;
 
 class FinancialExportWriter
 {
-    public function __construct(private AccountingReportService $reports, private ReportCenterService $center, private DeliveryManifestPdfService $manifests) {}
+    public function __construct(private AccountingReportService $reports, private ReportCenterService $center, private DeliveryManifestPdfService $manifests, private OrderShippingCompanyExportService $shippingCompany) {}
 
     /** @param callable(int): void $progress */
     public function write(BackgroundTask $task, callable $progress): string
@@ -35,6 +35,14 @@ class FinancialExportWriter
         $format = $task->format;
         if (! in_array($format, ['xlsx', 'pdf'], true)) {
             throw new RuntimeException('صيغة التقرير غير مدعومة.');
+        }
+
+        if ($task->kind === 'shipping_company_import') {
+            if ($format !== 'xlsx') {
+                throw new RuntimeException('ملف شركة التوصيل متاح بصيغة XLSX فقط.');
+            }
+
+            return $this->shippingCompany->write($task, $progress);
         }
 
         if ($task->kind === 'delivery_manifest') {

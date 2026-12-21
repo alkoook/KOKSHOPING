@@ -31,6 +31,7 @@ class BackgroundTask extends Model
             'aging' => 'أعمار الذمم',
             'delivery_manifest' => 'كشف دفعة التوصيل',
             'orders_manifest' => 'كشف شحن الطلبات',
+            'shipping_company_import' => 'تصدير لشركة التوصيل',
             'merchant_customer_debts' => 'إلي من العملاء',
             'merchant_supplier_debts' => 'عليي للموردين',
             default => 'مهمة غير معروفة',

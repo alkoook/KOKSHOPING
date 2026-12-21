@@ -40,7 +40,7 @@ class GenerateReportExport implements ShouldQueue
             $canExport = $task->kind === 'delivery_manifest'
                 ? $manifestBatch !== null && ($user?->can('delivery.dispatch') || ($user?->can('delivery.view') && $manifestBatch->courier->user_id === $user?->id))
                 : match ($task->kind) {
-                    'orders_manifest' => $user?->can('orders.view'),
+                    'orders_manifest', 'shipping_company_import' => $user?->can('orders.view'),
                     'merchant_customer_debts' => $user?->can('customers.manage'),
                     'merchant_supplier_debts' => $user?->can('suppliers.manage'),
                     default => $user?->can('reports.view'),

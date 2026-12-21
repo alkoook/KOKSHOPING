@@ -225,8 +225,8 @@ test('admin can create a multi-product promotion and a bundle', function () {
     Livewire::actingAs($user)->test(BundlesIndex::class)
         ->call('create')
         ->set('name', 'باقة تجريبية')
-        ->set('priceUsd', '40.0000')
-        ->set('priceSyp', '0.0000')
+        ->set('bundleCurrency', 'USD')
+        ->set('bundlePrice', '40.0000')
         ->set('items', [
             ['product_variant_id' => $a->id, 'quantity' => '1'],
             ['product_variant_id' => $b->id, 'quantity' => '1'],

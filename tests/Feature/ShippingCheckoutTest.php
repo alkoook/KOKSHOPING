@@ -57,7 +57,7 @@ test('shipping is free only for an all-eligible cart or a reached quantity thres
 
 test('saving product free-shipping selections persists and applies before the quantity threshold', function () {
     [$product, , $variant, , $method, $area] = shippingFixture();
-    $product->update(['is_featured' => false]);
+    $product->update(['is_featured' => false, 'published_at' => now()->subMonth()]);
     $user = User::factory()->create(['is_active' => true]);
     $this->seed(RolePermissionSeeder::class);
     $user->assignRole('Super Admin');

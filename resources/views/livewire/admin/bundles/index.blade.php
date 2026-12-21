@@ -1,5 +1,5 @@
 <div class="space-y-6">
-    <x-page-header title="الباقات" description="باقات منتجات بسعر مجمّع مستقل بالدولار والليرة. تُخصم مكوّناتها الفعلية من المخزون وتُحتسب تكلفتها من طبقات FIFO عند الترحيل.">
+    <x-page-header title="الباقات" description="اختر المكوّنات والكميات ثم حدّد السعر النهائي للباقة بعملة البيع. تُحتسب تكلفة المكوّنات من طبقات FIFO عند الترحيل.">
         <button type="button" wire:click="create" class="kok-btn kok-btn-primary">إنشاء باقة</button>
     </x-page-header>
 
@@ -8,8 +8,8 @@
             <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-black">{{ $editingId ? 'تعديل الباقة' : 'باقة جديدة' }}</h2><button type="button" wire:click="cancel" class="kok-btn kok-btn-secondary">إغلاق</button></div>
             <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 <label class="kok-field"><span class="kok-label">اسم الباقة *</span><input wire:model="name" class="kok-input" maxlength="255">@error('name')<small role="alert" class="text-rose-600">{{ $message }}</small>@enderror</label>
-                <label class="kok-field"><span class="kok-label">سعر الباقة (USD) *</span><input type="number" step="0.0001" min="0" wire:model="priceUsd" class="kok-input" inputmode="decimal">@error('priceUsd')<small role="alert" class="text-rose-600">{{ $message }}</small>@enderror</label>
-                <label class="kok-field"><span class="kok-label">سعر الباقة (SYP) *</span><input type="number" step="0.0001" min="0" wire:model="priceSyp" class="kok-input" inputmode="decimal">@error('priceSyp')<small role="alert" class="text-rose-600">{{ $message }}</small>@enderror</label>
+                <label class="kok-field"><span class="kok-label">عملة الباقة *</span><select wire:model.live="bundleCurrency" class="kok-input"><option value="SYP">ليرة سورية (SYP)</option><option value="USD">دولار أمريكي (USD)</option></select>@error('bundleCurrency')<small role="alert" class="text-rose-600">{{ $message }}</small>@enderror</label>
+                <label class="kok-field"><span class="kok-label">السعر النهائي للباقة ({{ $bundleCurrency }}) *</span><input type="number" step="0.0001" min="0.0001" wire:model="bundlePrice" class="kok-input" inputmode="decimal">@error('bundlePrice')<small role="alert" class="text-rose-600">{{ $message }}</small>@enderror</label>
                 <label class="kok-field"><span class="kok-label">حد مرات الاستخدام</span><input type="number" min="1" wire:model="usageLimit" class="kok-input" placeholder="دون حد">@error('usageLimit')<small role="alert" class="text-rose-600">{{ $message }}</small>@enderror</label>
                 <label class="kok-field"><span class="kok-label">بداية الباقة</span><input type="datetime-local" wire:model="startsAt" class="kok-input"></label>
                 <label class="kok-field"><span class="kok-label">نهاية الباقة</span><input type="datetime-local" wire:model="endsAt" class="kok-input">@error('endsAt')<small role="alert" class="text-rose-600">{{ $message }}</small>@enderror</label>
@@ -43,7 +43,7 @@
             @forelse($bundles as $bundle)
                 <article wire:key="bundle-{{ $bundle->id }}" class="rounded-xl border border-[var(--kok-border)] p-4">
                     <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div><h3 class="font-bold">{{ $bundle->name }}</h3><p class="mt-1 text-xs text-[var(--kok-muted)]">{{ $bundle->items_count }} مكوّن · USD {{ $bundle->price_usd }} · SYP {{ $bundle->price_syp }}</p><p class="mt-1 text-xs text-[var(--kok-muted)]">استخدامات: {{ $bundle->usage_count }}{{ $bundle->usage_limit ? ' / '.$bundle->usage_limit : '' }}</p></div>
+                        <div><h3 class="font-bold">{{ $bundle->name }}</h3><p class="mt-1 text-xs text-[var(--kok-muted)]">{{ $bundle->items_count }} مكوّن @if(bccomp((string) $bundle->price_syp, '0', 4) > 0) · {{ $bundle->price_syp }} SYP @endif @if(bccomp((string) $bundle->price_usd, '0', 4) > 0) · {{ $bundle->price_usd }} USD @endif</p><p class="mt-1 text-xs text-[var(--kok-muted)]">استخدامات: {{ $bundle->usage_count }}{{ $bundle->usage_limit ? ' / '.$bundle->usage_limit : '' }}</p></div>
                         <span class="text-sm {{ $bundle->is_active ? 'text-emerald-700 dark:text-emerald-300' : 'text-[var(--kok-muted)]' }}">{{ $bundle->is_active ? 'نشطة' : 'متوقفة' }}</span>
                     </div>
                     <div class="mt-3 flex flex-wrap gap-2"><button type="button" wire:click="edit({{ $bundle->id }})" class="kok-btn kok-btn-secondary">تعديل</button><button type="button" wire:click="toggle({{ $bundle->id }})" class="kok-btn kok-btn-secondary">{{ $bundle->is_active ? 'إيقاف' : 'تفعيل' }}</button><button type="button" wire:click="askDelete({{ $bundle->id }})" class="kok-btn kok-btn-secondary">حذف</button></div>

@@ -11,6 +11,7 @@ use App\Models\ShippingArea;
 use App\Models\ShippingMethod;
 use App\Services\AuditService;
 use App\Services\OrderService;
+use App\Services\OrderShippingCompanyExportService;
 use App\Services\OrderShippingManifestService;
 use App\Services\UserFacingMessage;
 use DomainException;
@@ -45,6 +46,8 @@ class Index extends Component
     public string $bulkStatus = '';
 
     public string $bulkShippingMethodId = '';
+
+    public string $shippingPackageType = 'S Box';
 
     public string $bulkResult = '';
 
@@ -276,6 +279,50 @@ class Index extends Component
         $this->dispatch('kok-toast', type: 'info', message: 'أُضيف كشف الطلبات إلى المهام الخلفية.');
     }
 
+    public function exportForShippingCompany(string $scope = 'all'): void
+    {
+        abort_unless(auth()->user()->can('orders.view'), 403);
+        abort_unless(in_array($scope, ['all', 'selected'], true), 422);
+        $this->validate([
+            'shippingPackageType' => ['required', 'in:'.implode(',', OrderShippingCompanyExportService::PACKAGE_TYPES)],
+            'selectedIds' => ['array', 'max:500'],
+            'selectedIds.*' => ['integer', 'distinct'],
+        ]);
+
+        $filters = $this->activeFilters();
+        $selectedIds = $scope === 'selected' ? array_values(array_map('intval', $this->selectedIds)) : [];
+        if ($scope === 'selected' && $selectedIds === []) {
+            $this->addError('selectedIds', 'حدّد طلباً واحداً على الأقل.');
+
+            return;
+        }
+
+        $query = app(OrderShippingManifestService::class)->query($filters, $selectedIds);
+        $total = (clone $query)->count();
+        $eligible = (clone $query)->whereIn('status', array_map(fn (OrderStatus $status): string => $status->value, OrderStatus::printable()))->count();
+        if ($total === 0 || $eligible !== $total || ($scope === 'selected' && $total !== count($selectedIds))) {
+            $this->addError('selectedIds', 'تصدير شركة التوصيل متاح للطلبات المؤكدة ومراحلها اللاحقة فقط. راجع التحديد والمرشحات.');
+
+            return;
+        }
+
+        $parameters = [
+            'filters' => $filters,
+            'selected_ids' => $selectedIds,
+            'package_type' => $this->shippingPackageType,
+        ];
+        $hash = hash('sha256', BackgroundTask::EXPORT_LAYOUT_VERSION.'|'.auth()->id().'|shipping_company_import|'.json_encode($parameters).'|'.now()->format('YmdHi'));
+        $task = BackgroundTask::query()->firstOrCreate(['request_hash' => $hash], [
+            'user_id' => auth()->id(), 'kind' => 'shipping_company_import', 'format' => 'xlsx',
+            'status' => 'pending', 'parameters' => $parameters,
+        ]);
+        if ($task->wasRecentlyCreated) {
+            GenerateReportExport::dispatch($task->id);
+        }
+        $this->resetErrorBag('selectedIds');
+        $this->dispatch('kok-toast', type: 'info', message: 'أُضيف ملف شركة التوصيل إلى المهام الخلفية.');
+    }
+
     public function render(OrderShippingManifestService $manifests): View
     {
         $orders = $manifests->query($this->activeFilters())->with('customer:id,name')->withCount('items')
@@ -286,6 +333,7 @@ class Index extends Component
             'areas' => ShippingArea::query()->orderBy('name')->get(['id', 'name']),
             'shippingMethods' => ShippingMethod::query()->orderBy('name')->get(['id', 'name']),
             'companyMethods' => ShippingMethod::query()->where('is_active', true)->whereNotNull('delivery_company_id')->orderBy('name')->get(['id', 'name']),
+            'packageTypes' => OrderShippingCompanyExportService::PACKAGE_TYPES,
         ])->layout('layouts.app', ['title' => 'الطلبات']);
     }
 }

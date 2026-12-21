@@ -1,0 +1,158 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
+use App\Models\BackgroundTask;
+use App\Models\Order;
+use Illuminate\Support\Facades\Storage;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use RuntimeException;
+use ZipArchive;
+
+class OrderShippingCompanyExportService
+{
+    public const PACKAGE_TYPES = ['Ton', 'S Box', 'M Box', 'L Box', 'XL Box', 'XXL Box', 'ظرف', 'كونتينر', '50'];
+
+    public function __construct(private OrderShippingManifestService $manifests, private PhoneNormalizer $phones) {}
+
+    /** @param callable(int): void $progress */
+    public function write(BackgroundTask $task, callable $progress): string
+    {
+        $template = resource_path('templates/CustomerShipmentsImportTemplate.xlsx');
+        if (! is_file($template)) {
+            throw new RuntimeException('قالب شركة التوصيل غير متاح.');
+        }
+
+        $packageType = (string) ($task->parameters['package_type'] ?? 'S Box');
+        if (! in_array($packageType, self::PACKAGE_TYPES, true)) {
+            throw new RuntimeException('نوع الطرد المحدد غير متاح.');
+        }
+
+        $filters = $task->parameters['filters'] ?? [];
+        $selectedIds = $task->parameters['selected_ids'] ?? [];
+        $query = $this->manifests->query($filters, $selectedIds)
+            ->whereIn('status', array_map(fn (OrderStatus $status): string => $status->value, OrderStatus::printable()))
+            ->with('salesInvoice');
+
+        $partFiles = [];
+        $workbook = null;
+        $row = 3;
+        $count = 0;
+        try {
+            foreach ($query->lazyById(250) as $order) {
+                if ($workbook === null) {
+                    $workbook = IOFactory::load($template);
+                }
+                if ($row > 5002) {
+                    $partFiles[] = $this->savePart($workbook);
+                    $workbook = IOFactory::load($template);
+                    $row = 3;
+                    $progress(min(95, 5 + intdiv($count, 50)));
+                }
+                $this->fillRow($workbook->getSheetByName('الشحنات'), $row, $order, $packageType);
+                $row++;
+                $count++;
+            }
+            if ($workbook === null) {
+                throw new RuntimeException('لا توجد طلبات شحن مؤهلة تطابق المرشحات.');
+            }
+            $partFiles[] = $this->savePart($workbook);
+
+            Storage::disk('local')->makeDirectory('private/background-reports');
+            $path = 'private/background-reports/'.$task->id.(count($partFiles) === 1 ? '.xlsx' : '.zip');
+            if (count($partFiles) === 1) {
+                if (! copy($partFiles[0], Storage::disk('local')->path($path))) {
+                    throw new RuntimeException('تعذّر حفظ ملف شركة التوصيل.');
+                }
+
+                return $path;
+            }
+
+            $zip = new ZipArchive;
+            if ($zip->open(Storage::disk('local')->path($path), ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+                throw new RuntimeException('تعذّر إنشاء أجزاء ملف شركة التوصيل.');
+            }
+            try {
+                foreach ($partFiles as $index => $file) {
+                    $zip->addFile($file, 'شحنات-'.($index + 1).'.xlsx');
+                }
+            } finally {
+                $zip->close();
+            }
+
+            return $path;
+        } finally {
+            foreach ($partFiles as $file) {
+                if (is_file($file)) {
+                    unlink($file);
+                }
+            }
+        }
+    }
+
+    private function fillRow(Worksheet $sheet, int $row, Order $order, string $packageType): void
+    {
+        $phone = ltrim($this->phones->normalize((string) $order->customer_phone), '+');
+        if (preg_match('/^963([1-9]\d{8})$/', $phone, $matches) !== 1) {
+            throw new RuntimeException('رقم هاتف الطلب '.$order->order_number.' ليس رقماً سورياً صالحاً للشحن.');
+        }
+
+        $invoice = $order->salesInvoice;
+        $paid = $invoice === null ? '0.0000' : (string) $invoice->paid_total;
+        $merchandise = bcsub((string) $order->grand_total, (string) $order->shipping_total, 4);
+        $outstanding = $order->payment_status === PaymentStatus::Paid ? '0.0000' : bcsub($merchandise, $paid, 4);
+        if (bccomp($outstanding, '0', 4) < 0) {
+            $outstanding = '0.0000';
+        }
+
+        if ($row > 502) {
+            foreach (range('A', 'K') as $column) {
+                $sheet->duplicateStyle($sheet->getStyle($column.'502'), $column.$row);
+            }
+        }
+
+        $address = collect([$order->shipping_region, $order->shipping_city, $order->shipping_area, $order->shipping_address])->filter()->unique()->implode('، ');
+        $values = [
+            'A' => (string) $order->customer_name,
+            'B' => '963',
+            'C' => $matches[1],
+            'F' => $address,
+            'G' => $packageType,
+            'I' => $order->currency,
+            'J' => trim($order->order_number.($order->notes ? ' — '.$order->notes : '')),
+            'K' => bccomp((string) $order->shipping_total, '0', 4) === 0 || $order->payment_status === PaymentStatus::Paid ? 'مسبق الدفع' : 'الدفع عند الاستلام',
+        ];
+        foreach ($values as $column => $value) {
+            $sheet->getCell($column.$row)->setValueExplicit($value, DataType::TYPE_STRING);
+        }
+        $sheet->getCell('D'.$row)->setValue(null);
+        $sheet->getCell('E'.$row)->setValue(null);
+        $sheet->getCell('H'.$row)->setValueExplicit($outstanding, DataType::TYPE_NUMERIC);
+    }
+
+    private function savePart(\PhpOffice\PhpSpreadsheet\Spreadsheet $workbook): string
+    {
+        $temporary = tempnam(sys_get_temp_dir(), 'kokilo-shipping-');
+        if ($temporary === false) {
+            throw new RuntimeException('تعذّر إنشاء ملف شحن مؤقت.');
+        }
+        try {
+            $sheet = $workbook->getSheetByName('الشحنات');
+            foreach (['G', 'I', 'K'] as $column) {
+                $existing = $sheet->getDataValidation($column.'21:'.$column.'502');
+                $sheet->setDataValidation($column.'3:'.$column.'20', clone $existing);
+                $sheet->setDataValidation($column.'503:'.$column.'5002', clone $existing);
+            }
+            (new Xlsx($workbook))->save($temporary);
+
+            return $temporary;
+        } finally {
+            $workbook->disconnectWorksheets();
+        }
+    }
+}
