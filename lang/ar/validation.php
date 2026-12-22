@@ -72,7 +72,18 @@ return [
     'unique' => ':attribute مستخدم مسبقاً.',
     'url' => 'أدخل رابطاً صالحاً في :attribute.',
     'uuid' => 'قيمة :attribute غير صالحة.',
+    'custom' => [
+        'discountValue' => [
+            'required' => 'يرجى إدخال مبلغ الخصم.',
+            'numeric' => 'يرجى إدخال مبلغ خصم صالح.',
+            'gt' => 'يجب أن يكون مبلغ الخصم أكبر من صفر.',
+        ],
+    ],
     'attributes' => [
+        'discountType' => 'نوع الخصم',
+        'discountValue' => 'قيمة الخصم',
+        'discountReason' => 'ملاحظة الخصم',
+        'discountKey' => 'طلب الخصم',
         'name' => 'اسم المستلم',
         'phone' => 'رقم الهاتف',
         'address' => 'عنوان التوصيل',

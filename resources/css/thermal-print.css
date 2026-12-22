@@ -2,8 +2,8 @@
 @media print {
     .admin-content > div:has(> .invoice-thermal-document) > :not(.invoice-thermal-document):not(style) { display: none !important; }
     body:has(.invoice-thermal-document) :is(.admin-sidebar,.admin-topbar,.admin-sidebar-backdrop,.admin-toast-stack) { display: none !important; }
-    body:has(.invoice-thermal-document) { background: white !important; margin: 0 !important; }
-    body:has(.invoice-thermal-document) :is(.admin-shell,.admin-workspace,.admin-content,main) { display: block !important; width: auto !important; min-width: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
+    body:has(.invoice-thermal-document) { background: white !important; margin: 0 !important; padding: 0 !important; }
+    body:has(.invoice-thermal-document) :is(.admin-shell,.admin-workspace,.admin-content,main,.space-y-6) { display: block !important; width: auto !important; min-width: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
     .invoice-thermal-document, .invoice-thermal-document * { visibility: visible !important; }
     body:has(.invoice-thermal-document) .invoice-thermal-document { position: static !important; display: block !important; box-sizing: border-box !important; width: var(--thermal-content) !important; max-width: var(--thermal-content) !important; margin-inline: auto !important; padding: 0 !important; background: #fff !important; color: #000 !important; font-family: 'Readex Pro', Tahoma, sans-serif !important; font-size: var(--thermal-font) !important; line-height: 1.4 !important; overflow: visible !important; }
     .invoice-thermal-document * { box-sizing: border-box !important; max-width: 100% !important; overflow-wrap: anywhere !important; color: #000 !important; box-shadow: none !important; }

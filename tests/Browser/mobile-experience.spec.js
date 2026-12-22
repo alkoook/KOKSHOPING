@@ -65,7 +65,7 @@ test('mobile storefront stays usable and admin sidebar is checked when local cre
     await expect(drawer).toBeHidden();
     await expect(menuTrigger).toBeFocused();
 
-    const searchTrigger = page.locator('.store-mobile-search-trigger');
+    const searchTrigger = page.locator('.store-header-search');
     await expectTapTarget(page, searchTrigger);
     await searchTrigger.click();
     await expect(page.locator('#store-search-overlay')).toBeVisible();

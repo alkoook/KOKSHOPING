@@ -75,9 +75,17 @@ test('shipping company workbook preserves template and exports exact outstanding
         ->and($sheet->getDataValidation('G3:G20')->getType())->toBe('list')
         ->and($sheet->getDataValidation('I3:I20')->getType())->toBe('list')
         ->and($sheet->getDataValidation('K3:K20')->getType())->toBe('list');
-    foreach (['A', 'C', 'F', 'H', 'K'] as $column) {
+    foreach (range('A', 'K') as $column) {
         expect($sheet->getColumnDimension($column)->getWidth())->toBe($template->getSheetByName('الشحنات')->getColumnDimension($column)->getWidth());
+        foreach ([1, 2, 3] as $row) {
+            expect($sheet->getStyle($column.$row)->getHashCode())->toBe($template->getSheetByName('الشحنات')->getStyle($column.$row)->getHashCode());
+        }
     }
+    foreach ([1, 2, 3] as $row) {
+        expect($sheet->getRowDimension($row)->getRowHeight())->toBe($template->getSheetByName('الشحنات')->getRowDimension($row)->getRowHeight());
+    }
+    expect(array_map(fn ($comment): string => $comment->getHashCode(), $sheet->getComments()))
+        ->toBe(array_map(fn ($comment): string => $comment->getHashCode(), $template->getSheetByName('الشحنات')->getComments()));
     expect($workbook->getSheetByName('التعليمات')->rangeToArray('A1:D26'))->toBe($template->getSheetByName('التعليمات')->rangeToArray('A1:D26'));
 
     $exportedValues = collect($sheet->toArray(null, false, false))->flatten()->filter(fn ($value) => $value !== null)->values();

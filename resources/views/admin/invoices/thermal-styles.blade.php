@@ -31,10 +31,12 @@
     .thermal-paid, .thermal-balance { font-size: 9.5pt; font-weight: 900; }
     .thermal-footer { border-top: .25mm solid #000; margin-top: 2mm; padding-top: 1mm; text-align: center; font-size: 7.5pt; }
     bdi[dir=ltr], [dir=ltr] { unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+    @page { size: var(--thermal-paper) auto; margin: 0; }
     @media print {
-        html, body { width: var(--thermal-paper); background: #fff !important; print-color-adjust: exact; }
+        html, body { width: var(--thermal-paper); min-height: 0; margin: 0; padding: 0; background: #fff !important; print-color-adjust: exact; }
         .thermal-controls { display: none !important; }
-        .thermal-sheet { width: var(--thermal-paper); max-width: none; margin: 0; box-shadow: none; break-after: page; page-break-after: always; }
+        .thermal-sheet { width: var(--thermal-paper); max-width: none; margin: 0; padding: 2mm calc((var(--thermal-paper) - var(--thermal-content)) / 2) 2mm; box-shadow: none; break-after: page; page-break-after: always; }
         .thermal-sheet:last-child { break-after: auto; page-break-after: auto; }
+        .thermal-receipt { margin: 0; }
     }
 </style>

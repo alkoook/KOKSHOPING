@@ -74,7 +74,7 @@
         <article class="kok-card p-5"><p class="text-xs text-[var(--kok-muted)]">إجمالي الفاتورة</p><p class="mt-2 text-2xl font-black" dir="ltr">{{ number_format((float)$invoice->grand_total, 2) }}</p></article>
         <article class="kok-card p-5"><p class="text-xs text-[var(--kok-muted)]">المدفوع</p><p class="mt-2 text-2xl font-black text-emerald-600" dir="ltr">{{ number_format((float)$invoice->paid_total, 2) }}</p></article>
         <article class="kok-card p-5"><p class="text-xs text-[var(--kok-muted)]">المردود ماليًا</p><p class="mt-2 text-2xl font-black text-amber-600" dir="ltr">{{ number_format((float)$invoice->refunded_total, 2) }}</p></article>
-        <article class="kok-card p-5"><p class="text-xs text-[var(--kok-muted)]">المتبقي</p><p class="mt-2 text-2xl font-black" dir="ltr">{{ number_format((float)bcsub($invoice->grand_total, $invoice->paid_total, 4), 2) }}</p></article>
+        <article class="kok-card p-5"><p class="text-xs text-[var(--kok-muted)]">المتبقي</p><p class="mt-2 text-2xl font-black" dir="ltr">{{ $accountingSummary['receivable'] ? number_format((float) $accountingSummary['receivable']->outstanding_amount, 2) : ($invoice->status->value === 'draft' ? number_format((float) bcsub($invoice->grand_total, $invoice->paid_total, 4), 2) : '—') }}</p></article>
     </section>
 
     @if($invoice->status !== \App\Enums\DocumentStatus::Cancelled && auth()->user()->can('sales.create'))
@@ -118,25 +118,17 @@
             <details name="sales-invoice-action" class="kok-card p-5 print:hidden">
                 <summary class="cursor-pointer font-bold">منح خصم للعميل</summary>
                 <p class="mt-2 text-sm text-[var(--kok-muted)]">يسجّل الخصم إشعاراً دائناً يخفّض الإيراد والذمم دون مساس بالفاتورة الأصلية أو الدفعات أو المخزون.</p>
-                @php
-                    $discountOutstanding = (string) ($accountingSummary['receivable']?->outstanding_amount ?? '0');
-                    $discountPreview = match ($discountType) {
-                        'percentage' => filled($discountValue) && bccomp($discountValue, '100', 4) <= 0 ? bcdiv(bcmul((string) $invoice->grand_total, $discountValue, 8), '100', 4) : '0.0000',
-                        default => filled($discountValue) ? $discountValue : '0.0000',
-                    };
-                @endphp
-                <form wire:submit="grantDiscount" class="mt-4 grid gap-4 sm:grid-cols-2">
-                    <label class="kok-field"><span class="kok-label">نوع الخصم</span><select wire:model.live="discountType" class="kok-input"><option value="fixed">مبلغ ثابت</option><option value="percentage">نسبة مئوية من قيمة الفاتورة</option></select></label>
-                    <label class="kok-field"><span class="kok-label">قيمة الخصم {{ $discountType === 'percentage' ? '٪' : '(بالعملة)' }}</span><input wire:model.live="discountValue" inputmode="decimal" dir="ltr" class="kok-input" placeholder="{{ $discountType === 'percentage' ? '10' : '500' }}">@error('discountValue')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
-                    <label class="kok-field sm:col-span-2"><span class="kok-label">سبب الخصم (موثق ومطلوب)</span><input wire:model="discountReason" class="kok-input" maxlength="1000" placeholder="سبب واضح وقابل للتدقيق">@error('discountReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
-                    @if(filled($discountValue) && bccomp($discountPreview, '0', 4) > 0)
-                        <div class="sm:col-span-2 rounded-xl bg-[var(--kok-surface-2)] p-3 text-sm" role="status">
-                            <p class="text-xs text-[var(--kok-muted)]">معاينة الأثر:</p>
-                            <p>الذمة قبل الخصم: <strong dir="ltr">{{ number_format((float) $discountOutstanding, 2) }} {{ $invoice->currency }}</strong> · قيمة الخصم: <strong dir="ltr">{{ number_format((float) $discountPreview, 2) }} {{ $invoice->currency }}</strong> · الذمة بعد الخصم: <strong dir="ltr">{{ number_format((float) bcsub($discountOutstanding, $discountPreview, 4), 2) }} {{ $invoice->currency }}</strong></p>
-                            @if(bccomp($discountPreview, $discountOutstanding, 4) > 0)<p class="mt-1 text-amber-700 dark:text-amber-300">تنبيه: قيمة الخصم تتجاوز الذمة المتبقية ولن يُقبل الترحيل.</p>@endif
-                        </div>
-                    @endif
-                    <button class="kok-btn kok-btn-primary justify-self-start sm:col-span-2" data-kok-confirm="تأكيد منح خصم العميل؟ سيسجّل إشعاراً دائناً لا يمكن التراجع عنه." wire:loading.attr="disabled">منح الخصم وترحيل الإشعار الدائن</button>
+                <form wire:submit="grantDiscount" class="mt-4 grid gap-4 sm:grid-cols-2"
+                    x-data="{ type: @js($discountType), amount: @js($discountValue), invoiceTotal: Number(@js((string) $invoice->grand_total)), outstanding: Number(@js((string) ($accountingSummary['receivable']?->outstanding_amount ?? '0'))), currency: @js($invoice->currency), get preview() { const value = Number(this.amount); return Number.isFinite(value) && value > 0 ? (this.type === 'percentage' ? this.invoiceTotal * value / 100 : value) : 0 }, money(value) { return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ' + this.currency } }">
+                    <label class="kok-field"><span class="kok-label">نوع الخصم</span><select wire:model="discountType" x-model="type" class="kok-input"><option value="fixed">مبلغ ثابت</option><option value="percentage">نسبة مئوية من قيمة الفاتورة</option></select></label>
+                    <label class="kok-field"><span class="kok-label">قيمة الخصم <span x-text="type === 'percentage' ? '٪' : '(بالعملة)'"></span></span><input wire:model="discountValue" x-model="amount" inputmode="decimal" dir="ltr" class="kok-input" placeholder="500">@error('discountValue')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    <label class="kok-field sm:col-span-2"><span class="kok-label">ملاحظة (اختياري)</span><input wire:model="discountReason" class="kok-input" maxlength="1000" placeholder="يمكن إضافة توضيح للخصم">@error('discountReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    <div class="sm:col-span-2 rounded-xl bg-[var(--kok-surface-2)] p-3 text-sm" role="status" x-show="preview > 0" x-cloak>
+                        <p class="text-xs text-[var(--kok-muted)]">معاينة تقديرية؛ يعتمد المبلغ النهائي عند الترحيل:</p>
+                        <p>الذمة قبل الخصم: <strong dir="ltr" x-text="money(outstanding)"></strong> · قيمة الخصم: <strong dir="ltr" x-text="money(preview)"></strong> · الذمة بعد الخصم: <strong dir="ltr" x-text="money(outstanding - preview)"></strong></p>
+                        <p class="mt-1 text-amber-700 dark:text-amber-300" x-show="preview > outstanding">تنبيه: قيمة الخصم تتجاوز الذمة المتبقية ولن يُقبل الترحيل.</p>
+                    </div>
+                    <button class="kok-btn kok-btn-primary justify-self-start sm:col-span-2" data-kok-confirm="تأكيد منح خصم العميل؟ سيسجّل إشعاراً دائناً لا يمكن التراجع عنه." wire:loading.attr="disabled" wire:target="grantDiscount">منح الخصم وترحيل الإشعار الدائن</button>
                 </form>
                 @if($invoice->discounts->isNotEmpty())
                     <div class="mt-4 space-y-2">@foreach($invoice->discounts->sortByDesc('id') as $discount)<div class="flex items-center justify-between rounded-xl bg-[var(--kok-surface-2)] p-3 text-sm"><div><strong dir="ltr">{{ $discount->discount_number }}</strong><p class="text-xs text-[var(--kok-muted)]">{{ $discount->discount_type === 'percentage' ? 'نسبة مئوية' : 'مبلغ ثابت' }} · {{ $discount->reason }} · {{ $discount->postedBy?->name ?? '—' }}</p></div><span class="font-black" dir="ltr">−{{ number_format((float) $discount->amount, 2) }} {{ $invoice->currency }}</span></div>@endforeach</div>

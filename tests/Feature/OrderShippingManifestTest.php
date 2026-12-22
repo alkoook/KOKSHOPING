@@ -94,6 +94,21 @@ test('order listing queues a selected filtered export and denies unauthorized ex
         ->call('requestExport', 'pdf')->assertForbidden();
 });
 
+test('orders list XLSX rejects ineligible selected orders rather than silently omitting them', function () {
+    Bus::fake();
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    $pending = Order::factory()->create(['status' => OrderStatus::Pending]);
+
+    Livewire::actingAs($user)->test(OrdersIndex::class)
+        ->set('selectedIds', [$pending->id])
+        ->call('requestExport', 'xlsx', 'selected')
+        ->assertHasErrors(['selectedIds']);
+
+    expect(BackgroundTask::query()->where('kind', 'orders_manifest')->count())->toBe(0);
+});
+
 test('the orders list XLSX action exports selected area names and Syrian phones without changing financial records', function () {
     Storage::fake('local');
     Bus::fake();

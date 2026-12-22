@@ -8,6 +8,7 @@ use App\Enums\InventoryMovementType;
 use App\Enums\NormalBalance;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Livewire\Admin\SalesInvoices\Show;
 use App\Models\Account;
 use App\Models\AuditLog;
 use App\Models\Customer;
@@ -32,6 +33,7 @@ use App\Services\ReturnService;
 use App\Services\SalesInvoiceDiscountService;
 use App\Services\SalesInvoiceService;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\PaymentIntegrationTestContext;
 
@@ -117,6 +119,35 @@ test('granted discount posts a credit note that settles the remaining receivable
     expect(app(SalesInvoiceDiscountService::class)->grantDiscount($invoice, $actor, 'fixed', '500.0000', 'خصم حسن نية للعميل', $key)->id)->toBe($discount->id)
         ->and(SalesInvoiceDiscount::query()->count())->toBe(1)
         ->and(AuditLog::query()->where('event', 'sales_invoice.discount_granted')->count())->toBe(1);
+});
+
+test('posted invoice accepts an optional discount note and records an Arabic audit reason', function () {
+    $actor = User::factory()->create();
+    [$invoice] = makePostedDiscountInvoice($actor, payment: '2500.0000');
+
+    Livewire::actingAs($actor)->test(Show::class, ['invoice' => $invoice])
+        ->set('discountType', 'fixed')
+        ->set('discountValue', '500')
+        ->set('discountReason', '')
+        ->call('grantDiscount')
+        ->assertHasNoErrors();
+
+    expect(SalesInvoiceDiscount::query()->sole()->reason)->toBe('خصم ممنوح للعميل')
+        ->and(OpenItem::query()->where('source_type', $invoice->getMorphClass())->where('source_id', $invoice->id)->value('outstanding_amount'))->toBe('0.0000')
+        ->and($invoice->fresh()->grand_total)->toBe('3000.0000');
+});
+
+test('discount validation uses Arabic field names and rejects zero', function () {
+    $actor = User::factory()->create();
+    [$invoice] = makePostedDiscountInvoice($actor);
+
+    Livewire::actingAs($actor)->test(Show::class, ['invoice' => $invoice])
+        ->set('discountValue', '0')
+        ->call('grantDiscount')
+        ->assertHasErrors(['discountValue' => 'gt'])
+        ->assertSee('قيمة الخصم');
+
+    expect(SalesInvoiceDiscount::query()->count())->toBe(0);
 });
 
 test('discount exceeding the remaining receivable is rejected without posting', function () {

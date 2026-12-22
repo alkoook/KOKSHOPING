@@ -159,12 +159,11 @@
             </nav>
 
             <div class="store-header-actions">
+                <button type="button" class="store-icon-btn store-header-search lg:hidden" x-ref="searchTrigger" x-on:click="openSearch()" aria-label="البحث في المتجر" aria-controls="store-search-overlay" x-bind:aria-expanded="searchOpen"><x-storefront.icon name="search" /></button>
                 <livewire:storefront.theme-toggle />
                 <livewire:storefront.cart-badge />
             </div>
         </div>
-
-        <button type="button" class="store-mobile-search-trigger lg:hidden" x-ref="searchTrigger" x-on:click="openSearch()" aria-label="فتح البحث" aria-controls="store-search-overlay" x-bind:aria-expanded="searchOpen"><x-storefront.icon name="search" /><span>بحث</span></button>
 
         <div class="store-category-bar" x-on:click.outside="categoriesOpen = false">
             <nav class="store-shell store-category-nav" aria-label="أقسام المتجر">
@@ -205,6 +204,7 @@
                 <nav class="store-drawer-nav">
                     <a @class(['is-active' => request()->routeIs('storefront.home')]) @if(request()->routeIs('storefront.home')) aria-current="page" @endif href="{{ route('storefront.home') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="home" /><span>الرئيسية</span><x-storefront.icon name="chevron" /></a>
                     <a @class(['is-active' => request()->routeIs('storefront.offers')]) @if(request()->routeIs('storefront.offers')) aria-current="page" @endif href="{{ route('storefront.offers') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="tag" /><span>العروض الحالية</span><x-storefront.icon name="chevron" /></a>
+                    <a @class(['is-active' => request()->routeIs('storefront.bundles*')]) @if(request()->routeIs('storefront.bundles*')) aria-current="page" @endif href="{{ route('storefront.bundles') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="grid" /><span>الباقات</span><x-storefront.icon name="chevron" /></a>
                     <a @class(['is-active' => request()->routeIs('storefront.cart')]) @if(request()->routeIs('storefront.cart')) aria-current="page" @endif href="{{ route('storefront.cart') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="cart" /><span>سلة التسوق</span><x-storefront.icon name="chevron" /></a>
                 </nav>
                 <section class="store-drawer-categories" x-data="{ expanded: @js(count($activeCategoryIds) > 0) }">
@@ -225,13 +225,14 @@
     </template>
 
     <template x-teleport="body">
-    <div x-cloak x-show="searchOpen" x-on:click.self="closeSearch()" x-on:keydown.escape.window="closeSearch(); setTimeout(() => document.querySelector('.store-mobile-search-trigger')?.focus(), 100)" class="store-search-overlay" id="store-search-overlay" role="dialog" aria-modal="true" aria-label="بحث المتجر" x-trap.noscroll="searchOpen" x-init="$watch('searchOpen', value => { if (value) $nextTick(() => $refs.mobileSearchInput?.focus()) })">
+    <div x-cloak x-show="searchOpen" x-on:click.self="closeSearch()" x-on:keydown.escape.window="closeSearch()" class="store-search-overlay" id="store-search-overlay" role="dialog" aria-modal="true" aria-label="بحث المتجر" x-trap.noscroll="searchOpen" x-init="$watch('searchOpen', value => { if (value) $nextTick(() => $refs.mobileSearchInput?.focus()) })">
         <div class="store-search-overlay-head"><x-storefront.brand /><button type="button" class="store-icon-btn" x-on:click="closeSearch()" aria-label="إغلاق البحث"><x-storefront.icon name="close" /></button></div>
         <form action="{{ route('storefront.search') }}" method="GET" class="store-search-overlay-form" role="search">
             <x-storefront.icon name="search" />
             <label class="sr-only" for="store-mobile-search-input">عبارة البحث</label>
-            <input id="store-mobile-search-input" x-ref="mobileSearchInput" name="q" value="{{ request('q') }}" placeholder="ابحث عن منتج أو قسم" enterkeyhint="search">
-            <button type="submit" aria-label="بحث"><x-storefront.icon name="arrow" /></button>
+            <input id="store-mobile-search-input" x-ref="mobileSearchInput" name="q" value="{{ request('q') }}" placeholder="ابحث عن منتج أو قسم" enterkeyhint="search" autocomplete="off" spellcheck="false">
+            <button type="button" class="store-search-overlay-clear" x-cloak x-on:click="$refs.mobileSearchInput.value = ''; $refs.mobileSearchInput.focus()" aria-label="مسح البحث"><x-storefront.icon name="close" /></button>
+            <button type="submit" class="store-search-overlay-submit" aria-label="بحث"><x-storefront.icon name="arrow" /></button>
         </form>
         @if($navigationCategories->isNotEmpty())
             <section class="store-search-suggestions"><p>تصفح الأقسام</p><div>@foreach($navigationCategories->take(6) as $navigationCategory)<a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate x-on:click="searchOpen = false">{{ $navigationCategory->name }}<x-storefront.icon name="chevron" /></a>@endforeach</div></section>

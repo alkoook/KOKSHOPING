@@ -246,13 +246,13 @@ class Show extends Component
         abort_unless(auth()->user()->can('sales.refund'), 403);
         $validated = $this->validate([
             'discountType' => ['required', Rule::in(['fixed', 'percentage'])],
-            'discountValue' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
-            'discountReason' => ['required', 'string', 'min:5', 'max:1000'],
+            'discountValue' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
+            'discountReason' => ['nullable', 'string', 'max:1000'],
             'discountKey' => ['required', 'uuid'],
         ]);
 
         try {
-            $service->grantDiscount($this->invoice(), auth()->user(), $validated['discountType'], $validated['discountValue'], $validated['discountReason'], $validated['discountKey']);
+            $service->grantDiscount($this->invoice(), auth()->user(), $validated['discountType'], $validated['discountValue'], trim($validated['discountReason'] ?? '') ?: __('interface.customer_discount_default_reason'), $validated['discountKey']);
             $this->reset(['discountValue', 'discountReason']);
             $this->discountType = 'fixed';
             $this->discountKey = (string) Str::uuid();

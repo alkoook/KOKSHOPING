@@ -255,6 +255,9 @@ class Index extends Component
             'shippingMethodId' => ['nullable', 'integer', 'exists:shipping_methods,id'],
             'selectedIds' => ['array', 'max:500'],
             'selectedIds.*' => ['integer', 'distinct'],
+            'shippingPackageType' => $format === 'xlsx'
+                ? ['required', 'in:'.implode(',', OrderShippingCompanyExportService::PACKAGE_TYPES)]
+                : ['nullable', 'string'],
         ]);
         if ($scope === 'selected' && $this->selectedIds === []) {
             $this->addError('selectedIds', 'حدّد طلباً واحداً على الأقل.');
@@ -263,10 +266,22 @@ class Index extends Component
         }
 
         $filters = $this->activeFilters();
+        $selectedIds = $scope === 'selected' ? array_values(array_map('intval', $this->selectedIds)) : [];
+        if ($format === 'xlsx') {
+            $query = app(OrderShippingManifestService::class)->query($filters, $selectedIds);
+            $total = (clone $query)->count();
+            $eligible = (clone $query)->whereIn('status', array_map(fn (OrderStatus $status): string => $status->value, OrderStatus::printable()))->count();
+            if ($total === 0 || $eligible !== $total || ($scope === 'selected' && $total !== count($selectedIds))) {
+                $this->addError('selectedIds', 'يتطلب ملف شركة التوصيل طلبات مؤكدة أو في مرحلة لاحقة، مع تحديد صحيح للطلبات والمرشحات.');
+
+                return;
+            }
+        }
         $parameters = [
             'from' => $filters['from'] ?: 'كل التواريخ', 'to' => $filters['to'] ?: 'كل التواريخ',
             'currency' => 'متعدد العملات', 'filters' => $filters,
-            'selected_ids' => $scope === 'selected' ? array_values(array_map('intval', $this->selectedIds)) : [],
+            'selected_ids' => $selectedIds,
+            'package_type' => $this->shippingPackageType,
         ];
         $hash = hash('sha256', BackgroundTask::EXPORT_LAYOUT_VERSION.'|'.auth()->id().'|orders_manifest|'.$format.'|'.json_encode($parameters).'|'.now()->format('YmdHi'));
         $task = BackgroundTask::query()->firstOrCreate(['request_hash' => $hash], [
