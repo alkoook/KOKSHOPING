@@ -169,14 +169,15 @@ test('operator submits a manual order through the Arabic form without a storefro
     $user->givePermissionTo('orders.update');
 
     Livewire::actingAs($user)->test(Create::class)
-        ->set('name', 'أحمد محمد علي')->set('phone', '0944123456')
+        ->set('name', 'أحمد')->set('phone', '0944123456')
         ->set('address', 'دمشق شارع النصر بناء 12')
         ->set('source', 'instagram')->set('paymentMethod', 'sham_cash')->set('paymentReference', 'SC-1234')
         ->set('shippingMethodId', $method->id)->set('shippingAreaId', $area->id)
         ->set('cart', [$variants['Blue']->id => 1, $variants['Green']->id => 1, $variants['After']->id => 1])
         ->call('submit')->assertHasNoErrors();
 
-    expect(Order::query()->sole()->grand_total)->toBe('2500.0000')
+    expect(Order::query()->sole()->customer_name)->toBe('أحمد')
+        ->and(Order::query()->sole()->grand_total)->toBe('2500.0000')
         ->and(Order::query()->sole()->order_source)->toBe('instagram')
         ->and(Order::query()->sole()->items()->count())->toBe(3)
         ->and(Customer::query()->count())->toBe(1);

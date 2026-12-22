@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\Supplier;
 use App\Models\TreasuryAccount;
 use App\Services\CodCollectionService;
+use App\Services\OrderDiscountAdjustmentService;
 use App\Services\OrderService;
 use App\Services\StorefrontAdvanceRefundService;
 use App\Services\StorefrontPaymentService;
@@ -30,7 +31,36 @@ class Show extends Component
 
     public Order $order;
 
+    public string $discountType = '';
+
+    public string $discountValue = '';
+
+    public string $discountReason = '';
+
+    public string $discountRequestKey = '';
+
     public string $rejectionReason = '';
+
+    public function adjustDiscount(OrderDiscountAdjustmentService $adjustments): void
+    {
+        abort_unless(auth()->user()->can('orders.update') && auth()->user()->can('sales.create'), 403);
+        $data = $this->validate([
+            'discountType' => ['required', 'in:fixed,percentage,final_total'],
+            'discountValue' => ['required', 'regex:/^\d{1,10}(?:\.\d{1,4})?$/'],
+            'discountReason' => ['required', 'string', 'min:5', 'max:500'],
+            'discountRequestKey' => ['required', 'uuid'],
+        ]);
+
+        try {
+            $this->order = $adjustments->adjust($this->order, auth()->user(), $data['discountType'], $data['discountValue'], $data['discountReason'], $data['discountRequestKey']);
+            $this->reset('discountType', 'discountValue', 'discountReason');
+            $this->discountRequestKey = (string) Str::uuid();
+            $this->dispatch('kok-toast', type: 'success', message: 'تم تعديل خصم الطلب وتحديث الإجمالي مع حفظ سبب التعديل.');
+        } catch (DomainException $exception) {
+            $this->addError('discountValue', UserFacingMessage::fromException($exception));
+            $this->dispatch('kok-toast', type: 'error', message: UserFacingMessage::fromException($exception));
+        }
+    }
 
     public function changeStatus(string $status, OrderService $orders): void
     {
@@ -237,6 +267,7 @@ class Show extends Component
 
     public function render(): View
     {
+        $this->discountRequestKey = $this->discountRequestKey ?: (string) Str::uuid();
         $this->codRequestKey = $this->codRequestKey ?: (string) Str::uuid();
         $this->order->load([
             'customer',

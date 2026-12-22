@@ -2,6 +2,7 @@
 
 use App\Enums\OrderStatus;
 use App\Enums\TreasuryAccountType;
+use App\Livewire\Admin\Customers\Index;
 use App\Livewire\Admin\Products\Form as ProductForm;
 use App\Livewire\Admin\Shipping\Index as ShippingIndex;
 use App\Livewire\Storefront\Checkout;
@@ -25,6 +26,7 @@ use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
 
 function shippingFixture(): array
 {
@@ -106,13 +108,13 @@ test('order snapshots shipping price and includes it in Sham Cash payment amount
     expect($order->refresh()->shipping_total)->toBe('5.0000');
 });
 
-test('checkout requires three-part name and shipping selection', function () {
+test('checkout accepts one-word recipient name and still requires shipping selection', function () {
     [, , $variant] = shippingFixture();
     $this->withSession(['storefront.cart' => [$variant->id => 1]]);
 
-    Livewire::test(Checkout::class)->set('name', 'أحمد علي')->set('phone', '0944123456')
+    Livewire::test(Checkout::class)->set('name', 'أحمد')->set('phone', '0944123456')
         ->set('address', 'دمشق شارع النصر بناء 12')->call('submit')
-        ->assertHasErrors(['name', 'shippingMethodId', 'shippingAreaId']);
+        ->assertHasNoErrors(['name'])->assertHasErrors(['shippingMethodId', 'shippingAreaId']);
 });
 
 test('checkout preserves optional customer delivery notes separately from internal notes', function () {
@@ -141,16 +143,28 @@ test('checkout preserves optional customer delivery notes separately from intern
     $this->assertDatabaseHas('orders', ['notes' => 'الرجاء الاتصال قبل الوصول إلى العنوان']);
 });
 
-test('direct order placement also rejects a two-part customer name', function () {
+test('direct order placement accepts a one-word recipient name', function () {
     [, , $variant, , $method, $area] = shippingFixture();
 
-    expect(fn () => app(StorefrontOrderService::class)->place([$variant->id => 1], [
-        'name' => 'أحمد علي', 'phone' => '0944123456', 'address' => 'دمشق شارع النصر بناء 12',
+    $order = app(StorefrontOrderService::class)->place([$variant->id => 1], [
+        'name' => 'أحمد', 'phone' => '0944123456', 'address' => 'دمشق شارع النصر بناء 12',
         'shipping_method_id' => $method->id, 'shipping_area_id' => $area->id,
         'payment_method' => 'sham_cash', 'payment_reference' => 'SC-1111',
-    ], (string) Str::uuid()))->toThrow(DomainException::class);
+    ], (string) Str::uuid());
 
-    $this->assertDatabaseCount('orders', 0);
+    expect($order->customer_name)->toBe('أحمد');
+});
+
+test('customer directory accepts a one-word recipient name', function () {
+    $user = User::factory()->create();
+    Permission::findOrCreate('customers.manage', 'web');
+    $user->givePermissionTo('customers.manage');
+
+    Livewire::actingAs($user)->test(Index::class)
+        ->call('edit')->set('name', 'أحمد')->set('phone', '0944123456')
+        ->call('save')->assertHasNoErrors();
+
+    $this->assertDatabaseHas('customers', ['name' => 'أحمد']);
 });
 
 test('shipping settings cannot be changed without permission', function () {

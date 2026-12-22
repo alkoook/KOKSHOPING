@@ -40,15 +40,26 @@ class OrderDiscountAdjustmentService
                 throw new DomainException('لا يمكن تعديل خصم باقة ذات سعر مستقل أو طلب بلا منتجات.');
             }
             $baseTotal = '0.0000';
+            $grossTotal = '0.0000';
+            $currentLineTotal = '0.0000';
             $bases = [];
             foreach ($items as $item) {
+                if ($item->original_unit_price === null || bccomp((string) $item->quantity, '0', 4) <= 0) {
+                    throw new DomainException('سعر أو كمية أحد بنود الطلب التاريخية غير مكتملين. راجع الطلب قبل تعديله.');
+                }
                 $gross = bcmul((string) $item->original_unit_price, (string) $item->quantity, 4);
+                $grossTotal = bcadd($grossTotal, $gross, 4);
+                $currentLineTotal = bcadd($currentLineTotal, (string) $item->line_total, 4);
                 $base = bcsub($gross, (string) ($item->automatic_discount_total ?? '0'), 4);
                 if (bccomp($base, '0', 4) < 0) {
                     throw new DomainException('قيم خصم المنتجات التاريخية غير متسقة. راجع الطلب قبل تعديله.');
                 }
                 $bases[$item->id] = $base;
                 $baseTotal = bcadd($baseTotal, $base, 4);
+            }
+            if (bccomp($grossTotal, (string) $locked->subtotal, 4) !== 0
+                || bccomp(bcadd(bcadd($currentLineTotal, (string) $locked->tax_total, 4), (string) $locked->shipping_total, 4), (string) $locked->grand_total, 4) !== 0) {
+                throw new DomainException('إجماليات الطلب التاريخية غير متطابقة؛ راجع الطلب قبل تعديل الخصم.');
             }
             if (bccomp($baseTotal, '0', 4) <= 0) {
                 throw new DomainException('لا يوجد مبلغ متبقٍ قابل للخصم في هذا الطلب.');
@@ -61,7 +72,8 @@ class OrderDiscountAdjustmentService
             $before = ['grand_total' => $locked->grand_total, 'discount_total' => $locked->discount_total,
                 'manual_discount_reason' => $locked->manual_discount_reason,
                 'items' => $items->map(fn ($item): array => ['id' => $item->id, 'line_total' => $item->line_total,
-                    'discount_total' => $item->discount_total, 'manual_discount_total' => $item->manual_discount_total])->all()];
+                    'discount_total' => $item->discount_total, 'manual_discount_total' => $item->manual_discount_total,
+                    'effective_unit_price' => $item->effective_unit_price])->all()];
             $remaining = $discount;
             $lineTotals = '0.0000';
             foreach ($items as $index => $item) {
@@ -88,7 +100,8 @@ class OrderDiscountAdjustmentService
                 newValues: ['grand_total' => $grandTotal, 'discount_total' => $totalDiscount,
                     'manual_discount_reason' => trim($reason), 'items' => $locked->items->map(fn ($item): array => [
                         'id' => $item->id, 'line_total' => $item->line_total, 'discount_total' => $item->discount_total,
-                        'manual_discount_total' => $item->manual_discount_total])->all()],
+                        'manual_discount_total' => $item->manual_discount_total,
+                        'effective_unit_price' => $item->effective_unit_price])->all()],
                 context: ['request_key' => $requestKey, 'type' => $type, 'value' => $value], request: request());
 
             return $locked;

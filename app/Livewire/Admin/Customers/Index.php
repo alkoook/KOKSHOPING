@@ -51,7 +51,7 @@ class Index extends Component
     {
         abort_unless(auth()->user()->can('customers.manage'), 403);
         $validated = $this->validate([
-            'name' => ['required', 'string', 'max:255'], 'phone' => ['nullable', 'string', 'max:40'],
+            'name' => ['required', 'string', 'min:2', 'max:255'], 'phone' => ['nullable', 'string', 'max:40'],
             'email' => ['nullable', 'email', 'max:255'], 'status' => ['required', Rule::enum(PartyStatus::class)], 'notes' => ['nullable', 'string', 'max:5000'],
         ]);
         Customer::query()->updateOrCreate(['id' => $this->editingId], ['name' => $validated['name'], 'phone' => $validated['phone'] ?: null, 'email' => $validated['email'] ?: null, 'status' => $validated['status'], 'notes' => $validated['notes'] ?: null]);

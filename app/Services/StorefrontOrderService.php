@@ -71,10 +71,11 @@ class StorefrontOrderService
                     throw new DomainException('السلة فارغة أو تتجاوز الحد الأقصى للمنتجات.');
                 }
 
-                if (! preg_match('/^\s*\S+\s+\S+\s+\S+(?:\s+\S+)*\s*$/u', $customerData['name'] ?? '')
+                if (! is_string($customerData['name'] ?? null)
+                    || mb_strlen(trim($customerData['name'])) < 2 || mb_strlen(trim($customerData['name'])) > 120
                     || ! $this->phones->isValid($customerData['phone'] ?? '')
                     || mb_strlen(trim($customerData['address'] ?? '')) < 8) {
-                    throw new DomainException('أدخل الاسم الثلاثي ورقم الموبايل والعنوان التفصيلي بشكل صحيح.');
+                    throw new DomainException('أدخل اسم المستلم ورقم الموبايل والعنوان التفصيلي بشكل صحيح.');
                 }
 
                 ksort($cart);

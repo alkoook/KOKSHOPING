@@ -6,7 +6,7 @@
     <form id="store-checkout-form" wire:submit="submit" class="store-checkout-layout">
         <div class="store-checkout-form">
             <section class="store-checkout-section"><div class="store-checkout-number">1</div><div class="flex-1 space-y-5"><h2>بيانات العميل</h2><div class="grid gap-4 sm:grid-cols-2">
-                <label class="store-field"><span>الاسم الثلاثي الكامل *</span><input wire:model="name" autocomplete="name" class="store-input" required>@error('name')<small class="store-field-error">{{ $message }}</small>@enderror</label>
+                <label class="store-field"><span>اسم المستلم *</span><input wire:model="name" autocomplete="name" class="store-input" required>@error('name')<small class="store-field-error">{{ $message }}</small>@enderror</label>
                 <label class="store-field"><span>رقم الموبايل *</span><input wire:model="phone" autocomplete="tel" inputmode="tel" dir="ltr" class="store-input" required>@error('phone')<small class="store-field-error">{{ $message }}</small>@enderror</label>
                 <label class="store-field sm:col-span-2"><span>عنوان التوصيل التفصيلي *</span><textarea wire:model="address" autocomplete="street-address" rows="3" class="store-input resize-y" required></textarea>@error('address')<small class="store-field-error">{{ $message }}</small>@enderror</label>
                 <label class="store-field sm:col-span-2"><span>ملاحظات على الطلب (اختياري)</span><textarea wire:model="customerNotes" rows="3" maxlength="1000" class="store-input resize-y" placeholder="تعليمات تساعدنا في التوصيل، إن وجدت"></textarea>@error('customerNotes')<small class="store-field-error">{{ $message }}</small>@enderror</label>

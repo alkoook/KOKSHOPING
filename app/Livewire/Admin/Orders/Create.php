@@ -181,7 +181,7 @@ class Create extends Component
     {
         abort_unless(auth()->user()?->can('orders.update'), 403);
         $data = $this->validate([
-            'name' => ['required', 'string', 'max:120', 'regex:/^\s*\S+\s+\S+\s+\S+(?:\s+\S+)*\s*$/u'],
+            'name' => ['required', 'string', 'min:2', 'max:120'],
             'phone' => ['required', 'string', 'max:40'],
             'alternativePhone' => ['nullable', 'string', 'max:40'],
             'address' => ['required', 'string', 'min:8', 'max:500'],

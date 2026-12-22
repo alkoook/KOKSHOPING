@@ -52,6 +52,11 @@ class Order extends Model
         return $this->belongsTo(Warehouse::class, 'source_warehouse_id');
     }
 
+    public function shippingArea(): BelongsTo
+    {
+        return $this->belongsTo(ShippingArea::class, 'shipping_area_id');
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);

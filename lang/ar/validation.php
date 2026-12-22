@@ -73,7 +73,7 @@ return [
     'url' => 'أدخل رابطاً صالحاً في :attribute.',
     'uuid' => 'قيمة :attribute غير صالحة.',
     'attributes' => [
-        'name' => 'الاسم الكامل',
+        'name' => 'اسم المستلم',
         'phone' => 'رقم الهاتف',
         'address' => 'عنوان التوصيل',
         'shippingMethodId' => 'طريقة التوصيل',

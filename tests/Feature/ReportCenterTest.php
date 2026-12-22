@@ -13,6 +13,7 @@ use App\Models\Warehouse;
 use App\Services\AccountingReportService;
 use App\Services\DeliveryManifestPdfService;
 use App\Services\FinancialExportWriter;
+use App\Services\OrderShippingCompanyExportService;
 use App\Services\ReportCenterService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Queue;
@@ -127,7 +128,7 @@ test('large PDF exports include every row in private downloadable parts', functi
         'request_hash' => hash('sha256', 'large-pdf-'.$admin->id),
         'parameters' => ['from' => '2026-01-01', 'to' => '2026-01-31', 'currency' => 'USD'], 'progress' => 100,
     ]);
-    $writer = new FinancialExportWriter(app(AccountingReportService::class), $center, app(DeliveryManifestPdfService::class));
+    $writer = new FinancialExportWriter(app(AccountingReportService::class), $center, app(DeliveryManifestPdfService::class), app(OrderShippingCompanyExportService::class));
     $path = $writer->write($task, static fn (int $progress) => null);
     expect($path)->toEndWith('.zip');
     $archive = new ZipArchive;
@@ -163,7 +164,7 @@ test('large XLSX exports split complete rows into readable workbooks', function 
         'request_hash' => hash('sha256', 'large-xlsx-'.$admin->id),
         'parameters' => ['from' => '2026-01-01', 'to' => '2026-01-31', 'currency' => 'USD'], 'progress' => 100,
     ]);
-    $writer = new FinancialExportWriter(app(AccountingReportService::class), $center, app(DeliveryManifestPdfService::class));
+    $writer = new FinancialExportWriter(app(AccountingReportService::class), $center, app(DeliveryManifestPdfService::class), app(OrderShippingCompanyExportService::class));
     $path = $writer->write($task, static fn (int $progress) => null);
     $archive = new ZipArchive;
     expect($path)->toEndWith('.zip')

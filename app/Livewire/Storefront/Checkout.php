@@ -61,7 +61,7 @@ class Checkout extends Component
         CommercialReadinessService $readiness,
     ): mixed {
         $validated = $this->validate([
-            'name' => ['required', 'string', 'max:120', 'regex:/^\s*\S+\s+\S+\s+\S+(?:\s+\S+)*\s*$/u'],
+            'name' => ['required', 'string', 'min:2', 'max:120'],
             'phone' => ['required', 'string', 'max:40'],
             'address' => ['required', 'string', 'min:8', 'max:500'],
             'customerNotes' => ['nullable', 'string', 'max:1000'],
@@ -71,8 +71,8 @@ class Checkout extends Component
             'paymentMethod' => ['required', 'in:sham_cash,cash_on_delivery'],
             'idempotencyKey' => ['required', 'uuid'],
         ], [
-            'name.required' => 'أدخل الاسم الثلاثي الكامل.',
-            'name.regex' => 'يجب أن يتكون الاسم من ثلاثة أجزاء على الأقل.',
+            'name.required' => 'أدخل اسم المستلم.',
+            'name.min' => 'يجب أن يتكون اسم المستلم من حرفين على الأقل.',
             'phone.required' => 'أدخل رقم الموبايل.',
             'address.required' => 'أدخل عنوان التوصيل التفصيلي.',
             'address.min' => 'أدخل عنواناً تفصيلياً من 8 أحرف على الأقل.',

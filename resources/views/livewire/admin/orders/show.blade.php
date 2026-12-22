@@ -35,6 +35,22 @@
     </section>
     @error('orderStatus')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
 
+    @if(auth()->user()->can('orders.update') && auth()->user()->can('sales.create') && in_array($order->status, [\App\Enums\OrderStatus::Pending, \App\Enums\OrderStatus::Confirmed, \App\Enums\OrderStatus::Processing], true) && $order->payment_status === \App\Enums\PaymentStatus::Unpaid && ! $order->salesInvoice && $order->paymentAttempts->isEmpty() && $order->payments->isEmpty() && $order->items->every(fn ($item) => $item->bundle_id === null))
+        <section class="kok-card space-y-3 p-5" aria-label="تعديل خصم الطلب">
+            <h2 class="font-black">تعديل خصم الطلب</h2>
+            <p class="kok-muted text-sm">الخصم اليدوي إضافة إلى العروض التلقائية، ويستبدل أي خصم يدوي سابق. يطبّق على المنتجات فقط قبل الشحن والفوترة أو تسجيل الدفعات.</p>
+            <form wire:submit="adjustDiscount" class="grid gap-3 md:grid-cols-3">
+                <label class="kok-field"><span class="kok-label">طريقة الخصم</span><select wire:model="discountType" class="kok-input"><option value="">اختر الطريقة</option><option value="fixed">مبلغ ثابت</option><option value="percentage">نسبة مئوية</option><option value="final_total">الإجمالي النهائي للمنتجات بعد العروض</option></select></label>
+                <label class="kok-field"><span class="kok-label">القيمة {{ $order->currency }}</span><input wire:model="discountValue" inputmode="decimal" class="kok-input"></label>
+                <label class="kok-field md:col-span-3"><span class="kok-label">سبب التعديل *</span><input wire:model="discountReason" class="kok-input" maxlength="500"></label>
+                @error('discountType')<p class="text-sm text-red-600 md:col-span-3" role="alert">{{ $message }}</p>@enderror
+                @error('discountValue')<p class="text-sm text-red-600 md:col-span-3" role="alert">{{ $message }}</p>@enderror
+                @error('discountReason')<p class="text-sm text-red-600 md:col-span-3" role="alert">{{ $message }}</p>@enderror
+                <button type="submit" class="kok-btn kok-btn-primary md:col-span-3" wire:loading.attr="disabled" data-kok-confirm="تأكيد تعديل خصم الطلب وتسجيل السبب في سجل التدقيق؟">حفظ الخصم المعدّل</button>
+            </form>
+        </section>
+    @endif
+
     @error('payment')<div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-bold text-red-700 dark:bg-red-950/20">{{ $message }}</div>@enderror
     @error('procurement')<div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-bold text-red-700 dark:bg-red-950/20">{{ $message }}</div>@enderror
 

@@ -47,7 +47,7 @@ class Show extends Component
     {
         abort_unless(auth()->user()->can('customers.manage'), 403);
         $validated = $this->validate([
-            'addressLabel' => ['required', 'string', 'max:100'], 'recipientName' => ['required', 'string', 'max:255'],
+            'addressLabel' => ['required', 'string', 'max:100'], 'recipientName' => ['required', 'string', 'min:2', 'max:255'],
             'phone' => ['nullable', 'string', 'max:40'], 'line1' => ['required', 'string', 'max:255'], 'line2' => ['nullable', 'string', 'max:255'],
             'city' => ['required', 'string', 'max:100'], 'region' => ['nullable', 'string', 'max:100'], 'postalCode' => ['nullable', 'string', 'max:30'],
             'countryCode' => ['required', 'string', 'size:2'],
