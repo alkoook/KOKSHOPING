@@ -116,6 +116,33 @@
 
         @can('sales.refund')
             <details name="sales-invoice-action" class="kok-card p-5 print:hidden">
+                <summary class="cursor-pointer font-bold">منح خصم للعميل</summary>
+                <p class="mt-2 text-sm text-[var(--kok-muted)]">يسجّل الخصم إشعاراً دائناً يخفّض الإيراد والذمم دون مساس بالفاتورة الأصلية أو الدفعات أو المخزون.</p>
+                @php
+                    $discountOutstanding = (string) ($accountingSummary['receivable']?->outstanding_amount ?? '0');
+                    $discountPreview = match ($discountType) {
+                        'percentage' => filled($discountValue) && bccomp($discountValue, '100', 4) <= 0 ? bcdiv(bcmul((string) $invoice->grand_total, $discountValue, 8), '100', 4) : '0.0000',
+                        default => filled($discountValue) ? $discountValue : '0.0000',
+                    };
+                @endphp
+                <form wire:submit="grantDiscount" class="mt-4 grid gap-4 sm:grid-cols-2">
+                    <label class="kok-field"><span class="kok-label">نوع الخصم</span><select wire:model.live="discountType" class="kok-input"><option value="fixed">مبلغ ثابت</option><option value="percentage">نسبة مئوية من قيمة الفاتورة</option></select></label>
+                    <label class="kok-field"><span class="kok-label">قيمة الخصم {{ $discountType === 'percentage' ? '٪' : '(بالعملة)' }}</span><input wire:model.live="discountValue" inputmode="decimal" dir="ltr" class="kok-input" placeholder="{{ $discountType === 'percentage' ? '10' : '500' }}">@error('discountValue')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    <label class="kok-field sm:col-span-2"><span class="kok-label">سبب الخصم (موثق ومطلوب)</span><input wire:model="discountReason" class="kok-input" maxlength="1000" placeholder="سبب واضح وقابل للتدقيق">@error('discountReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                    @if(filled($discountValue) && bccomp($discountPreview, '0', 4) > 0)
+                        <div class="sm:col-span-2 rounded-xl bg-[var(--kok-surface-2)] p-3 text-sm" role="status">
+                            <p class="text-xs text-[var(--kok-muted)]">معاينة الأثر:</p>
+                            <p>الذمة قبل الخصم: <strong dir="ltr">{{ number_format((float) $discountOutstanding, 2) }} {{ $invoice->currency }}</strong> · قيمة الخصم: <strong dir="ltr">{{ number_format((float) $discountPreview, 2) }} {{ $invoice->currency }}</strong> · الذمة بعد الخصم: <strong dir="ltr">{{ number_format((float) bcsub($discountOutstanding, $discountPreview, 4), 2) }} {{ $invoice->currency }}</strong></p>
+                            @if(bccomp($discountPreview, $discountOutstanding, 4) > 0)<p class="mt-1 text-amber-700 dark:text-amber-300">تنبيه: قيمة الخصم تتجاوز الذمة المتبقية ولن يُقبل الترحيل.</p>@endif
+                        </div>
+                    @endif
+                    <button class="kok-btn kok-btn-primary justify-self-start sm:col-span-2" data-kok-confirm="تأكيد منح خصم العميل؟ سيسجّل إشعاراً دائناً لا يمكن التراجع عنه." wire:loading.attr="disabled">منح الخصم وترحيل الإشعار الدائن</button>
+                </form>
+                @if($invoice->discounts->isNotEmpty())
+                    <div class="mt-4 space-y-2">@foreach($invoice->discounts->sortByDesc('id') as $discount)<div class="flex items-center justify-between rounded-xl bg-[var(--kok-surface-2)] p-3 text-sm"><div><strong dir="ltr">{{ $discount->discount_number }}</strong><p class="text-xs text-[var(--kok-muted)]">{{ $discount->discount_type === 'percentage' ? 'نسبة مئوية' : 'مبلغ ثابت' }} · {{ $discount->reason }} · {{ $discount->postedBy?->name ?? '—' }}</p></div><span class="font-black" dir="ltr">−{{ number_format((float) $discount->amount, 2) }} {{ $invoice->currency }}</span></div>@endforeach</div>
+                @endif
+            </details>
+            <details name="sales-invoice-action" class="kok-card p-5 print:hidden">
                 <summary class="cursor-pointer font-bold">إنشاء مرتجع وإشعار دائن</summary>
                 <p class="mt-2 text-sm text-[var(--kok-muted)]">حدد الكمية بعد الاستلام والفحص. الصالح للبيع فقط يعود للمخزون المتاح؛ المعزول والتالف لا يعودان للبيع.</p>
                 <form wire:submit="createReturn" class="mt-4 grid gap-4">

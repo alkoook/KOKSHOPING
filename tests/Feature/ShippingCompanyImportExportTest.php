@@ -53,9 +53,11 @@ test('shipping company workbook preserves template and exports exact outstanding
     expect($workbook->getSheetNames())->toBe(['الشحنات', 'التعليمات'])
         ->and($sheet->getRightToLeft())->toBeTrue()
         ->and($sheet->rangeToArray('A1:K1')[0])->toBe(['اسم المستلم', 'رمز النداء', 'رقم التليفون', 'خط العرض', 'خط الطول', 'تفاصيل العنوان', 'صندوق / ظرف', 'سعر المنتج', 'العملة', 'ملاحظة العميل', 'نوع الدفع'])
-        ->and($sheet->rangeToArray('A2:K2')[0])->toBe($template->getSheetByName('الشحنات')->rangeToArray('A2:K2')[0])
+        ->and($sheet->rangeToArray('A2:K2')[0])->toBe(array_fill(0, 11, null))
         ->and($template->getSheetByName('الشحنات')->getCell('A4')->getValue())->toBeNull()
         ->and($sheet->getCell('A3')->getValue())->toBe('عمر سالم خالد')
+        ->and($sheet->getCell('B3')->getValue())->toBe('+963')
+        ->and($sheet->getCell('B3')->getDataType())->toBe(DataType::TYPE_STRING)
         ->and($sheet->getCell('C3')->getValue())->toBe('933123456')
         ->and($sheet->getCell('C3')->getDataType())->toBe(DataType::TYPE_STRING)
         ->and($sheet->getCell('D3')->getValue())->toBeNull()
@@ -77,6 +79,14 @@ test('shipping company workbook preserves template and exports exact outstanding
         expect($sheet->getColumnDimension($column)->getWidth())->toBe($template->getSheetByName('الشحنات')->getColumnDimension($column)->getWidth());
     }
     expect($workbook->getSheetByName('التعليمات')->rangeToArray('A1:D26'))->toBe($template->getSheetByName('التعليمات')->rangeToArray('A1:D26'));
+
+    $exportedValues = collect($sheet->toArray(null, false, false))->flatten()->filter(fn ($value) => $value !== null)->values();
+    expect($exportedValues)
+        ->not->toContain('أحمد علي')
+        ->not->toContain('دمشق - المزة - بناء 5 - الطابق 2')
+        ->not->toContain('Ton')
+        ->not->toContain(33.5138)
+        ->not->toContain(36.2765);
 });
 
 test('shipping company export rejects pending selected orders and requires permission', function () {

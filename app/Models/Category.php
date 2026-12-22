@@ -28,6 +28,42 @@ class Category extends Model
         return $query->where('is_active', true);
     }
 
+    /**
+     * Restrict to active categories that actually offer at least one published
+     * product, either directly or anywhere in their descendant tree. Empty
+     * categories are hidden from the public storefront without being deleted.
+     */
+    public function scopeStorefrontVisible(Builder $query): Builder
+    {
+        return $query->whereIn('id', static::storefrontVisibleIds());
+    }
+
+    /** @return list<int> */
+    private static function storefrontVisibleIds(): array
+    {
+        $seeded = Product::query()->published()->whereNotNull('category_id')
+            ->pluck('category_id')->map(fn ($id): int => (int) $id)->unique()->all();
+
+        if ($seeded === []) {
+            return [];
+        }
+
+        $nonEmpty = array_fill_keys($seeded, true);
+        $categories = static::query()->where('is_active', true)->get(['id', 'parent_id']);
+
+        do {
+            $changed = false;
+            foreach ($categories as $category) {
+                if (isset($nonEmpty[$category->id]) && $category->parent_id !== null && ! isset($nonEmpty[$category->parent_id])) {
+                    $nonEmpty[$category->parent_id] = true;
+                    $changed = true;
+                }
+            }
+        } while ($changed);
+
+        return array_map('intval', array_keys($nonEmpty));
+    }
+
     public function parent(): BelongsTo
     {
         return $this->belongsTo(self::class, 'parent_id');

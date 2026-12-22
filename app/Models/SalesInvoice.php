@@ -91,4 +91,9 @@ class SalesInvoice extends Model
     {
         return $this->hasMany(SalesReturn::class);
     }
+
+    public function discounts(): HasMany
+    {
+        return $this->hasMany(SalesInvoiceDiscount::class);
+    }
 }

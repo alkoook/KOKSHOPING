@@ -22,8 +22,8 @@ class Offers extends Component
             ->orderByDesc('id')->paginate(16);
         $promotions = Promotion::query()->available(now()->toDateTimeString())->publiclyBrowsable()
             ->where(fn (Builder $query): Builder => $query->whereNull('currency_code')->orWhere('currency_code', $currency))
-            ->whereNotNull('image_path')->with(['product', 'variant.product', 'category'])
-            ->orderByDesc('priority')->limit(3)->get();
+            ->with(['product.variants', 'variant.product', 'category', 'products', 'variants.product'])
+            ->orderByDesc('priority')->orderBy('id')->get();
 
         return view('livewire.storefront.offers', ['products' => $products, 'promotions' => $promotions, 'currency' => $currency])
             ->layout('layouts.store', ['title' => 'العروض الحالية', 'metaDescription' => 'منتجات مختارة بأسعار حالية مخفضة.']);

@@ -108,7 +108,7 @@ test('bundle cart persists, stays one line, mixes with products, and checks out'
     await expect(page.locator('.store-cart-count')).toHaveCount(0);
 });
 
-test('the actual orders XLSX button downloads the corrected manifest', async ({ page }) => {
+test('the actual orders XLSX button downloads the original carrier workbook', async ({ page }) => {
     test.skip(!isolated || !process.env.KOKSHOPING_ADMIN_EMAIL || !process.env.KOKSHOPING_ADMIN_PASSWORD, 'Requires isolated MariaDB browser fixtures');
     test.setTimeout(120_000);
 
@@ -129,16 +129,7 @@ test('the actual orders XLSX button downloads the corrected manifest', async ({ 
     const [download] = await Promise.all([page.waitForEvent('download'), task.getByRole('link', { name: 'تنزيل' }).click()]);
     const path = join(mkdtempSync(join(tmpdir(), 'kokilo-manifest-')), download.suggestedFilename());
     await download.saveAs(path);
-    const php = 'require "vendor/autoload.php"; $s=PhpOffice\\PhpSpreadsheet\\IOFactory::load($argv[1])->getActiveSheet(); echo json_encode(["headers"=>$s->rangeToArray("A2:R2")[0],"row"=>$s->rangeToArray("A3:R3")[0],"callType"=>$s->getCell("D3")->getDataType(),"longitude"=>$s->getCell("H3")->getValue(),"latitude"=>$s->getCell("I3")->getValue()], JSON_UNESCAPED_UNICODE);';
-    const workbook = JSON.parse(execFileSync('php', ['-r', php, path], { encoding: 'utf8' }));
-    expect(workbook.headers).not.toContain('المنطقة');
-    expect(workbook.headers[3]).toBe('رمز النداء');
-    expect(workbook.headers[5]).toBe('المحافظة');
-    expect(workbook.headers[7]).toBe('خطوط الطول');
-    expect(workbook.headers[8]).toBe('خطوط العرض');
-    expect(workbook.row[3]).toBe('+963');
-    expect(workbook.callType).toBe('s');
-    expect(workbook.row[5]).toBe('دمشق - المركز');
-    expect(workbook.longitude).toBeNull();
-    expect(workbook.latitude).toBeNull();
+    const php = 'require "vendor/autoload.php"; $app=require "bootstrap/app.php"; $app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap(); $source=PhpOffice\\PhpSpreadsheet\\IOFactory::load(resource_path("templates/CustomerShipmentsImportTemplate.xlsx")); $result=PhpOffice\\PhpSpreadsheet\\IOFactory::load($argv[1]); $template=$source->getSheetByName("الشحنات"); $sheet=$result->getSheetByName("الشحنات"); $order=App\\Models\\Order::with(["shippingArea","salesInvoice"])->where("order_number","ORD-2026-000001")->firstOrFail(); $phone=ltrim(app(App\\Services\\PhoneNormalizer::class)->normalize($order->customer_phone),"+"); $due=bcsub(bcsub((string)$order->grand_total,(string)$order->shipping_total,4),(string)($order->salesInvoice?->paid_total ?? "0.0000"),4); $checks=["sheets"=>$result->getSheetNames()===$source->getSheetNames(),"rtl"=>$sheet->getRightToLeft()===$template->getRightToLeft(),"headers"=>$sheet->rangeToArray("A1:K1")===$template->rangeToArray("A1:K1"),"row2blank"=>count(array_filter($sheet->rangeToArray("A2:K2")[0],fn($v)=>$v!==null))===0,"name"=>$sheet->getCell("A3")->getValue()===$order->customer_name,"code"=>$sheet->getCell("B3")->getValue()==="+963" && $sheet->getCell("B3")->getDataType()==="s","phone"=>$sheet->getCell("C3")->getValue()===substr($phone,3) && $sheet->getCell("C3")->getDataType()==="s","coordinates"=>$sheet->getCell("D3")->getValue()===null && $sheet->getCell("E3")->getValue()===null,"address"=>$sheet->getCell("F3")->getValue()===trim($order->shippingArea->name)."، ".trim($order->shipping_address),"package"=>$sheet->getCell("G3")->getValue()==="S Box","amount"=>bccomp((string)$sheet->getCell("H3")->getValue(),$due,4)===0 && $sheet->getCell("H3")->getDataType()==="n","currency"=>$sheet->getCell("I3")->getValue()===$order->currency,"notes"=>str_contains((string)$sheet->getCell("J3")->getValue(),$order->order_number) && (!$order->notes || str_contains((string)$sheet->getCell("J3")->getValue(),$order->notes)),"payer"=>$sheet->getCell("K3")->getValue()==="مسبق الدفع","widths"=>array_reduce(range("A","K"),fn($ok,$c)=>$ok && $sheet->getColumnDimension($c)->getWidth()===$template->getColumnDimension($c)->getWidth(),true),"heights"=>array_reduce([1,2,3],fn($ok,$r)=>$ok && $sheet->getRowDimension($r)->getRowHeight()===$template->getRowDimension($r)->getRowHeight(),true),"styles"=>array_reduce(["A1","B1","F1","A3","H3"],fn($ok,$c)=>$ok && $sheet->getStyle($c)->getHashCode()===$template->getStyle($c)->getHashCode(),true),"validations"=>array_reduce(["G","I","K"],fn($ok,$c)=>$ok && $sheet->getDataValidation($c."3:".$c."20")->getFormula1()===$template->getDataValidation($c."21:".$c."502")->getFormula1(),true),"instructions"=>$result->getSheetByName("التعليمات")->rangeToArray("A1:D26")===$source->getSheetByName("التعليمات")->rangeToArray("A1:D26")]; echo json_encode($checks);';
+    const checks = JSON.parse(execFileSync('php', ['-r', php, path], { encoding: 'utf8', env: process.env }));
+    expect(checks).toEqual(Object.fromEntries(Object.keys(checks).map((key) => [key, true])));
 });

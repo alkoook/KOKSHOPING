@@ -117,7 +117,7 @@ class CategoryPage extends Component
 
         return view('livewire.storefront.category-page', [
             'products' => $productsQuery->paginate(12),
-            'subcategories' => $this->category->children()->publiclyVisible()->get(),
+            'subcategories' => $this->category->children()->storefrontVisible()->get(),
             'filterBrands' => $brands,
             'filterTags' => $tags,
             'filterAttributes' => $attributes->filter(fn (Attribute $attribute): bool => $attribute->options->isNotEmpty()),

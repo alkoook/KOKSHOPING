@@ -74,7 +74,7 @@
             <div class="store-section-heading"><h2>ابحث عن عالمك</h2><p>أقسام المتجر، كل واحد منها بداية لاكتشاف جديد.</p></div>
             <nav class="store-category-chips" aria-label="تسوق حسب القسم">
                 @foreach($categories->take(6) as $category)
-                    <a href="{{ route('storefront.categories.show', $category) }}" wire:navigate class="store-category-chip" data-store-reveal><span aria-hidden="true">{{ str_pad((string) $loop->iteration, 2, '0', STR_PAD_LEFT) }}</span><strong>{{ $category->name }}</strong><x-storefront.icon name="arrow" /></a>
+                    <a href="{{ route('storefront.categories.show', $category) }}" wire:navigate class="store-category-chip" data-store-reveal><strong>{{ $category->name }}</strong><x-storefront.icon name="arrow" /></a>
                 @endforeach
             </nav>
         </section>
@@ -110,6 +110,53 @@
             <a href="{{ route('storefront.products.show', $offerSpotlight) }}" wire:navigate class="store-offer-feature-media" aria-label="تفاصيل {{ $offerSpotlight->name }}">
                 @if($offerSpotlight->images->first())<img src="{{ \Illuminate\Support\Facades\Storage::disk($offerSpotlight->images->first()->disk)->url($offerSpotlight->images->first()->path) }}" alt="{{ $offerSpotlight->images->first()->alt_text ?: $offerSpotlight->name }}" loading="lazy" decoding="async">@else<span class="store-image-fallback"><x-storefront.icon name="image" /></span>@endif
             </a>
+        </section>
+    @endif
+
+    @if($homeBundles->isNotEmpty())
+        <section class="store-shell store-home-section store-bundles-section" data-store-reveal aria-labelledby="store-bundles-title">
+            <div class="store-section-heading">
+                <div><h2 id="store-bundles-title">باقات موفّرة</h2><p>مجموعات منتجات مختارة بسعر مجمّع واحد — وفّر أكثر عند الشراء معاً.</p></div>
+                <a href="{{ route('storefront.bundles') }}" wire:navigate class="store-section-link">عرض جميع الباقات <x-storefront.icon name="arrow" /></a>
+            </div>
+            <div class="store-bundle-grid">
+                @foreach($homeBundles as $bundle)
+                    @php
+                        $bundleImage = $bundle->image_path;
+                        $bundlePrice = $bundle->price($currency);
+                        $bundleQuote = $bundleCatalog->quote($bundle, 1, $currency);
+                        $bundleStandalone = $bundleQuote['standalone_total'];
+                        $bundleSavings = $bundleQuote['discount_total'];
+                        $bundleAvailable = $bundleCatalog->availableQuantity($bundle);
+                        $bundleHasDiscount = bccomp($bundleSavings, '0', 4) > 0;
+                    @endphp
+                    <article class="store-bundle-card" data-store-reveal>
+                        <a href="{{ route('storefront.bundles.show', $bundle) }}" wire:navigate class="store-bundle-media" aria-label="عرض تفاصيل {{ $bundle->name }}">
+                            @if($bundleImage)
+                                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($bundleImage) }}" alt="{{ $bundle->name }}" loading="lazy" decoding="async">
+                            @else
+                                <span class="store-product-placeholder store-product-placeholder--{{ ((int) $bundle->id - 1) % 4 }}" aria-label="{{ $bundle->name }}"><span></span><span></span></span>
+                            @endif
+                            @if($bundleHasDiscount)<span class="store-product-badge">وفّر {{ number_format((float) $bundleSavings, 2) }} {{ $currency }}</span>@endif
+                        </a>
+                        <div class="store-bundle-body">
+                            <h3 class="store-bundle-title"><a href="{{ route('storefront.bundles.show', $bundle) }}" wire:navigate>{{ $bundle->name }}</a></h3>
+                            <p class="store-bundle-components">{{ $bundle->items->map(fn ($item) => $item->variant->product->name)->unique()->join('، ') }}</p>
+                            <div class="store-bundle-price">
+                                @if(bccomp($bundlePrice, '0', 4) > 0)
+                                    <x-storefront.price :amount="$bundlePrice" :currency="$currency" :compare-at="$bundleHasDiscount ? $bundleStandalone : null" />
+                                @else
+                                    <span class="text-sm">السعر غير متاح حالياً</span>
+                                @endif
+                                <span @class(['store-bundle-availability', 'is-available' => $bundleAvailable > 0])>{{ $bundleAvailable > 0 ? 'متوفر للطلب' : 'نفد المخزون' }}</span>
+                            </div>
+                            <button type="button" wire:click="addBundleToCart({{ $bundle->id }})" wire:loading.attr="disabled" @disabled($bundleAvailable <= 0 || bccomp($bundlePrice, '0', 4) <= 0) class="store-btn store-btn-primary store-bundle-add">
+                                <x-storefront.icon name="cart" /> أضف الباقة إلى السلة
+                            </button>
+                        </div>
+                    </article>
+                @endforeach
+            </div>
         </section>
     @endif
 

@@ -37,7 +37,7 @@ class FinancialExportWriter
             throw new RuntimeException('صيغة التقرير غير مدعومة.');
         }
 
-        if ($task->kind === 'shipping_company_import') {
+        if ($task->kind === 'shipping_company_import' || ($task->kind === 'orders_manifest' && $format === 'xlsx')) {
             if ($format !== 'xlsx') {
                 throw new RuntimeException('ملف شركة التوصيل متاح بصيغة XLSX فقط.');
             }

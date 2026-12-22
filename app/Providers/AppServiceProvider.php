@@ -56,7 +56,7 @@ class AppServiceProvider extends ServiceProvider
                 'brandDisplayName' => $brandDisplayName,
                 'brandColors' => $settings->brandColors(),
                 'activeCategoryIds' => $activeCategoryIds,
-                'navigationCategories' => Category::query()->publiclyVisible()
+                'navigationCategories' => Category::query()->storefrontVisible()
                     ->whereNull('parent_id')
                     ->orderBy('sort_order')
                     ->orderBy('name')

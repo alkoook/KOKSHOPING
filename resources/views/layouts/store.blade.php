@@ -178,7 +178,7 @@
             <div x-cloak x-show="categoriesOpen" x-transition:enter="transition-transform duration-200 ease-out" x-transition:enter-start="-translate-y-2" x-transition:enter-end="translate-y-0" x-transition:leave="transition-transform duration-150 ease-in" x-transition:leave-start="translate-y-0" x-transition:leave-end="-translate-y-1" class="store-categories-popover" id="store-categories-popover" x-bind:aria-hidden="!categoriesOpen" x-bind:inert="!categoriesOpen">
                 <div class="store-shell store-categories-grid">
                     @foreach($navigationCategories as $navigationCategory)
-                        <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate x-on:click="categoriesOpen = false" @if(in_array($navigationCategory->id, $activeCategoryIds, true)) aria-current="{{ $navigationCategory->id === ($activeCategoryIds[0] ?? null) ? 'page' : 'location' }}" @endif><span>{{ str_pad((string) $loop->iteration, 2, '0', STR_PAD_LEFT) }}</span><strong>{{ $navigationCategory->name }}</strong><x-storefront.icon name="arrow" /></a>
+                        <a href="{{ route('storefront.categories.show', $navigationCategory) }}" wire:navigate x-on:click="categoriesOpen = false" @if(in_array($navigationCategory->id, $activeCategoryIds, true)) aria-current="{{ $navigationCategory->id === ($activeCategoryIds[0] ?? null) ? 'page' : 'location' }}" @endif><strong>{{ $navigationCategory->name }}</strong><x-storefront.icon name="arrow" /></a>
                     @endforeach
                 </div>
             </div>

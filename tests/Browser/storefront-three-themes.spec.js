@@ -50,10 +50,10 @@ test('storefront exposes three visible theme controls and persists explicit choi
 
 test('category navigation identifies the current category after direct visits and navigation', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/categories/home');
+    await page.goto('/categories/fashion');
     const activeCategory = page.locator('.store-category-nav .store-category-link[aria-current]');
     await expect(activeCategory).toHaveCount(1);
-    await expect(activeCategory).toHaveAttribute('href', /\/categories\/home$/);
+    await expect(activeCategory).toHaveAttribute('href', /\/categories\/fashion$/);
     await page.reload();
     await expect(page.locator('.store-category-nav .store-category-link[aria-current]')).toHaveCount(1);
     await page.locator('.store-category-nav .store-category-link').first().click();

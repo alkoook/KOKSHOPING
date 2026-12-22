@@ -520,12 +520,18 @@ class ReturnService
             $returned = bcadd($returned, (string) $return->total, 4);
             $liabilities = bcadd($liabilities, (string) ($invoice instanceof SalesInvoice ? $return->refund_liability : $return->reimbursement_due), 4);
         }
+        $discounted = '0.0000';
+        if ($invoice instanceof SalesInvoice) {
+            foreach ($invoice->discounts()->where('status', DocumentStatus::Posted->value)->get() as $discount) {
+                $discounted = bcadd($discounted, (string) $discount->amount, 4);
+            }
+        }
         $outstanding = $openItem->currency_code === 'SYP' && $openItem->syp_denomination === SypDenomination::Old
             ? bcmul((string) $openItem->outstanding_amount, CurrencyConversionService::SYP_OLD_TO_NEW_RATIO, 4)
             : (string) $openItem->outstanding_amount;
         $credit = $openItem->currency_code === 'SYP' && $openItem->syp_denomination === SypDenomination::Old
             ? bcmul($liabilities, CurrencyConversionService::SYP_OLD_TO_NEW_RATIO, 4) : $liabilities;
-        $expectedPaid = bcadd(bcsub(bcsub((string) $invoice->grand_total, $returned, 4), $outstanding, 4), $credit, 4);
+        $expectedPaid = bcadd(bcsub(bcsub(bcsub((string) $invoice->grand_total, $returned, 4), $discounted, 4), $outstanding, 4), $credit, 4);
         if (bccomp($expectedPaid, (string) $invoice->paid_total, 4) !== 0) {
             throw new DomainException('الدفعات والذمة والمرتجعات السابقة لا تتطابق؛ يلزم تصحيح تاريخي قبل المرتجع.');
         }
@@ -534,7 +540,10 @@ class ReturnService
     private function syncPaymentStatus(SalesInvoice|PurchaseInvoice $invoice): void
     {
         $returned = (string) $invoice->returns()->where('status', DocumentStatus::Posted->value)->sum('total');
-        $net = bcsub((string) $invoice->grand_total, $returned, 4);
+        $discounted = $invoice instanceof SalesInvoice
+            ? (string) $invoice->discounts()->where('status', DocumentStatus::Posted->value)->sum('amount')
+            : '0.0000';
+        $net = bcsub(bcsub((string) $invoice->grand_total, $returned, 4), $discounted, 4);
         $paid = (string) $invoice->paid_total;
         $status = bccomp($paid, '0', 4) === 0 ? PaymentStatus::Unpaid
             : (bccomp($paid, $net, 4) >= 0 ? PaymentStatus::Paid : PaymentStatus::PartiallyPaid);

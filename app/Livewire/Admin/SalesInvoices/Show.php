@@ -15,6 +15,7 @@ use App\Services\InvoicePresentationService;
 use App\Services\PaymentService;
 use App\Services\ReturnService;
 use App\Services\SalesInvoiceAccountingService;
+use App\Services\SalesInvoiceDiscountService;
 use App\Services\SalesInvoiceService;
 use App\Services\UserFacingMessage;
 use DomainException;
@@ -78,6 +79,14 @@ class Show extends Component
     public string $cancellationReason = '';
 
     public bool $controlTransferredConfirmed = false;
+
+    public string $discountType = 'fixed';
+
+    public string $discountValue = '';
+
+    public string $discountReason = '';
+
+    public string $discountKey = '';
 
     public function mount(SalesInvoice $invoice): void
     {
@@ -232,11 +241,32 @@ class Show extends Component
         }
     }
 
+    public function grantDiscount(SalesInvoiceDiscountService $service): void
+    {
+        abort_unless(auth()->user()->can('sales.refund'), 403);
+        $validated = $this->validate([
+            'discountType' => ['required', Rule::in(['fixed', 'percentage'])],
+            'discountValue' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
+            'discountReason' => ['required', 'string', 'min:5', 'max:1000'],
+            'discountKey' => ['required', 'uuid'],
+        ]);
+
+        try {
+            $service->grantDiscount($this->invoice(), auth()->user(), $validated['discountType'], $validated['discountValue'], $validated['discountReason'], $validated['discountKey']);
+            $this->reset(['discountValue', 'discountReason']);
+            $this->discountType = 'fixed';
+            $this->discountKey = (string) Str::uuid();
+            $this->dispatch('kok-toast', type: 'success', message: 'تم منح خصم العميل وترحيل الإشعار الدائن وتصحيح الذمة.');
+        } catch (DomainException $exception) {
+            $this->addError('discountValue', UserFacingMessage::fromException($exception));
+        }
+    }
+
     public function render(InvoicePresentationService $presentation, SalesInvoiceAccountingService $accounting, PaymentService $payments): View
     {
         $invoice = $this->invoice()->load([
             'customer:id,name,phone,email', 'warehouse:id,name', 'creator:id,name', 'postedBy:id,name',
-            'items.variant:id,product_id,sku', 'payments.creator:id,name', 'payments.settlementPayment.treasuryAccount', 'returns.items.inspections', 'returns.items.invoiceItem:id,product_name',
+            'items.variant:id,product_id,sku', 'payments.creator:id,name', 'payments.settlementPayment.treasuryAccount', 'returns.items.inspections', 'returns.items.invoiceItem:id,product_name', 'discounts.postedBy:id,name',
         ]);
 
         $treasuryAccounts = TreasuryAccount::query()
@@ -287,5 +317,6 @@ class Show extends Component
         $this->refundKey = (string) Str::uuid();
         $this->returnKey = (string) Str::uuid();
         $this->inspectionKey = (string) Str::uuid();
+        $this->discountKey = (string) Str::uuid();
     }
 }

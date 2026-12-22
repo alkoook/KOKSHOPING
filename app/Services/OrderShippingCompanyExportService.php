@@ -47,11 +47,11 @@ class OrderShippingCompanyExportService
         try {
             foreach ($query->lazyById(250) as $order) {
                 if ($workbook === null) {
-                    $workbook = IOFactory::load($template);
+                    $workbook = $this->loadTemplate($template);
                 }
                 if ($row > 5002) {
                     $partFiles[] = $this->savePart($workbook);
-                    $workbook = IOFactory::load($template);
+                    $workbook = $this->loadTemplate($template);
                     $row = 3;
                     $progress(min(95, 5 + intdiv($count, 50)));
                 }
@@ -99,6 +99,24 @@ class OrderShippingCompanyExportService
         }
     }
 
+    private function loadTemplate(string $template): Spreadsheet
+    {
+        $workbook = IOFactory::load($template);
+        $this->clearShipmentRecords($workbook);
+
+        return $workbook;
+    }
+
+    private function clearShipmentRecords(Spreadsheet $workbook): void
+    {
+        $sheet = $workbook->getSheetByName('الشحنات');
+        for ($row = 2; $row <= $sheet->getHighestDataRow(); $row++) {
+            foreach (range('A', 'K') as $column) {
+                $sheet->getCell($column.$row)->setValue(null);
+            }
+        }
+    }
+
     private function fillRow(Worksheet $sheet, int $row, Order $order, string $packageType): void
     {
         if ($order->shippingArea === null) {
@@ -137,7 +155,7 @@ class OrderShippingCompanyExportService
         $address = trim($order->shippingArea->name).'، '.trim((string) $order->shipping_address);
         $values = [
             'A' => (string) $order->customer_name,
-            'B' => '963',
+            'B' => '+963',
             'C' => $matches[1],
             'F' => $address,
             'G' => $packageType,

@@ -118,7 +118,7 @@ test('company COD collection moves customer receivable without cash and settleme
     expect($context['usd_cash']->fresh()->balance)->toBe('0.0000')
         ->and($firstOrder->fresh()->payment_status)->toBe(PaymentStatus::Paid)
         ->and(DeliveryCompanyCollection::query()->count())->toBe(2)
-        ->and(OpenItem::query()->where('party_type', $company->getMorphClass())->where('party_id', $company->id)->sum('outstanding_amount'))->toBe('40.0000');
+        ->and(bcadd('0', (string) OpenItem::query()->where('party_type', $company->getMorphClass())->where('party_id', $company->id)->sum('outstanding_amount'), 4))->toBe('40.0000');
     $this->assertDatabaseHas('journal_entry_lines', [
         'account_id' => AccountingControlAccount::query()->where('purpose', ControlAccountPurpose::DeliveryCompanyReceivables->value)->value('account_id'),
         'debit' => '20.0000',

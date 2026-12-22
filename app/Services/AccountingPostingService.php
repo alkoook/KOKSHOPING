@@ -19,6 +19,7 @@ use App\Models\PaymentAllocation;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseReturn;
 use App\Models\SalesInvoice;
+use App\Models\SalesInvoiceDiscount;
 use App\Models\SalesReturn;
 use App\Models\SettlementPayment;
 use App\Models\StockMovement;
@@ -519,6 +520,10 @@ class AccountingPostingService
             return $actor->can('accounting.periods.manage') && $actor->can('accounting.periods.override');
         }
         if ($source instanceof SalesReturn && $postingType === 'sales_return.credit_note') {
+            return $actor->can('sales.refund');
+        }
+
+        if ($source instanceof SalesInvoiceDiscount && $postingType === 'sales_invoice.discount_credit_note') {
             return $actor->can('sales.refund');
         }
 
