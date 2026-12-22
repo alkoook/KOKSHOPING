@@ -230,15 +230,15 @@ class FinancialExportWriter
             }
             $rows = (function () use ($filters, $selectedIds): iterable {
                 foreach (app(OrderShippingManifestService::class)->rows($filters, $selectedIds) as $row) {
-                    yield array_map(fn (string $value): string => $this->safeText($value), $row);
+                    yield array_map(fn (string $value, int $index): string => $index === 3 ? $value : $this->safeText($value), $row, array_keys($row));
                 }
             })();
 
             return [[
-                'رقم الطلب', 'التاريخ', 'اسم العميل', 'الهاتف', 'المحافظة', 'المنطقة', 'العنوان التفصيلي',
+                'رقم الطلب', 'التاريخ', 'اسم العميل', 'رمز النداء', 'الهاتف', 'المحافظة', 'العنوان التفصيلي', 'خطوط الطول', 'خطوط العرض',
                 'المنتجات والكميات', 'ملاحظات العميل', 'شركة/طريقة الشحن', 'طريقة الدفع', 'إجمالي الطلب',
                 'المطلوب تحصيله', 'العملة', 'حالة التوصيل', 'مصدر الطلب',
-            ], $rows, 12, 'المبالغ بالعملة الأصلية لكل طلب', $summaryLabels, []];
+            ], $rows, 14, 'المبالغ بالعملة الأصلية لكل طلب', $summaryLabels, []];
         }
 
         if (str_starts_with($task->kind, 'center:')) {

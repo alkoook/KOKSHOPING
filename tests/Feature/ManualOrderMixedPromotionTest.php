@@ -441,5 +441,5 @@ test('authorized manual discount replaces rather than stacks with promotion and 
         ->and($order->items->reduce(fn (string $sum, $item): string => bcadd($sum, (string) $item->manual_discount_total, 4), '0.0000'))->toBe('100.0000')
         ->and(app(OrderShippingManifestService::class)->query(['order_source' => 'facebook'])->count())->toBe(1)
         ->and(app(OrderShippingManifestService::class)->query(['order_source' => 'instagram'])->count())->toBe(0)
-        ->and(collect(app(OrderShippingManifestService::class)->rows(['order_source' => 'facebook']))->first()[15])->toBe('فيسبوك');
+        ->and(collect(app(OrderShippingManifestService::class)->rows(['order_source' => 'facebook']))->first()[17])->toBe('فيسبوك');
 });

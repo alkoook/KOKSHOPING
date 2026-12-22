@@ -14,6 +14,7 @@ use App\Services\OrderShippingManifestService;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use Spatie\Permission\Models\Permission;
 
@@ -87,6 +88,53 @@ test('order listing queues a selected filtered export and denies unauthorized ex
 
     Livewire::actingAs(User::factory()->create())->test(OrdersIndex::class)
         ->call('requestExport', 'pdf')->assertForbidden();
+});
+
+test('the orders list XLSX action exports selected area names and Syrian phones without changing financial records', function () {
+    Storage::fake('local');
+    Bus::fake();
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    $method = ShippingMethod::query()->create(['name' => 'شركة دمشق', 'is_active' => true]);
+    $area = ShippingArea::query()->create(['shipping_method_id' => $method->id, 'name' => 'دمشق', 'price' => '3.0000', 'currency_code' => 'SYP', 'is_active' => true]);
+    $order = Order::factory()->create([
+        'status' => OrderStatus::Pending,
+        'shipping_method_id' => $method->id,
+        'shipping_area_id' => $area->id,
+        'shipping_city' => 'قيمة قديمة',
+        'shipping_area' => 'منطقة قديمة',
+        'shipping_address' => 'شارع الاختبار ١٢',
+        'customer_phone' => '0944123456',
+        'grand_total' => '2500.0000',
+        'currency' => 'SYP',
+    ]);
+    $excluded = Order::factory()->create(['status' => OrderStatus::Pending]);
+
+    Livewire::actingAs($user)->test(OrdersIndex::class)
+        ->set('selectedIds', [$order->id])
+        ->call('requestExport', 'xlsx', 'selected')
+        ->assertHasNoErrors();
+    $task = BackgroundTask::query()->where('kind', 'orders_manifest')->firstOrFail();
+    $path = app(FinancialExportWriter::class)->write($task, fn (int $progress) => null);
+    $sheet = IOFactory::load(Storage::disk('local')->path($path))->getActiveSheet();
+
+    expect($sheet->getCell('D2')->getValue())->toBe('رمز النداء')
+        ->and($sheet->getCell('D3')->getValue())->toBe('+963')
+        ->and($sheet->getCell('D3')->getDataType())->toBe(DataType::TYPE_STRING)
+        ->and($sheet->getCell('E3')->getValue())->toBe('944123456')
+        ->and($sheet->getCell('E3')->getDataType())->toBe(DataType::TYPE_STRING)
+        ->and($sheet->getCell('F2')->getValue())->toBe('المحافظة')
+        ->and($sheet->getCell('F3')->getValue())->toBe('دمشق')
+        ->and($sheet->getCell('G3')->getValue())->toBe('شارع الاختبار ١٢')
+        ->and($sheet->getCell('H3')->getValue())->toBeNull()
+        ->and($sheet->getCell('I3')->getValue())->toBeNull()
+        ->and((string) $sheet->getCell('N3')->getValue())->toBe('2500')
+        ->and($sheet->getCell('N3')->getDataType())->toBe(DataType::TYPE_NUMERIC)
+        ->and($sheet->getHighestRow())->toBe(3)
+        ->and(collect($sheet->rangeToArray('A2:R2')[0])->contains('المنطقة'))->toBeFalse()
+        ->and(collect($sheet->rangeToArray('A3:R3')[0])->contains($excluded->order_number))->toBeFalse();
+    expect($order->fresh()->grand_total)->toBe('2500.0000');
 });
 
 test('shipping manifest downloads require ownership and current order permission', function () {

@@ -80,19 +80,23 @@ class OrderShippingManifestService
      */
     public function rows(array $filters, array $selectedIds = []): iterable
     {
-        foreach ($this->query($filters, $selectedIds)->with(['items', 'salesInvoice'])->lazyById(250) as $order) {
+        foreach ($this->query($filters, $selectedIds)->with(['items', 'salesInvoice', 'shippingArea'])->lazyById(250) as $order) {
+            $normalizedPhone = app(PhoneNormalizer::class)->normalize((string) $order->customer_phone);
+            $syrianPhone = preg_replace('/^\+9630?/', '', $normalizedPhone);
             yield [
                 $order->order_number,
                 $order->created_at->timezone(config('app.business_timezone'))->format('Y-m-d H:i'),
                 $order->customer_name,
-                $order->customer_phone,
-                (string) $order->shipping_city,
-                (string) ($order->shipping_area ?: $order->shipping_region),
+                '+963',
+                (string) $syrianPhone,
+                (string) ($order->shippingArea?->name ?? ''),
                 (string) $order->shipping_address,
+                '',
+                '',
                 $order->items->map(fn ($item): string => $item->fulfillmentLabel().' × '.$item->quantity)->implode('، '),
                 (string) $order->notes,
                 (string) $order->shipping_method_name,
-                $order->payment_method->label(),
+                $order->payment_method?->label() ?? '',
                 (string) $order->grand_total,
                 $this->amountToCollect($order),
                 $order->currency,

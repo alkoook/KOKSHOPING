@@ -1,8 +1,8 @@
 <div class="store-shell store-cart-page">
-    <header class="store-page-heading store-page-heading-row"><div><h1>سلة التسوق</h1><p>راجع اختياراتك قبل إتمام الطلب.</p></div><span>{{ $items->sum('quantity') }} عنصر</span></header>
+    <header class="store-page-heading store-page-heading-row"><div><h1>سلة التسوق</h1><p>راجع اختياراتك قبل إتمام الطلب.</p></div><span>{{ $items->sum('quantity') + $bundleItems->sum('quantity') }} عنصر</span></header>
     @error('cart')<div class="store-alert store-alert-danger" role="alert">{{ $message }}</div>@enderror
 
-    @if($items->isEmpty())
+    @if($items->isEmpty() && $bundleItems->isEmpty())
         <section class="store-prompt-state store-cart-empty" aria-labelledby="store-cart-empty-title"><x-storefront.icon name="cart" /><h2 id="store-cart-empty-title">سلتك فارغة</h2><p>ابدأ بتصفح المنتجات واختر ما يناسبك.</p><a href="{{ route('storefront.home') }}" wire:navigate class="store-btn store-btn-primary">تصفح المتجر <x-storefront.icon name="arrow" /></a></section>
     @else
         <div class="store-cart-layout">
@@ -50,11 +50,11 @@
                 <h2>ملخص الطلب</h2>
                 <dl class="store-summary-list"><div><dt>المجموع الفرعي</dt><dd dir="ltr">{{ number_format((float) $totals['subtotal'], 2) }} {{ $totals['currency'] }}</dd></div>@if(bccomp($totals['discount_total'], '0', 4) > 0)<div><dt>خصم العروض</dt><dd dir="ltr">−{{ number_format((float) $totals['discount_total'], 2) }} {{ $totals['currency'] }}</dd></div>@endif<div><dt>التوصيل</dt><dd>يحدد لاحقًا</dd></div></dl>
                 <div class="store-summary-total"><strong>الإجمالي</strong><x-storefront.price :amount="$totals['grand_total']" :currency="$totals['currency']" size="large" /></div>
-                @if($items->contains(fn (array $item): bool => ! $item['is_priced']))<p class="store-alert store-alert-danger" role="alert">لا يمكن إتمام الطلب قبل تسعير جميع المنتجات بعملة المتجر.</p>@else<a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary w-full">المتابعة لإتمام الطلب <x-storefront.icon name="arrow" /></a>@endif
+                @if($items->contains(fn (array $item): bool => ! $item['is_priced']) || $bundleItems->contains(fn (array $item): bool => ! $item['is_priced']))<p class="store-alert store-alert-danger" role="alert">لا يمكن إتمام الطلب قبل تسعير جميع المنتجات والباقات بعملة المتجر.</p>@else<a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary w-full">المتابعة لإتمام الطلب <x-storefront.icon name="arrow" /></a>@endif
                 <a href="{{ route('storefront.home') }}" wire:navigate class="store-text-link justify-center">متابعة التسوق</a>
                 <p class="store-summary-assurance"><x-storefront.icon name="shield" />يتأكد المتجر من السعر والتوفر قبل إنشاء الطلب.</p>
             </aside>
         </div>
-        <div class="store-cart-bottom-bar"><div><span>الإجمالي</span><x-storefront.price :amount="$totals['grand_total']" :currency="$totals['currency']" /></div>@unless($items->contains(fn (array $item): bool => ! $item['is_priced']))<a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary">إتمام الطلب <x-storefront.icon name="arrow" /></a>@endunless</div>
+        <div class="store-cart-bottom-bar"><div><span>الإجمالي</span><x-storefront.price :amount="$totals['grand_total']" :currency="$totals['currency']" /></div>@unless($items->contains(fn (array $item): bool => ! $item['is_priced']) || $bundleItems->contains(fn (array $item): bool => ! $item['is_priced']))<a href="{{ route('storefront.checkout') }}" wire:navigate class="store-btn store-btn-primary">إتمام الطلب <x-storefront.icon name="arrow" /></a>@endunless</div>
     @endif
 </div>

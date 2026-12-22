@@ -4,6 +4,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\OrderStatus;
 use App\Livewire\Admin\Bundles\Index as BundlesIndex;
 use App\Livewire\Admin\Promotions\Index as PromotionsIndex;
+use App\Livewire\Storefront\Cart as StorefrontCartPage;
 use App\Models\Bundle;
 use App\Models\InventoryLevel;
 use App\Models\Product;
@@ -265,6 +266,33 @@ test('storefront cart totals include bundle discounts and grand total stays exac
         ->and($totals['discount_total'])->toBe('10.0000')
         ->and($totals['grand_total'])->toBe('30.0000')
         ->and($cart->bundleItems())->toHaveCount(1);
+});
+
+test('bundle only and mixed carts render as purchasable lines and survive quantity changes', function () {
+    bundleFixtureSettings();
+    $variant = bundleVariant('20.0000');
+    $bundle = Bundle::factory()->create(['name' => 'باقة الاختبار', 'price_usd' => '15.0000']);
+    $bundle->items()->create(['product_variant_id' => $variant->id, 'quantity' => '1']);
+    $cart = app(StorefrontCart::class);
+    $cart->addBundle($bundle->id);
+
+    Livewire::test(StorefrontCartPage::class)
+        ->assertSee('باقة الاختبار')
+        ->assertDontSee('سلتك فارغة')
+        ->assertSee('15.00')
+        ->call('updateBundle', $bundle->id, 2)
+        ->assertSee('30.00');
+    expect($cart->rawBundles())->toBe([$bundle->id => 2]);
+
+    $cart->add($variant->id);
+    Livewire::test(StorefrontCartPage::class)
+        ->assertSee('باقة الاختبار')
+        ->assertSee($variant->product->name)
+        ->call('removeBundle', $bundle->id)
+        ->assertDontSee('باقة الاختبار')
+        ->assertDontSee('سلتك فارغة');
+    expect($cart->rawBundles())->toBe([])
+        ->and($cart->count())->toBe(1);
 });
 
 test('bundle components consume their own FIFO cost layers when the invoice is posted', function () {
