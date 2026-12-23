@@ -1,11 +1,28 @@
 
 <div class="space-y-6">
+    @php
+        $salesIsDraft = $invoice->status === \App\Enums\DocumentStatus::Draft;
+        $salesIsCancelled = $invoice->status === \App\Enums\DocumentStatus::Cancelled;
+        $salesDeletable = ($salesIsDraft || $salesIsCancelled) && $invoice->posted_at === null;
+        $salesArchivable = ! $salesIsDraft && $invoice->archived_at === null;
+    @endphp
     <x-page-header :title="$invoice->invoice_number" description="فاتورة بيع قابلة للتتبع: بنود، مخزون، دفعات، مرتجعات، وقيم تكلفة تاريخية.">
         <div class="flex flex-wrap gap-2 print:hidden">
-            <a href="{{ route('admin.sales.thermal-print', $invoice) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V3h12v6M6 18H4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2m12 0h2a2 2 0 0 0 2-2v-5a2 2 0 0 0-2-2h-2M6 15h12v6H6z"/></svg><span>طباعة حرارية</span></a>
+            @if(! $salesIsCancelled)
+                <a href="{{ route('admin.sales.thermal-print', $invoice) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V3h12v6M6 18H4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2m12 0h2a2 2 0 0 0 2-2v-5a2 2 0 0 0-2-2h-2M6 15h12v6H6z"/></svg><span>طباعة حرارية</span></a>
+            @endif
             <button type="button" x-on:click="window.kokiloPrintInvoice('a4')" class="kok-btn kok-btn-secondary">طباعة A4</button>
             <a href="{{ route('admin.sales.index') }}" wire:navigate class="kok-btn kok-btn-secondary">العودة</a>
-            @if($invoice->status === \App\Enums\DocumentStatus::Draft && auth()->user()->can('sales.create'))
+            @if($invoice->status === \App\Enums\DocumentStatus::Draft && $invoice->order_id === null && auth()->user()->can('sales.create'))
+                <a href="{{ route('admin.sales.edit', $invoice) }}" wire:navigate class="kok-btn kok-btn-secondary">تعديل</a>
+            @endif
+            @if($salesDeletable && auth()->user()->can('sales.create'))
+                <button type="button" wire:click="delete" wire:loading.attr="disabled" data-kok-confirm="تأكيد حذف فاتورة البيع {{ $invoice->invoice_number }} نهائياً؟ لا يمكن التراجع." class="kok-btn kok-btn-danger">حذف</button>
+            @endif
+            @if($salesArchivable && auth()->user()->can('sales.create'))
+                <button type="button" wire:click="archive" wire:loading.attr="disabled" data-kok-confirm="تأكيد أرشفة فاتورة البيع {{ $invoice->invoice_number }}؟ ستُخفى من القائمة دون المساس بقيودها." class="kok-btn kok-btn-secondary">أرشفة</button>
+            @endif
+            @if($invoice->status === \App\Enums\DocumentStatus::Draft && $invoice->customer_id !== null && auth()->user()->can('sales.create'))
                 <button wire:click="post" wire:loading.attr="disabled" @disabled(! $controlTransferredConfirmed) class="kok-btn kok-btn-primary">اعتماد الفاتورة</button>
             @endif
         </div>
@@ -58,6 +75,19 @@
         </label>
     @endif
 
+    @if($invoice->status === \App\Enums\DocumentStatus::Draft && $invoice->customer_id === null && $invoice->order_id === null && auth()->user()->can('sales.create'))
+        <section class="kok-card space-y-3 p-5 print:hidden">
+            <h2 class="font-black">بيع مباشر مقبوض بالكامل</h2>
+            <p class="text-sm text-[var(--kok-muted)]">اختر الخزينة ووسيلة القبض الفعلي، ثم أكّد التسليم. سيتم ترحيل الفاتورة والقبض معاً أو لن يُحفظ أيّ منهما. للذمة الجزئية أو الآجلة، اربط المسودة بعميل معروف أولاً.</p>
+            <div class="grid gap-3 sm:grid-cols-2">
+                <label class="kok-field"><span class="kok-label">خزينة القبض</span><select wire:model="treasuryAccountId" class="kok-input"><option value="">اختر خزينة بنفس عملة الفاتورة</option>@foreach($treasuryAccounts->where('currency_code', $invoice->currency) as $account)<option value="{{ $account->id }}">{{ $account->name }} · {{ $account->currency_code }}</option>@endforeach</select>@error('treasuryAccountId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+                <label class="kok-field"><span class="kok-label">وسيلة القبض الفعلي</span><select wire:model="paymentMethod" class="kok-input">@foreach($methods as $method)@if($method !== \App\Enums\PaymentMethod::CashOnDelivery)<option value="{{ $method->value }}">{{ $method->label() }}</option>@endif @endforeach</select></label>
+            </div>
+            <button type="button" wire:click="postDirectPaid" wire:loading.attr="disabled" @disabled(! $controlTransferredConfirmed) class="kok-btn kok-btn-primary">اعتماد البيع وقبض {{ $invoice->grand_total }} {{ $invoice->currency }}</button>
+            @error('controlTransferredConfirmed')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+        </section>
+    @endif
+
     <section class="kok-card grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-5">
         <div><p class="text-xs text-[var(--kok-muted)]">الحالة</p><p class="mt-1 font-black">{{ $invoice->status->label() }}</p></div>
         <div><p class="text-xs text-[var(--kok-muted)]">العميل</p><p class="mt-1 font-black">{{ $invoice->customer?->name ?? 'بيع مباشر' }}</p></div>
@@ -85,7 +115,7 @@
 
     @if($invoice->status === \App\Enums\DocumentStatus::Posted)
         @if(auth()->user()->can('sales.create') || auth()->user()->can('accounting.payments.manage'))
-            <details id="sales-payment-action" name="sales-invoice-action" @if(request()->query('action') === 'payment') open @endif class="kok-card p-5 print:hidden"><summary class="cursor-pointer font-bold">استلام دفعة من العميل</summary><form wire:submit="recordPayment" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <details id="sales-payment-action" name="sales-invoice-action" wire:ignore.self @if(request()->query('action') === 'payment') open @endif class="kok-card p-5 print:hidden"><summary class="cursor-pointer font-bold">استلام دفعة من العميل</summary><form wire:submit="recordPayment" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 <div class="sm:col-span-2 xl:col-span-3"><h2 class="font-black">تسجيل قبض وربطه بالذمم والخزينة</h2><p class="text-xs text-[var(--kok-muted)]">قيمة الفاتورة: <bdi>{{ number_format((float) $invoice->grand_total, 4) }} {{ $invoice->currency }}</bdi> · المقبوض: <bdi>{{ number_format((float) $invoice->paid_total, 4) }} {{ $invoice->currency }}</bdi> · المتبقي محاسبياً: <bdi>{{ number_format((float) ($accountingSummary['receivable']?->outstanding_amount ?? 0), 4) }} {{ $invoice->currency }}</bdi></p></div>
                 @if($accountingSummary['status'] !== 'recognized' || $accountingSummary['receivable'] === null)
                     <div class="sm:col-span-2 xl:col-span-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm" role="status">لا يمكن تسجيل دفعة محاسبية لهذه الفاتورة؛ لا يوجد رصيد ذمم معترف به ومرتبط بقيد صالح. الفواتير التاريخية تحتاج إلى مطابقة مستقلة، ولا تُرحّل تلقائياً.</div>

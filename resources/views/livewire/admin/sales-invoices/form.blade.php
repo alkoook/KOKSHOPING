@@ -1,5 +1,5 @@
 <div class="space-y-6">
-    <x-page-header title="فاتورة بيع جديدة" description="أنشئ مسودة بقيم تاريخية واضحة، ثم راجعها واعتمدها لخصم المخزون.">
+    <x-page-header :title="$editingInvoiceId ? 'تصحيح مسودة البيع' : 'فاتورة بيع جديدة'" description="اختر بيعاً مباشراً للقبض الكامل عند الاعتماد، أو اربط الفاتورة بعميل للبيع الجزئي والآجل.">
         <a href="{{ route('admin.sales.index') }}" wire:navigate class="kok-btn kok-btn-secondary">العودة للمبيعات</a>
     </x-page-header>
 
@@ -60,6 +60,6 @@
         </section>
 
         <section class="kok-card p-5"><label class="kok-field"><span class="kok-label">ملاحظات</span><textarea wire:model="notes" rows="3" class="kok-input"></textarea></label></section>
-        <div class="flex justify-end gap-2"><a href="{{ route('admin.sales.index') }}" wire:navigate class="kok-btn kok-btn-secondary">إلغاء</a><button class="kok-btn kok-btn-primary" wire:loading.attr="disabled"><span wire:loading.remove>حفظ المسودة</span><span wire:loading>جارٍ الحفظ…</span></button></div>
+        <div class="flex justify-end gap-2"><a href="{{ route('admin.sales.index') }}" wire:navigate class="kok-btn kok-btn-secondary">إلغاء</a><button class="kok-btn kok-btn-primary" wire:loading.attr="disabled"><span wire:loading.remove>{{ $editingInvoiceId ? 'حفظ التصحيح' : 'حفظ المسودة' }}</span><span wire:loading>جارٍ الحفظ…</span></button></div>
     </form>
 </div>

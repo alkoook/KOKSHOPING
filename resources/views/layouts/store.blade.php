@@ -185,7 +185,7 @@
     </header>
 
     <template x-teleport="body">
-        <div x-cloak x-show="menuOpen" x-bind:aria-hidden="!menuOpen" x-bind:inert="!menuOpen" x-bind:class="{ 'is-open': menuOpen }" x-on:transitionend="if (!menuOpen) document.querySelector('[aria-controls=store-mobile-menu]')?.focus()" class="store-drawer" role="dialog" aria-modal="true" aria-label="قائمة المتجر" id="store-mobile-menu">
+        <div x-cloak x-show="menuOpen" x-bind:aria-hidden="!menuOpen" x-bind:inert="!menuOpen" x-bind:class="{ 'is-open': menuOpen }" x-on:transitionend="if (!menuOpen && !searchOpen) document.querySelector('[aria-controls=store-mobile-menu]')?.focus()" class="store-drawer" role="dialog" aria-modal="true" aria-label="قائمة المتجر" id="store-mobile-menu">
             <div x-show="menuOpen" x-transition.opacity.duration.180ms class="store-drawer-backdrop" x-on:click="closeMenu()"></div>
             <aside x-show="menuOpen" x-trap.noscroll="menuOpen" x-bind:style="drawerDragX ? `--drawer-drag-x: ${drawerDragX}px` : null" x-bind:class="{ 'is-dragging': drawerDragging }" x-transition:enter="transition-transform duration-[280ms] ease-out" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0" x-transition:leave="transition-transform duration-[220ms] ease-in" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full" class="store-drawer-panel">
                 <div class="store-drawer-head">
@@ -195,12 +195,7 @@
                     <button type="button" x-ref="drawerClose" class="store-icon-btn" x-on:click="closeMenu()" aria-label="إغلاق القائمة"><x-storefront.icon name="close" /></button>
                 </div>
                 <div class="store-drawer-handle" aria-hidden="true" x-on:pointerdown="startDrawerSwipe($event)" x-on:pointermove.window="moveDrawerSwipe($event)" x-on:pointerup.window="endDrawerSwipe($event)" x-on:pointercancel.window="endDrawerSwipe($event)"><span></span></div>
-                <form action="{{ route('storefront.search') }}" method="GET" class="store-drawer-search" role="search">
-                    <label class="sr-only" for="store-drawer-search">البحث في المتجر</label>
-                    <x-storefront.icon name="search" />
-                    <input id="store-drawer-search" name="q" value="{{ request('q') }}" placeholder="ابحث عن منتج أو قسم" enterkeyhint="search">
-                    <button type="submit" aria-label="بحث"><x-storefront.icon name="arrow" /></button>
-                </form>
+                <button type="button" class="store-drawer-search store-drawer-search-trigger" x-on:click="menuOpen = false; drawerDragX = 0; openSearch()" aria-controls="store-search-overlay"><x-storefront.icon name="search" /><span>ابحث عن منتج أو قسم</span><x-storefront.icon name="arrow" /></button>
                 <nav class="store-drawer-nav">
                     <a @class(['is-active' => request()->routeIs('storefront.home')]) @if(request()->routeIs('storefront.home')) aria-current="page" @endif href="{{ route('storefront.home') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="home" /><span>الرئيسية</span><x-storefront.icon name="chevron" /></a>
                     <a @class(['is-active' => request()->routeIs('storefront.offers')]) @if(request()->routeIs('storefront.offers')) aria-current="page" @endif href="{{ route('storefront.offers') }}" wire:navigate x-on:click="navigateFromMenu()"><x-storefront.icon name="tag" /><span>العروض الحالية</span><x-storefront.icon name="chevron" /></a>
@@ -226,7 +221,7 @@
 
     <template x-teleport="body">
     <div x-cloak x-show="searchOpen" x-on:click.self="closeSearch()" x-on:keydown.escape.window="closeSearch()" class="store-search-overlay" id="store-search-overlay" role="dialog" aria-modal="true" aria-label="بحث المتجر" x-trap.noscroll="searchOpen" x-init="$watch('searchOpen', value => { if (value) $nextTick(() => $refs.mobileSearchInput?.focus()) })">
-        <div class="store-search-overlay-head"><x-storefront.brand /><button type="button" class="store-icon-btn" x-on:click="closeSearch()" aria-label="إغلاق البحث"><x-storefront.icon name="close" /></button></div>
+        <div class="store-search-overlay-head"><strong>بحث المنتجات</strong><button type="button" class="store-icon-btn" x-on:click="closeSearch()" aria-label="إغلاق البحث"><x-storefront.icon name="close" /></button></div>
         <form action="{{ route('storefront.search') }}" method="GET" class="store-search-overlay-form" role="search">
             <x-storefront.icon name="search" />
             <label class="sr-only" for="store-mobile-search-input">عبارة البحث</label>
@@ -279,8 +274,7 @@
         <nav class="store-bottom-nav" aria-label="تنقل المتجر" x-data="{ hidden: false, lastY: window.scrollY }" x-on:scroll.window="if (Math.abs(window.scrollY - lastY) > 8) { hidden = window.scrollY > lastY && window.scrollY > 120; lastY = window.scrollY }" x-bind:class="{ 'is-hidden': hidden }">
             <a @class(['is-active' => request()->routeIs('storefront.home')]) href="{{ route('storefront.home') }}" wire:navigate @if(request()->routeIs('storefront.home')) aria-current="page" @endif><x-storefront.icon name="home" /><span>الرئيسية</span></a>
             <a @class(['is-active' => request()->routeIs('storefront.categories.show')]) href="{{ $navigationCategories->isNotEmpty() ? route('storefront.categories.show', $navigationCategories->first()) : route('storefront.home').'#store-categories' }}" wire:navigate @if(request()->routeIs('storefront.categories.show')) aria-current="location" @endif><x-storefront.icon name="grid" /><span>الأقسام</span></a>
-            <button @class(['is-active' => request()->routeIs('storefront.search')]) @if(request()->routeIs('storefront.search')) aria-current="page" @endif type="button" x-on:click="openSearch()" aria-controls="store-search-overlay" x-bind:aria-expanded="searchOpen"><x-storefront.icon name="search" /><span>بحث</span></button>
-            <livewire:storefront.cart-badge />
+            <a @class(['is-active' => request()->routeIs('storefront.offers')]) href="{{ route('storefront.offers') }}" wire:navigate @if(request()->routeIs('storefront.offers')) aria-current="page" @endif><x-storefront.icon name="tag" /><span>العروض</span></a>
             <a @class(['is-active' => request()->routeIs('storefront.tracking')]) href="{{ route('storefront.tracking') }}" wire:navigate @if(request()->routeIs('storefront.tracking')) aria-current="page" @endif><x-storefront.icon name="package" /><span>تتبع</span></a>
         </nav>
     @endunless

@@ -8,10 +8,13 @@ use App\Enums\PaymentStatus;
 use App\Enums\SypDenomination;
 use App\Models\Currency;
 use App\Models\Customer;
+use App\Models\JournalEntry;
+use App\Models\OpenItem;
 use App\Models\Order;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
+use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -105,6 +108,9 @@ class InvoiceCreationService
             $subtotal = '0.0000';
 
             foreach ($lines as $line) {
+                if (bccomp((string) $line['unit_price'], '0', 4) <= 0) {
+                    throw new DomainException('لا يمكن حفظ صنف بسعر بيع صفري؛ تحقق من سعر المتغير والعملة المحددة.');
+                }
                 $subtotal = bcadd($subtotal, bcmul($line['quantity'], $line['unit_price'], 4), 4);
             }
             $grandTotal = bcadd(bcsub($subtotal, $discountTotal, 4), bcadd($taxTotal, $shippingTotal, 4), 4);
@@ -156,6 +162,83 @@ class InvoiceCreationService
             $this->notifications->publish("invoice.sales:{$invoice->id}", 'general', 'فاتورة بيع جديدة', "تم إنشاء فاتورة البيع {$invoice->invoice_number}", 'admin.sales.show', $invoice->id, 'sales_invoice');
 
             return $invoice->load('items');
+        }, attempts: 3);
+    }
+
+    /**
+     * @param  list<array{variant_id:int, quantity:string, unit_price:string}>  $lines
+     */
+    public function updateSaleDraft(SalesInvoice $invoice, ?Customer $customer, Warehouse $warehouse, string $invoiceDate, string $currency, array $lines, User $actor, ?string $notes, string $discountTotal, string $taxTotal, string $shippingTotal, ?SypDenomination $sypDenomination): SalesInvoice
+    {
+        if (! $actor->can('sales.create')) {
+            throw new DomainException('لا تملك صلاحية تعديل مسودة البيع.');
+        }
+
+        return DB::transaction(function () use ($invoice, $customer, $warehouse, $invoiceDate, $currency, $lines, $actor, $notes, $discountTotal, $taxTotal, $shippingTotal, $sypDenomination): SalesInvoice {
+            $draft = SalesInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
+            if ($draft->status !== DocumentStatus::Draft || $draft->order_id !== null || $draft->payments()->exists() || $draft->returns()->exists()
+                || JournalEntry::query()->where('source_type', $draft->getMorphClass())->where('source_id', $draft->id)->exists()
+                || OpenItem::query()->where('source_type', $draft->getMorphClass())->where('source_id', $draft->id)->exists()
+                || StockMovement::query()->where('reference_type', $draft->getMorphClass())->where('reference_id', $draft->id)->exists()) {
+                throw new DomainException('يمكن تعديل مسودات البيع المستقلة غير المرتبطة بحركات مالية فقط.');
+            }
+
+            $currency = strtoupper($currency);
+            if (($currency === 'SYP') !== ($sypDenomination !== null) || ! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
+                throw new DomainException('حدد عملة فعالة وتسمية الليرة عند الحاجة.');
+            }
+
+            $variants = $this->loadVariants($lines);
+            $subtotal = '0.0000';
+            foreach ($lines as $line) {
+                if (bccomp((string) $line['unit_price'], '0', 4) <= 0) {
+                    throw new DomainException('لا يمكن حفظ صنف بسعر بيع صفري؛ تحقق من سعر المتغير والعملة المحددة.');
+                }
+                $subtotal = bcadd($subtotal, bcmul($line['quantity'], $line['unit_price'], 4), 4);
+            }
+            $grandTotal = bcadd(bcsub($subtotal, $discountTotal, 4), bcadd($taxTotal, $shippingTotal, 4), 4);
+            if (bccomp($discountTotal, '0', 4) < 0 || bccomp($discountTotal, $subtotal, 4) > 0 || bccomp($taxTotal, '0', 4) < 0 || bccomp($shippingTotal, '0', 4) < 0 || bccomp($grandTotal, '0', 4) <= 0) {
+                throw new DomainException('إجماليات المسودة غير صالحة؛ راجع الخصم والأسعار.');
+            }
+
+            $before = $draft->only(['customer_id', 'warehouse_id', 'currency', 'subtotal', 'grand_total']);
+            $draft->update([
+                'customer_id' => $customer?->id,
+                'warehouse_id' => $warehouse->id,
+                'invoice_date' => $invoiceDate,
+                'currency' => $currency,
+                'syp_denomination' => $sypDenomination,
+                'subtotal' => $subtotal,
+                'discount_total' => $discountTotal,
+                'tax_total' => $taxTotal,
+                'shipping_total' => $shippingTotal,
+                'grand_total' => $grandTotal,
+                'notes' => $notes,
+            ]);
+            $draft->items()->delete();
+            $allocatedDiscount = '0.0000';
+            $lastLineIndex = array_key_last($lines);
+            foreach ($lines as $index => $line) {
+                $variant = $variants->get($line['variant_id']);
+                $gross = bcmul($line['quantity'], $line['unit_price'], 4);
+                $discount = $index === $lastLineIndex
+                    ? bcsub($discountTotal, $allocatedDiscount, 4)
+                    : bcdiv(bcmul($discountTotal, $gross, 8), $subtotal, 4);
+                $allocatedDiscount = bcadd($allocatedDiscount, $discount, 4);
+                $draft->items()->create([
+                    'product_variant_id' => $variant->id,
+                    'product_name' => $variant->product->name,
+                    'sku' => $variant->sku,
+                    'quantity' => $line['quantity'],
+                    'unit_price' => $line['unit_price'],
+                    'discount_total' => $discount,
+                    'line_total' => bcsub($gross, $discount, 4),
+                ]);
+            }
+
+            $this->audit->record('sales_invoice.draft_corrected', $draft, $actor, oldValues: $before, newValues: $draft->only(['customer_id', 'warehouse_id', 'currency', 'subtotal', 'grand_total']), request: request());
+
+            return $draft->load('items');
         }, attempts: 3);
     }
 
@@ -231,6 +314,82 @@ class InvoiceCreationService
             $this->notifications->publish("invoice.purchase:{$invoice->id}", 'general', 'فاتورة شراء جديدة', "تم إنشاء فاتورة الشراء {$invoice->invoice_number}", 'admin.purchases.show', $invoice->id, 'purchase_invoice');
 
             return $invoice->load('items');
+        }, attempts: 3);
+    }
+
+    /**
+     * @param  list<array{variant_id:int, quantity:string, unit_cost:string}>  $lines
+     */
+    public function updatePurchaseDraft(PurchaseInvoice $invoice, Supplier $supplier, Warehouse $warehouse, string $invoiceDate, string $currency, array $lines, User $actor, ?string $supplierNumber, ?string $notes, string $discountTotal, string $taxTotal, string $shippingTotal, ?SypDenomination $sypDenomination): PurchaseInvoice
+    {
+        if (! $actor->can('purchases.create')) {
+            throw new DomainException('لا تملك صلاحية تعديل مسودة الشراء.');
+        }
+
+        return DB::transaction(function () use ($invoice, $supplier, $warehouse, $invoiceDate, $currency, $lines, $actor, $supplierNumber, $notes, $discountTotal, $taxTotal, $shippingTotal, $sypDenomination): PurchaseInvoice {
+            $draft = PurchaseInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
+            if ($draft->status !== DocumentStatus::Draft || $draft->posted_at !== null
+                || $draft->payments()->exists() || $draft->returns()->exists()
+                || JournalEntry::query()->where('source_type', $draft->getMorphClass())->where('source_id', $draft->id)->exists()
+                || OpenItem::query()->where('source_type', $draft->getMorphClass())->where('source_id', $draft->id)->exists()
+                || StockMovement::query()->where('reference_type', $draft->getMorphClass())->where('reference_id', $draft->id)->exists()) {
+                throw new DomainException('يمكن تعديل مسودات الشراء غير المرتبطة بحركات مالية أو مخزونية فقط.');
+            }
+
+            $currency = strtoupper($currency);
+            if (($currency === 'SYP') !== ($sypDenomination !== null) || ! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
+                throw new DomainException('حدد عملة فعالة وتسمية الليرة عند الحاجة.');
+            }
+
+            $variants = $this->loadVariants($lines);
+            $subtotal = '0.0000';
+            foreach ($lines as $line) {
+                $subtotal = bcadd($subtotal, bcmul($line['quantity'], $line['unit_cost'], 4), 4);
+            }
+            $grandTotal = bcadd(bcsub($subtotal, $discountTotal, 4), bcadd($taxTotal, $shippingTotal, 4), 4);
+            if (bccomp($discountTotal, '0', 4) < 0 || bccomp($discountTotal, $subtotal, 4) > 0 || bccomp($taxTotal, '0', 4) < 0 || bccomp($shippingTotal, '0', 4) < 0 || bccomp($grandTotal, '0', 4) < 0) {
+                throw new DomainException('إجماليات المسودة غير صالحة؛ راجع الخصم والأسعار.');
+            }
+
+            $before = $draft->only(['supplier_id', 'warehouse_id', 'currency', 'subtotal', 'grand_total']);
+            $draft->update([
+                'supplier_id' => $supplier->id,
+                'warehouse_id' => $warehouse->id,
+                'supplier_invoice_number' => $supplierNumber,
+                'invoice_date' => $invoiceDate,
+                'currency' => $currency,
+                'syp_denomination' => $sypDenomination,
+                'subtotal' => $subtotal,
+                'discount_total' => $discountTotal,
+                'tax_total' => $taxTotal,
+                'shipping_total' => $shippingTotal,
+                'grand_total' => $grandTotal,
+                'notes' => $notes,
+            ]);
+            $draft->items()->delete();
+            $allocatedDiscount = '0.0000';
+            $lastLineIndex = array_key_last($lines);
+            foreach ($lines as $index => $line) {
+                $variant = $variants->get($line['variant_id']);
+                $gross = bcmul($line['quantity'], $line['unit_cost'], 4);
+                $discount = $index === $lastLineIndex
+                    ? bcsub($discountTotal, $allocatedDiscount, 4)
+                    : (bccomp($subtotal, '0', 4) > 0 ? bcdiv(bcmul($discountTotal, $gross, 8), $subtotal, 4) : '0.0000');
+                $allocatedDiscount = bcadd($allocatedDiscount, $discount, 4);
+                $draft->items()->create([
+                    'product_variant_id' => $variant->id,
+                    'product_name' => $variant->product->name,
+                    'sku' => $variant->sku,
+                    'quantity' => $line['quantity'],
+                    'unit_cost' => $line['unit_cost'],
+                    'discount_total' => $discount,
+                    'line_total' => bcsub($gross, $discount, 4),
+                ]);
+            }
+
+            $this->audit->record('purchase_invoice.draft_corrected', $draft, $actor, oldValues: $before, newValues: $draft->only(['supplier_id', 'warehouse_id', 'currency', 'subtotal', 'grand_total']), request: request());
+
+            return $draft->load('items');
         }, attempts: 3);
     }
 

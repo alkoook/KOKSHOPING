@@ -40,3 +40,30 @@ test('browser lays out short, long, and bulk receipts without a 100 mm leading g
         await page.emulateMedia({ media: 'screen' });
     }
 });
+
+test('mixed-length bulk receipts each use their own content-sized print page', async ({ page }) => {
+    const html = [receipt('إيصال طلب', 'SYP', false), receipt('إيصال طلب', 'SYP', true), receipt('إيصال طلب', 'SYP', false)].join('');
+    await page.setContent(`<html dir="rtl" style="--thermal-paper: 80mm; --thermal-content: 72mm; --thermal-font: 9pt"><head>${styles}</head><body>${html}</body></html>`);
+    await page.evaluate(() => { window.print = () => {}; });
+    await page.addScriptTag({ content: printScript.replace(/^<script>|<\/script>\s*$/g, '') });
+    await page.evaluate(() => window.kokiloThermalPrint());
+    await page.emulateMedia({ media: 'print' });
+
+    const sheetHeights = await page.locator('.thermal-sheet').evaluateAll(sheets => sheets.map(sheet => sheet.getBoundingClientRect().height * 72 / 96));
+    const padding = await page.locator('.thermal-sheet').first().evaluate(sheet => {
+        const style = getComputedStyle(sheet);
+        return { top: Number.parseFloat(style.paddingTop) * 72 / 96, bottom: Number.parseFloat(style.paddingBottom) * 72 / 96 };
+    });
+    const pdf = (await page.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1');
+    const pageHeights = [...pdf.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+[\d.]+\s+([\d.]+)\s*\]/g)].map(match => Number(match[1]));
+
+    expect(pageHeights).toHaveLength(3);
+    expect(pageHeights[1]).toBeGreaterThan(pageHeights[0] + 50);
+    for (let index = 0; index < 3; index++) {
+        expect(Math.abs(pageHeights[index] - sheetHeights[index])).toBeLessThan(5);
+    }
+    expect(padding.top).toBeGreaterThan(27);
+    expect(padding.top).toBeLessThan(30);
+    expect(padding.bottom).toBeGreaterThan(10);
+    expect(padding.bottom).toBeLessThan(13);
+});

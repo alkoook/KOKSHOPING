@@ -7,6 +7,9 @@ use App\Enums\DocumentStatus;
 use App\Enums\InventoryMovementType;
 use App\Models\InventoryCostLayer;
 use App\Models\InventoryLevel;
+use App\Models\JournalEntry;
+use App\Models\OpenItem;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
@@ -341,5 +344,69 @@ class PurchaseInvoiceService
         }
 
         return $restoredVariants;
+    }
+
+    public function delete(PurchaseInvoice $invoice, User $actor): void
+    {
+        if (! $actor->can('purchases.create')) {
+            throw new DomainException('لا تملك صلاحية حذف فاتورة الشراء.');
+        }
+
+        DB::transaction(function () use ($invoice, $actor): void {
+            $locked = PurchaseInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
+
+            if ($locked->status === DocumentStatus::Posted || $locked->posted_at !== null) {
+                throw new DomainException('لا يمكن حذف فاتورة سبق اعتمادها؛ استخدم الأرشفة بدلاً من الحذف.');
+            }
+
+            if (! in_array($locked->status, [DocumentStatus::Draft, DocumentStatus::Cancelled], true)) {
+                throw new DomainException('يمكن حذف المسودات والفواتير الملغاة غير المرحلة فقط.');
+            }
+
+            if ($this->hasPurchaseInvoiceDependencies($locked)) {
+                throw new DomainException('لا يمكن حذف الفاتورة لارتباطها بقيود محاسبية أو دفعات أو حركات مخزون أو ذمم أو مرتجعات.');
+            }
+
+            $snapshot = $locked->only(['invoice_number', 'status', 'supplier_id', 'warehouse_id', 'invoice_date', 'currency', 'grand_total']);
+            $locked->items()->delete();
+            $locked->delete();
+
+            $this->audit->record('purchase_invoice.deleted', $locked, $actor, oldValues: $snapshot, request: request());
+        }, attempts: 3);
+    }
+
+    public function archive(PurchaseInvoice $invoice, User $actor): void
+    {
+        if (! $actor->can('purchases.create')) {
+            throw new DomainException('لا تملك صلاحية أرشفة فاتورة الشراء.');
+        }
+
+        DB::transaction(function () use ($invoice, $actor): void {
+            $locked = PurchaseInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
+
+            if ($locked->status === DocumentStatus::Draft) {
+                throw new DomainException('لا يمكن أرشفة مسودة؛ احذفها أو اعتمدها أولاً.');
+            }
+
+            if ($locked->archived_at !== null) {
+                return;
+            }
+
+            $locked->update(['archived_at' => now(), 'archived_by' => $actor->id]);
+            $this->audit->record('purchase_invoice.archived', $locked, $actor, oldValues: ['archived_at' => null], newValues: ['archived_at' => $locked->archived_at?->toIso8601String()], request: request());
+        }, attempts: 3);
+    }
+
+    private function hasPurchaseInvoiceDependencies(PurchaseInvoice $invoice): bool
+    {
+        $morph = $invoice->getMorphClass();
+        $id = $invoice->id;
+
+        return JournalEntry::query()->where('source_type', $morph)->where('source_id', $id)->exists()
+            || TreasuryMovement::query()->where('source_type', $morph)->where('source_id', $id)->exists()
+            || Payment::query()->where('payable_type', $morph)->where('payable_id', $id)->exists()
+            || StockMovement::query()->where('reference_type', $morph)->where('reference_id', $id)->exists()
+            || OpenItem::query()->where('source_type', $morph)->where('source_id', $id)->exists()
+            || $invoice->returns()->exists();
     }
 }

@@ -2,9 +2,11 @@
 
 namespace App\Livewire\Admin\PurchaseInvoices;
 
+use App\Enums\DocumentStatus;
 use App\Enums\SypDenomination;
 use App\Models\Currency;
 use App\Models\ProductVariant;
+use App\Models\PurchaseInvoice;
 use App\Models\Supplier;
 use App\Models\Warehouse;
 use App\Services\AdministrativeProductLookupService;
@@ -25,6 +27,8 @@ class Form extends Component
 
     public ?int $warehouseId = null;
 
+    public ?int $editingInvoiceId = null;
+
     public string $supplierInvoiceNumber = '';
 
     public string $invoiceDate = '';
@@ -44,10 +48,32 @@ class Form extends Component
     /** @var list<array{variant_id:int, product_name:string, sku:string, quantity:string, unit_cost:string}> */
     public array $lines = [];
 
-    public function mount(): void
+    public function mount(?PurchaseInvoice $invoice = null): void
     {
         $this->invoiceDate = now()->toDateString();
         $this->warehouseId = Warehouse::query()->where('is_active', true)->value('id');
+
+        if ($invoice !== null) {
+            abort_unless(auth()->user()->can('purchases.create') && $invoice->status === DocumentStatus::Draft && $invoice->posted_at === null, 403);
+            $this->editingInvoiceId = $invoice->id;
+            $this->supplierId = $invoice->supplier_id;
+            $this->warehouseId = $invoice->warehouse_id;
+            $this->supplierInvoiceNumber = $invoice->supplier_invoice_number ?? '';
+            $this->invoiceDate = $invoice->invoice_date->toDateString();
+            $this->currency = $invoice->currency;
+            $this->sypDenomination = $invoice->syp_denomination?->value ?? '';
+            $this->notes = $invoice->notes ?? '';
+            $this->discountTotal = (string) $invoice->discount_total;
+            $this->taxTotal = (string) $invoice->tax_total;
+            $this->shippingTotal = (string) $invoice->shipping_total;
+            $this->lines = $invoice->items()->get()->map(fn ($item): array => [
+                'variant_id' => $item->product_variant_id,
+                'product_name' => $item->product_name,
+                'sku' => $item->sku,
+                'quantity' => (string) $item->quantity,
+                'unit_cost' => (string) $item->unit_cost,
+            ])->all();
+        }
     }
 
     public function addVariant(int $variantId): void
@@ -138,23 +164,35 @@ class Form extends Component
             'unit_cost' => (string) $line['unit_cost'],
         ])->values()->all();
 
-        $invoice = $service->createPurchase(
-            Supplier::query()->findOrFail($validated['supplierId']),
-            Warehouse::query()->findOrFail($validated['warehouseId']),
-            $validated['invoiceDate'],
-            $validated['currency'],
-            $lines,
-            auth()->user(),
-            $validated['supplierInvoiceNumber'] ?: null,
-            $validated['notes'] ?: null,
-            $validated['discountTotal'],
-            $validated['taxTotal'],
-            $validated['shippingTotal'],
-            $validated['sypDenomination'] !== '' ? SypDenomination::from($validated['sypDenomination']) : null,
-        );
+        try {
+            $arguments = [
+                Supplier::query()->findOrFail($validated['supplierId']),
+                Warehouse::query()->findOrFail($validated['warehouseId']),
+                $validated['invoiceDate'],
+                $validated['currency'],
+                $lines,
+                auth()->user(),
+                $validated['supplierInvoiceNumber'] ?: null,
+                $validated['notes'] ?: null,
+                $validated['discountTotal'],
+                $validated['taxTotal'],
+                $validated['shippingTotal'],
+                $validated['sypDenomination'] !== '' ? SypDenomination::from($validated['sypDenomination']) : null,
+            ];
+            $invoice = $this->editingInvoiceId === null
+                ? $service->createPurchase(...$arguments)
+                : $service->updatePurchaseDraft(PurchaseInvoice::query()->findOrFail($this->editingInvoiceId), ...$arguments);
+        } catch (DomainException $exception) {
+            $this->addError('lines', UserFacingMessage::fromException($exception));
 
-        session()->flash('success', "تم إنشاء فاتورة الشراء {$invoice->invoice_number} كمسودة.");
-        $this->dispatch('kok-toast', type: 'success', message: "تم إنشاء فاتورة الشراء {$invoice->invoice_number} كمسودة.");
+            return;
+        }
+
+        $message = $this->editingInvoiceId === null
+            ? "تم إنشاء فاتورة الشراء {$invoice->invoice_number} كمسودة."
+            : "تم تصحيح مسودة فاتورة الشراء {$invoice->invoice_number}.";
+        session()->flash('success', $message);
+        $this->dispatch('kok-toast', type: 'success', message: $message);
         $this->redirectRoute('admin.purchases.show', ['invoice' => $invoice], navigate: true);
     }
 
@@ -187,7 +225,7 @@ class Form extends Component
             'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->get(['code', 'name']),
             'suppliers' => Supplier::query()->where('status', 'active')->orderBy('name')->limit(500)->get(['id', 'name', 'phone']),
             'warehouses' => Warehouse::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
-        ])->layout('layouts.app', ['title' => 'فاتورة شراء جديدة']);
+        ])->layout('layouts.app', ['title' => $this->editingInvoiceId === null ? 'فاتورة شراء جديدة' : 'تعديل مسودة فاتورة شراء']);
     }
 
     private function decimalOrZero(mixed $value): string

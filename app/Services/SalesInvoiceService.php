@@ -4,10 +4,19 @@ namespace App\Services;
 
 use App\Enums\DocumentStatus;
 use App\Enums\InventoryMovementType;
+use App\Enums\PartyStatus;
+use App\Enums\PaymentMethod;
+use App\Enums\SypDenomination;
+use App\Enums\TreasuryAccountType;
+use App\Models\Customer;
+use App\Models\JournalEntry;
 use App\Models\OpenItem;
+use App\Models\Payment;
 use App\Models\ProductVariant;
 use App\Models\SalesInvoice;
 use App\Models\StockMovement;
+use App\Models\TreasuryAccount;
+use App\Models\TreasuryMovement;
 use App\Models\User;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +31,80 @@ class SalesInvoiceService
         private SalesInvoiceAccountingService $accounting,
         private StorefrontAdvanceApplicationService $advances,
         private InventoryValuationService $valuation,
+        private PaymentService $payments,
     ) {}
+
+    public function postDirectPaid(SalesInvoice $invoice, TreasuryAccount $treasury, PaymentMethod $method, User $actor, bool $controlTransferredConfirmed, string $paymentKey): SalesInvoice
+    {
+        if (! $actor->can('sales.create')) {
+            throw new DomainException('لا تملك صلاحية اعتماد البيع المباشر.');
+        }
+
+        return DB::transaction(function () use ($invoice, $treasury, $method, $actor, $controlTransferredConfirmed, $paymentKey): SalesInvoice {
+            $locked = SalesInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
+
+            if ($locked->status === DocumentStatus::Posted) {
+                if ($locked->customer?->code === 'KOKILO-SYSTEM-WALKIN'
+                    && Payment::query()->where('idempotency_key', $paymentKey)->where('payable_type', $locked->getMorphClass())->where('payable_id', $locked->id)->exists()
+                    && bccomp((string) $locked->paid_total, (string) $locked->grand_total, 4) === 0) {
+                    return $locked;
+                }
+
+                throw new DomainException('الفاتورة معتمدة مسبقاً؛ راجع القبض قبل إعادة المحاولة.');
+            }
+
+            if ($locked->status !== DocumentStatus::Draft || $locked->order_id !== null || $locked->customer_id !== null) {
+                throw new DomainException('هذا الإجراء مخصص لمسودة بيع مباشر بلا عميل فقط.');
+            }
+
+            if (bccomp((string) $locked->grand_total, '0', 4) <= 0 || $locked->items()->where('unit_price', '<=', 0)->exists()) {
+                throw new DomainException('صحح سعر كل صنف وإجمالي الفاتورة قبل قبض البيع المباشر.');
+            }
+
+            $account = TreasuryAccount::query()->lockForUpdate()->findOrFail($treasury->id);
+            if ($account->currency_code !== $locked->currency || ($locked->currency === 'SYP' && ! $locked->syp_denomination instanceof SypDenomination)) {
+                throw new DomainException('اختر خزينة بنفس عملة الفاتورة وتسمية الليرة الصحيحة.');
+            }
+
+            if (in_array($method, [PaymentMethod::Credit, PaymentMethod::CashOnDelivery], true)) {
+                throw new DomainException('اختر وسيلة قبض فعلية للبيع المباشر.');
+            }
+
+            $matchingMethod = match ($account->type) {
+                TreasuryAccountType::Cashbox => $method === PaymentMethod::Cash,
+                TreasuryAccountType::Wallet => in_array($method, [PaymentMethod::Wallet, PaymentMethod::ShamCash], true),
+                TreasuryAccountType::Bank => in_array($method, [PaymentMethod::BankTransfer, PaymentMethod::Card], true),
+                default => false,
+            };
+            if (! $matchingMethod) {
+                throw new DomainException('وسيلة القبض لا تطابق نوع الخزينة المختارة؛ صحح الاختيار قبل الاعتماد.');
+            }
+
+            $walkIn = Customer::query()->firstOrCreate(
+                ['code' => 'KOKILO-SYSTEM-WALKIN'],
+                ['name' => 'عميل البيع المباشر', 'status' => PartyStatus::Active, 'notes' => 'طرف نظامي للمبيعات المباشرة المقبوضة بالكامل فقط.'],
+            );
+            if ($walkIn->name !== 'عميل البيع المباشر' || $walkIn->status !== PartyStatus::Active
+                || $walkIn->notes !== 'طرف نظامي للمبيعات المباشرة المقبوضة بالكامل فقط.') {
+                throw new DomainException('طرف البيع المباشر النظامي غير صالح؛ راجع الإدارة قبل الترحيل.');
+            }
+
+            $locked->update(['customer_id' => $walkIn->id]);
+            $posted = $this->post($locked, $actor, $controlTransferredConfirmed);
+            $this->payments->registerInvoicePayment(
+                $posted,
+                $account,
+                (string) $posted->grand_total,
+                $method,
+                $actor,
+                now()->toDateTimeString(),
+                $paymentKey,
+                $posted->currency === 'SYP' ? $posted->syp_denomination : null,
+            );
+
+            return $posted->refresh();
+        }, attempts: 3);
+    }
 
     public function post(SalesInvoice $invoice, User $actor, bool $controlTransferredConfirmed = false): SalesInvoice
     {
@@ -222,5 +304,70 @@ class SalesInvoiceService
 
             return $lockedInvoice->refresh();
         }, attempts: 3);
+    }
+
+    public function delete(SalesInvoice $invoice, User $actor): void
+    {
+        if (! $actor->can('sales.create')) {
+            throw new DomainException('لا تملك صلاحية حذف فاتورة البيع.');
+        }
+
+        DB::transaction(function () use ($invoice, $actor): void {
+            $locked = SalesInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
+
+            if ($locked->status === DocumentStatus::Posted || $locked->posted_at !== null) {
+                throw new DomainException('لا يمكن حذف فاتورة سبق اعتمادها؛ استخدم الأرشفة بدلاً من الحذف.');
+            }
+
+            if (! in_array($locked->status, [DocumentStatus::Draft, DocumentStatus::Cancelled], true)) {
+                throw new DomainException('يمكن حذف المسودات والفواتير الملغاة غير المرحلة فقط.');
+            }
+
+            if ($this->hasSalesInvoiceDependencies($locked)) {
+                throw new DomainException('لا يمكن حذف الفاتورة لارتباطها بقيود محاسبية أو دفعات أو حركات مخزون أو ذمم أو مرتجعات.');
+            }
+
+            $snapshot = $locked->only(['invoice_number', 'status', 'customer_id', 'warehouse_id', 'invoice_date', 'currency', 'grand_total']);
+            $locked->items()->delete();
+            $locked->delete();
+
+            $this->audit->record('sales_invoice.deleted', $locked, $actor, oldValues: $snapshot, request: request());
+        }, attempts: 3);
+    }
+
+    public function archive(SalesInvoice $invoice, User $actor): void
+    {
+        if (! $actor->can('sales.create')) {
+            throw new DomainException('لا تملك صلاحية أرشفة فاتورة البيع.');
+        }
+
+        DB::transaction(function () use ($invoice, $actor): void {
+            $locked = SalesInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
+
+            if ($locked->status === DocumentStatus::Draft) {
+                throw new DomainException('لا يمكن أرشفة مسودة؛ احذفها أو اعتمدها أولاً.');
+            }
+
+            if ($locked->archived_at !== null) {
+                return;
+            }
+
+            $locked->update(['archived_at' => now(), 'archived_by' => $actor->id]);
+            $this->audit->record('sales_invoice.archived', $locked, $actor, oldValues: ['archived_at' => null], newValues: ['archived_at' => $locked->archived_at?->toIso8601String()], request: request());
+        }, attempts: 3);
+    }
+
+    private function hasSalesInvoiceDependencies(SalesInvoice $invoice): bool
+    {
+        $morph = $invoice->getMorphClass();
+        $id = $invoice->id;
+
+        return JournalEntry::query()->where('source_type', $morph)->where('source_id', $id)->exists()
+            || TreasuryMovement::query()->where('source_type', $morph)->where('source_id', $id)->exists()
+            || Payment::query()->where('payable_type', $morph)->where('payable_id', $id)->exists()
+            || StockMovement::query()->where('reference_type', $morph)->where('reference_id', $id)->exists()
+            || OpenItem::query()->where('source_type', $morph)->where('source_id', $id)->exists()
+            || $invoice->returns()->exists()
+            || $invoice->discounts()->exists();
     }
 }

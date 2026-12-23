@@ -70,9 +70,12 @@ class ProductVariant extends Model
 
     public function effectivePrice(string $currency = 'USD'): string
     {
-        return $currency === 'SYP'
-            ? ($this->price_syp ?? $this->product->price_syp ?? '0.0000')
-            : ($this->price ?? $this->product->price);
+        $variantPrice = $currency === 'SYP' ? $this->price_syp : $this->price;
+        $productPrice = $currency === 'SYP' ? $this->product->price_syp : $this->product->price;
+
+        return $variantPrice !== null && bccomp((string) $variantPrice, '0', 4) > 0
+            ? (string) $variantPrice
+            : (string) ($productPrice ?? '0.0000');
     }
 
     public function effectiveCost(): string

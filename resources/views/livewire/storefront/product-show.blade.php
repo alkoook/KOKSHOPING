@@ -17,7 +17,7 @@
                     <span class="store-gallery-index" aria-hidden="true">01 / 01</span>
                 @endforelse
             </div>
-            <div class="store-gallery-main" role="group" aria-roledescription="carousel" aria-label="معرض صور المنتج" tabindex="0" x-on:pointerdown="beginSwipe($event)" x-on:pointerup="endSwipe($event)" x-on:pointercancel="touchStart = null" x-on:keydown.arrow-right.prevent="changeImage(1)" x-on:keydown.arrow-left.prevent="changeImage(-1)">
+            <div @class(['store-gallery-main', 'store-gallery-main-empty' => $product->images->isEmpty()]) role="group" aria-roledescription="carousel" aria-label="معرض صور المنتج" tabindex="0" x-on:pointerdown="beginSwipe($event)" x-on:pointerup="endSwipe($event)" x-on:pointercancel="touchStart = null" x-on:keydown.arrow-right.prevent="changeImage(1)" x-on:keydown.arrow-left.prevent="changeImage(-1)">
                 @forelse($product->images as $image)
                     <img class="store-gallery-current" x-show="active === {{ $image->id }}" x-init="if ($el.complete && $el.naturalWidth) $el.style.setProperty('--image-ratio', $el.naturalWidth / $el.naturalHeight)" x-on:load="$el.style.setProperty('--image-ratio', $el.naturalWidth / $el.naturalHeight)" @if($startImageId !== $image->id) style="display:none" @endif src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" decoding="async">
                 @empty

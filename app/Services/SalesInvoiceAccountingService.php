@@ -268,7 +268,7 @@ class SalesInvoiceAccountingService
         foreach ($items as $item) {
             $gross = bcmul((string) $item->quantity, (string) $item->unit_price, 4);
             if (bccomp((string) $item->quantity, '0', 4) <= 0
-                || bccomp((string) $item->unit_price, '0', 4) < 0
+                || bccomp((string) $item->unit_price, '0', 4) <= 0
                 || bccomp((string) $item->discount_total, '0', 4) < 0
                 || bccomp((string) $item->tax_total, '0', 4) < 0
                 || bccomp((string) $item->discount_total, $gross, 4) > 0

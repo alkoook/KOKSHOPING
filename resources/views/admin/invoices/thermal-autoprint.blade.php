@@ -10,10 +10,14 @@
                 image.addEventListener('error', resolve, { once: true });
             })));
             const sheets = [...document.querySelectorAll('.thermal-sheet')];
-            const height = Math.max(...sheets.map(sheet => sheet.scrollHeight * 25.4 / 96), 30);
             const paper = getComputedStyle(document.documentElement).getPropertyValue('--thermal-paper').trim();
             const style = document.createElement('style');
-            style.textContent = `@page { size: ${paper} ${Math.ceil(height + 1)}mm; margin: 0; }`;
+            style.textContent = sheets.map((sheet, index) => {
+                const name = `kokilo_receipt_${index + 1}`;
+                sheet.style.page = name;
+                const height = Math.max(Math.ceil(sheet.getBoundingClientRect().height * 25.4 / 96), 30);
+                return `@page ${name} { size: ${paper} ${height}mm; margin: 0; }`;
+            }).join('\n');
             document.head.append(style);
             requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
         }

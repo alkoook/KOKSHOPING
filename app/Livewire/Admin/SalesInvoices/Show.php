@@ -116,6 +116,33 @@ class Show extends Component
         }
     }
 
+    public function postDirectPaid(SalesInvoiceService $service): void
+    {
+        abort_unless(auth()->user()->can('sales.create'), 403);
+        $validated = $this->validate([
+            'treasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
+            'paymentMethod' => ['required', Rule::enum(PaymentMethod::class)],
+            'paymentKey' => ['required', 'uuid'],
+            'controlTransferredConfirmed' => ['accepted'],
+        ]);
+
+        try {
+            $service->postDirectPaid(
+                $this->invoice(),
+                TreasuryAccount::query()->findOrFail($validated['treasuryAccountId']),
+                PaymentMethod::from($validated['paymentMethod']),
+                auth()->user(),
+                $this->controlTransferredConfirmed,
+                $validated['paymentKey'],
+            );
+            $this->controlTransferredConfirmed = false;
+            $this->paymentKey = (string) Str::uuid();
+            $this->dispatch('kok-toast', type: 'success', message: 'تم اعتماد البيع المباشر وقبض قيمته كاملة في الخزينة المحددة.');
+        } catch (DomainException $exception) {
+            $this->addError('invoice', UserFacingMessage::fromException($exception));
+        }
+    }
+
     public function recordPayment(PaymentService $service): void
     {
         abort_unless(auth()->user()->can('sales.create') || auth()->user()->can('accounting.payments.manage'), 403);
@@ -238,6 +265,31 @@ class Show extends Component
             $this->dispatch('kok-toast', type: 'success', message: 'تم إلغاء الفاتورة وعكس حركة المخزون عند الحاجة.');
         } catch (DomainException $exception) {
             $this->addError('cancellationReason', UserFacingMessage::fromException($exception));
+        }
+    }
+
+    public function delete(SalesInvoiceService $service): void
+    {
+        abort_unless(auth()->user()->can('sales.create'), 403);
+
+        try {
+            $service->delete($this->invoice(), auth()->user());
+            session()->flash('success', 'تم حذف فاتورة البيع نهائياً.');
+            $this->redirectRoute('admin.sales.index', navigate: true);
+        } catch (DomainException $exception) {
+            $this->addError('invoice', UserFacingMessage::fromException($exception));
+        }
+    }
+
+    public function archive(SalesInvoiceService $service): void
+    {
+        abort_unless(auth()->user()->can('sales.create'), 403);
+
+        try {
+            $service->archive($this->invoice(), auth()->user());
+            $this->dispatch('kok-toast', type: 'success', message: 'تمت أرشفة فاتورة البيع.');
+        } catch (DomainException $exception) {
+            $this->addError('invoice', UserFacingMessage::fromException($exception));
         }
     }
 

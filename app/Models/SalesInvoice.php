@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use LogicException;
 
-#[Fillable(['invoice_number', 'order_id', 'customer_id', 'warehouse_id', 'invoice_date', 'due_date', 'status', 'payment_status', 'currency', 'syp_denomination', 'subtotal', 'discount_total', 'tax_total', 'shipping_total', 'grand_total', 'paid_total', 'refunded_total', 'cost_total', 'profit_total', 'notes', 'created_by', 'posted_by', 'cancelled_by', 'posted_at', 'cancelled_at', 'cancellation_reason', 'presentation_snapshot'])]
+#[Fillable(['invoice_number', 'order_id', 'customer_id', 'warehouse_id', 'invoice_date', 'due_date', 'status', 'payment_status', 'currency', 'syp_denomination', 'subtotal', 'discount_total', 'tax_total', 'shipping_total', 'grand_total', 'paid_total', 'refunded_total', 'cost_total', 'profit_total', 'notes', 'created_by', 'posted_by', 'cancelled_by', 'posted_at', 'cancelled_at', 'cancellation_reason', 'archived_at', 'archived_by', 'presentation_snapshot'])]
 class SalesInvoice extends Model
 {
     /** @use HasFactory<SalesInvoiceFactory> */
@@ -32,6 +32,12 @@ class SalesInvoice extends Model
                 throw new LogicException('Recognized sales invoice amounts and currency are immutable.');
             }
         });
+
+        static::deleting(function (self $invoice): void {
+            if ($invoice->status === DocumentStatus::Posted || $invoice->posted_at !== null) {
+                throw new LogicException('Posted sales invoices cannot be deleted; archive them instead.');
+            }
+        });
     }
 
     protected function casts(): array
@@ -43,7 +49,7 @@ class SalesInvoice extends Model
             'tax_total' => 'decimal:4', 'shipping_total' => 'decimal:4', 'grand_total' => 'decimal:4',
             'paid_total' => 'decimal:4', 'refunded_total' => 'decimal:4', 'cost_total' => 'decimal:4',
             'profit_total' => 'decimal:4', 'posted_at' => 'datetime', 'cancelled_at' => 'datetime',
-            'presentation_snapshot' => 'array',
+            'archived_at' => 'datetime', 'presentation_snapshot' => 'array',
         ];
     }
 
@@ -75,6 +81,11 @@ class SalesInvoice extends Model
     public function cancelledBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
+    public function archivedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'archived_by');
     }
 
     public function items(): HasMany

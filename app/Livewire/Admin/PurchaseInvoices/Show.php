@@ -190,6 +190,31 @@ class Show extends Component
         }
     }
 
+    public function delete(PurchaseInvoiceService $service): void
+    {
+        abort_unless(auth()->user()->can('purchases.create'), 403);
+
+        try {
+            $service->delete($this->invoice(), auth()->user());
+            session()->flash('success', 'تم حذف فاتورة الشراء نهائياً.');
+            $this->redirectRoute('admin.purchases.index', navigate: true);
+        } catch (DomainException $exception) {
+            $this->addError('invoice', UserFacingMessage::fromException($exception));
+        }
+    }
+
+    public function archive(PurchaseInvoiceService $service): void
+    {
+        abort_unless(auth()->user()->can('purchases.create'), 403);
+
+        try {
+            $service->archive($this->invoice(), auth()->user());
+            $this->dispatch('kok-toast', type: 'success', message: 'تمت أرشفة فاتورة الشراء.');
+        } catch (DomainException $exception) {
+            $this->addError('invoice', UserFacingMessage::fromException($exception));
+        }
+    }
+
     public function render(InvoicePresentationService $presentation, PurchaseInvoiceAccountingService $accounting, PaymentService $payments): View
     {
         $invoice = $this->invoice()->load([

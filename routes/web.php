@@ -136,12 +136,14 @@ Route::prefix('admin')->middleware(['auth', 'user.active'])->name('admin.')->gro
     Route::get('/supplier-procurements/{procurement}/receipt', SupplierProcurementReceiptController::class)->middleware('permission:orders.view')->name('supplier-procurements.receipt');
     Route::livewire('/sales', SalesInvoicesIndex::class)->middleware('permission:sales.view')->name('sales.index');
     Route::livewire('/sales/create', SalesInvoiceForm::class)->middleware('permission:sales.create')->name('sales.create');
+    Route::livewire('/sales/{invoice}/edit', SalesInvoiceForm::class)->middleware('permission:sales.create')->name('sales.edit');
     Route::livewire('/sales/{invoice}', SalesInvoiceShow::class)->middleware('permission:sales.view')->name('sales.show');
     Route::get('/sales/{invoice}/thermal-print', [ThermalInvoicePrintController::class, 'sales'])->middleware('permission:sales.view')->name('sales.thermal-print');
     Route::get('/sales/{invoice}/returns/{return}/thermal-print', [ThermalInvoicePrintController::class, 'salesReturn'])->middleware('permission:sales.view')->name('sales.returns.thermal-print');
     Route::get('/sales/{invoice}/document-assets/{asset}', [InvoiceDocumentAssetController::class, 'sales'])->middleware('permission:sales.view')->name('sales.document-assets');
     Route::livewire('/purchases', PurchaseInvoicesIndex::class)->middleware('permission:purchases.view')->name('purchases.index');
     Route::livewire('/purchases/create', PurchaseInvoiceForm::class)->middleware('permission:purchases.create')->name('purchases.create');
+    Route::livewire('/purchases/{invoice}/edit', PurchaseInvoiceForm::class)->middleware('permission:purchases.create')->name('purchases.edit');
     Route::livewire('/purchases/{invoice}', PurchaseInvoiceShow::class)->middleware('permission:purchases.view')->name('purchases.show');
     Route::get('/purchases/{invoice}/thermal-print', [ThermalInvoicePrintController::class, 'purchase'])->middleware('permission:purchases.view')->name('purchases.thermal-print');
     Route::get('/purchases/{invoice}/returns/{return}/thermal-print', [ThermalInvoicePrintController::class, 'purchaseReturn'])->middleware('permission:purchases.view')->name('purchases.returns.thermal-print');
