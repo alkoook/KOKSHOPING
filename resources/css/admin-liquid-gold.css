@@ -111,9 +111,54 @@
   .admin-shell .admin-icon-button { border-color: var(--lg-line); background: var(--lg-surface); color: var(--lg-muted); box-shadow: 0 2px 5px rgba(46,34,18,.035); }
   .admin-shell .admin-icon-button:hover { border-color: var(--lg-gold); background: var(--lg-raised); color: var(--lg-gold-text); transform: translateY(-1px); }
   .admin-shell .admin-icon-button:active { transform: scale(.96); }
-  .admin-shell .admin-theme-switch { border-color: var(--lg-line); background: var(--lg-raised); }
-  .admin-shell .admin-theme-switch button { color: var(--lg-muted); }
-  .admin-shell .admin-theme-switch button.is-selected { background: var(--lg-action); color: var(--lg-action-ink); box-shadow: 0 3px 9px rgba(143,103,39,.2); }
+  .admin-shell .admin-theme-switch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    gap: 3px;
+    padding: 4px;
+    border: 1px solid var(--lg-line);
+    border-radius: 14px;
+    background: var(--lg-raised);
+  }
+
+  .admin-shell .admin-theme-switch button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--lg-muted);
+    cursor: pointer;
+    transition: background-color 180ms ease,
+      color 180ms ease,
+      box-shadow 180ms ease;
+  }
+
+  .admin-shell .admin-theme-switch button .admin-icon {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+
+  .admin-shell .admin-theme-switch button:not(.is-selected):hover {
+    background: var(--lg-surface);
+    color: var(--lg-gold-text);
+  }
+
+  .admin-shell .admin-theme-switch button.is-selected {
+    background: var(--lg-action);
+    color: var(--lg-action-ink);
+    box-shadow: 0 3px 9px rgba(143, 103, 39, .2);
+  }
   .admin-shell .admin-account-trigger:hover { border-color: var(--lg-line); background: var(--lg-raised); }
   .admin-shell .admin-avatar { background: linear-gradient(140deg,var(--lg-gold-bright),var(--lg-gold)); color: var(--lg-action-ink); }
   .admin-shell .admin-indicator-count { background: var(--lg-danger); color: #fff; }
@@ -226,8 +271,18 @@
   .admin-shell .admin-topbar-inner { padding-inline: 14px; gap: 8px; }
   .admin-shell .admin-content { padding: 17px 14px 32px; }
   .admin-shell .admin-page-context-copy strong { font-size: 15px; }
-  .admin-shell .admin-theme-switch { gap: 0; padding: 2px; }
-  .admin-shell .admin-theme-switch button { width: 29px; min-width: 29px; min-height: 32px; }
+.admin-shell .admin-theme-switch {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+}
+.admin-shell .admin-theme-switch button {
+  width: 30px;
+  min-width: 30px;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+}
   .admin-shell .admin-icon-button { min-width: 44px; min-height: 44px; }
   .admin-shell .kok-table-wrap { max-width: calc(100vw - 28px); }
   .admin-shell .admin-content :is(button,a.kok-btn,input,select,textarea) { min-height: 44px; }
