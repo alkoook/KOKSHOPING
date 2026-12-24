@@ -45,10 +45,11 @@ class OrderTracking extends Component
         $normalizedPhone = $phones->normalize($validated['phone']);
         $order = Order::query()
             ->where('order_number', $validated['orderNumber'])
-            ->where('customer_phone', $normalizedPhone)
             ->first();
 
-        if ($order === null) {
+        if ($order === null
+            || ! $phones->isValid($validated['phone'])
+            || $phones->normalize((string) $order->customer_phone) !== $normalizedPhone) {
             $this->addError('tracking', 'لم نعثر على طلب يطابق هذه البيانات.');
 
             return null;

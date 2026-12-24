@@ -72,3 +72,34 @@ test('order number lookup requires the matching normalized phone', function () {
         ->assertHasErrors('tracking')
         ->assertSet('order', null);
 });
+test('tracking supports original and legacy stored phone formats', function (string $storedPhone) {
+    $order = trackableOrder();
+
+    $order->update(['customer_phone' => $storedPhone]);
+
+    foreach ([
+        '0944123456',
+        '944123456',
+        '+963944123456',
+        '00963944123456',
+        '٠٩٤٤ ١٢٣ ٤٥٦',
+    ] as $phone) {
+        Livewire::test(OrderTracking::class)
+            ->set('orderNumber', $order->order_number)
+            ->set('phone', $phone)
+            ->call('track')
+            ->assertRedirect(route('storefront.orders.track', $order->tracking_token));
+    }
+
+    Livewire::test(OrderTracking::class)
+        ->set('orderNumber', $order->order_number)
+        ->set('phone', '0955000000')
+        ->call('track')
+        ->assertHasErrors('tracking');
+})->with([
+    '0944123456',
+    '944123456',
+    '+963944123456',
+    '+944123456',
+    '٠٩٤٤ ١٢٣ ٤٥٦',
+]);

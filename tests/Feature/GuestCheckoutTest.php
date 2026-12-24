@@ -97,19 +97,43 @@ test('repeating the same checkout key returns one order and one payment attempt'
         ->and(PaymentAttempt::query()->count())->toBe(1);
 });
 
-test('normalized repeat phone numbers reuse the customer and update the current default address', function () {
+test('normalized repeat phone numbers reuse the customer while preserving original phone numbers', function () {
     [$variant] = checkoutStock();
     $service = app(StorefrontOrderService::class);
 
-    $first = $service->place([$variant->id => 1], checkoutCustomerData('٠٩٤٤ ١٢٣ ٤٥٦'), (string) Str::uuid());
-    $secondData = checkoutCustomerData('+963944123456');
-    $secondData['address'] = 'عنوان جديد واضح 45';
-    $second = $service->place([$variant->id => 1], $secondData, (string) Str::uuid());
+    $first = $service->place(
+        [$variant->id => 1],
+        checkoutCustomerData('٠٩٤٤ ١٢٣ ٤٥٦'),
+        (string) Str::uuid()
+    );
+
+    $second = $service->place(
+        [$variant->id => 1],
+        checkoutCustomerData('944123456'),
+        (string) Str::uuid()
+    );
+
+    $thirdData = checkoutCustomerData('+963944123456');
+    $thirdData['address'] = 'عنوان جديد واضح 45';
+
+    $third = $service->place(
+        [$variant->id => 1],
+        $thirdData,
+        (string) Str::uuid()
+    );
+
+    $customer = Customer::query()->firstOrFail();
 
     expect($first->customer_id)->toBe($second->customer_id)
+        ->and($second->customer_id)->toBe($third->customer_id)
         ->and(Customer::query()->count())->toBe(1)
-        ->and(Customer::query()->first()->phone_normalized)->toBe('+963944123456')
-        ->and(Customer::query()->first()->addresses()->where('is_default', true)->value('address_line'))->toBe('عنوان جديد واضح 45');
+        ->and($first->fresh()->customer_phone)->toBe('٠٩٤٤ ١٢٣ ٤٥٦')
+        ->and($second->fresh()->customer_phone)->toBe('944123456')
+        ->and($third->fresh()->customer_phone)->toBe('+963944123456')
+        ->and($customer->phone)->toBe('+963944123456')
+        ->and($customer->phone_normalized)->toBe('+963944123456')
+        ->and($customer->addresses()->where('is_default', true)->value('phone'))->toBe('+963944123456')
+        ->and($customer->addresses()->where('is_default', true)->value('address_line'))->toBe('عنوان جديد واضح 45');
 });
 
 test('checkout cannot oversell and a failed transaction leaves inventory and orders unchanged', function () {
@@ -212,4 +236,66 @@ test('Sham Cash without a configured destination is rejected before an order is 
     expect(fn () => app(StorefrontOrderService::class)->place([$variant->id => 1], checkoutCustomerData(), (string) Str::uuid()))
         ->toThrow(DomainException::class, 'طريقة الدفع المختارة غير مفعلة')
         ->and(Order::query()->count())->toBe(0);
+});
+test('legacy normalized Syrian phone reuses the existing customer without changing previous orders', function () {
+    [$variant] = checkoutStock();
+    $service = app(StorefrontOrderService::class);
+
+    $first = $service->place(
+        [$variant->id => 1],
+        checkoutCustomerData('944123456'),
+        (string) Str::uuid()
+    );
+
+    $customer = Customer::query()->findOrFail($first->customer_id);
+
+    $customer->update([
+        'phone' => '+944123456',
+        'phone_normalized' => '+944123456',
+    ]);
+
+    $first->update([
+        'customer_phone' => '+944123456',
+    ]);
+
+    $second = $service->place(
+        [$variant->id => 1],
+        checkoutCustomerData('0944123456'),
+        (string) Str::uuid()
+    );
+
+    expect(Customer::query()->count())->toBe(1)
+        ->and(Order::query()->count())->toBe(2)
+        ->and($second->customer_id)->toBe($customer->id)
+        ->and($customer->fresh()->phone)->toBe('0944123456')
+        ->and($customer->fresh()->phone_normalized)->toBe('+963944123456')
+        ->and($first->fresh()->customer_phone)->toBe('+944123456')
+        ->and($second->fresh()->customer_phone)->toBe('0944123456');
+});
+test('canonical customer takes precedence over a conflicting legacy customer without merging records', function () {
+    [$variant] = checkoutStock();
+
+    $legacy = Customer::factory()->create([
+        'phone' => '+944123456',
+        'phone_normalized' => '+944123456',
+    ]);
+
+    $canonical = Customer::factory()->create([
+        'phone' => '+963944123456',
+        'phone_normalized' => '+963944123456',
+    ]);
+
+    $order = app(StorefrontOrderService::class)->place(
+        [$variant->id => 1],
+        checkoutCustomerData('0944123456'),
+        (string) Str::uuid()
+    );
+
+    expect(Customer::query()->count())->toBe(2)
+        ->and($order->customer_id)->toBe($canonical->id)
+        ->and($legacy->fresh()->phone)->toBe('+944123456')
+        ->and($legacy->fresh()->phone_normalized)->toBe('+944123456')
+        ->and($canonical->fresh()->phone)->toBe('0944123456')
+        ->and($canonical->fresh()->phone_normalized)->toBe('+963944123456')
+        ->and($order->fresh()->customer_phone)->toBe('0944123456');
 });

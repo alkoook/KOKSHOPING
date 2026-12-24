@@ -109,7 +109,7 @@ test('orders list XLSX rejects ineligible selected orders rather than silently o
     expect(BackgroundTask::query()->where('kind', 'orders_manifest')->count())->toBe(0);
 });
 
-test('the orders list XLSX action exports selected area names and Syrian phones without changing financial records', function () {
+test('the orders list XLSX action exports selected area names and Syrian phones without changing financial records', function (string $storedPhone) {
     Storage::fake('local');
     Bus::fake();
     $user = User::factory()->create(['is_active' => true]);
@@ -124,7 +124,7 @@ test('the orders list XLSX action exports selected area names and Syrian phones 
         'shipping_city' => 'قيمة قديمة',
         'shipping_area' => 'منطقة قديمة',
         'shipping_address' => 'شارع الاختبار ١٢',
-        'customer_phone' => '0944123456',
+        'customer_phone' => $storedPhone,
         'grand_total' => '2500.0000',
         'currency' => 'SYP',
     ]);
@@ -161,8 +161,16 @@ test('the orders list XLSX action exports selected area names and Syrian phones 
         ->and($sheet->getCell('A2')->getValue())->toBeNull()
         ->and($sheet->getParent()->getSheetNames())->toBe($template->getSheetNames())
         ->and($sheet->getParent()->getSheetByName('التعليمات')->rangeToArray('A1:D26'))->toBe($template->getSheetByName('التعليمات')->rangeToArray('A1:D26'));
-    expect($order->fresh()->grand_total)->toBe('2500.0000');
-});
+    expect($order->fresh()->grand_total)->toBe('2500.0000')
+        ->and($order->fresh()->customer_phone)->toBe($storedPhone);
+})->with([
+    '0944123456',
+    '944123456',
+    '+944123456',
+    '+963944123456',
+    '00963944123456',
+    '٠٩٤٤ ١٢٣ ٤٥٦',
+]);
 
 test('shipping manifest downloads require ownership and current order permission', function () {
     Storage::fake('local');

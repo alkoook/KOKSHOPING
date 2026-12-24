@@ -20,6 +20,8 @@ class PhoneNormalizer
             $digits = substr($digits, 2);
         } elseif (str_starts_with($digits, '0')) {
             $digits = '963'.substr($digits, 1);
+        } elseif (preg_match('/^9[0-9]{8}$/', $digits) === 1) {
+            $digits = '963'.$digits;
         }
 
         return $digits === '' ? '' : '+'.$digits;

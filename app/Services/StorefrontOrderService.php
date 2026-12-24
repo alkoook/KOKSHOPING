@@ -295,7 +295,7 @@ class StorefrontOrderService
                     'shipping_area_id' => $shipping['area_id'] ?? null,
                     'shipping_method_name' => $shipping['method_name'] ?? null,
                     'customer_name' => $customerData['name'],
-                    'customer_phone' => $normalizedPhone,
+                    'customer_phone' => $customerData['phone'],
                     'customer_alternative_phone' => $customerData['alternative_phone'] ?? null,
                     'shipping_address' => $customerData['address'],
                     'shipping_region' => $customerData['region'] ?? null,
@@ -420,8 +420,18 @@ class StorefrontOrderService
      */
     private function findOrCreateCustomer(string $normalizedPhone, array $customerData): Customer
     {
-        $customer = Customer::query()->where('phone_normalized', $normalizedPhone)->lockForUpdate()->first();
+        $customer = Customer::query()
+            ->where('phone_normalized', $normalizedPhone)
+            ->lockForUpdate()
+            ->first();
 
+        if ($customer === null && preg_match('/^\+963(9[0-9]{8})$/', $normalizedPhone, $matches) === 1) {
+            $customer = Customer::query()
+                ->where('phone_normalized', '+'.$matches[1])
+                ->lockForUpdate()
+                ->get()
+                ->first(fn (Customer $candidate): bool => $this->phones->normalize((string) $candidate->phone) === $normalizedPhone);
+        }
         if ($customer === null) {
             $phoneSuffix = substr(ltrim($normalizedPhone, '+'), -8);
             $customer = Customer::query()
@@ -436,7 +446,7 @@ class StorefrontOrderService
         $customer ??= new Customer;
         $customer->fill([
             'name' => $customerData['name'],
-            'phone' => $normalizedPhone,
+            'phone' => $customerData['phone'],
             'phone_normalized' => $normalizedPhone,
             'alternative_phone' => $customerData['alternative_phone'] ?? null,
             'status' => PartyStatus::Active,
@@ -452,7 +462,7 @@ class StorefrontOrderService
         $address->fill([
             'label' => 'عنوان التوصيل',
             'contact_name' => $customerData['name'],
-            'phone' => $normalizedPhone,
+            'phone' => $customerData['phone'],
             'country' => 'SY',
             'is_default' => true,
         ])->save();
