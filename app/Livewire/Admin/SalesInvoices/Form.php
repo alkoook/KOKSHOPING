@@ -3,18 +3,27 @@
 namespace App\Livewire\Admin\SalesInvoices;
 
 use App\Enums\DocumentStatus;
+use App\Enums\FundOwnership;
+use App\Enums\PaymentMethod;
 use App\Enums\SypDenomination;
+use App\Enums\TreasuryAccountType;
 use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\ProductVariant;
 use App\Models\SalesInvoice;
+use App\Models\TreasuryAccount;
 use App\Models\Warehouse;
 use App\Services\AdministrativeProductLookupService;
 use App\Services\InvoiceCreationService;
+use App\Services\PaymentService;
+use App\Services\SalesInvoiceService;
 use App\Services\StorefrontSettings;
 use App\Services\UserFacingMessage;
 use DomainException;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 class Form extends Component
@@ -43,12 +52,34 @@ class Form extends Component
 
     public string $shippingTotal = '0.0000';
 
+    public string $completionAction = 'draft';
+
+    public bool $controlTransferredConfirmed = false;
+
+    public string $paymentAmount = '';
+
+    public string $treasuryAccountId = '';
+
+    public string $paymentMethod = 'cash';
+
+    public string $paymentDenomination = 'new';
+
+    public string $paymentDate = '';
+
+    public string $paymentReference = '';
+
+    public string $paymentNotes = '';
+
+    public string $paymentKey = '';
+
     /** @var list<array{variant_id:int, product_name:string, sku:string, quantity:string, unit_price:string}> */
     public array $lines = [];
 
     public function mount(?SalesInvoice $invoice = null): void
     {
         $this->invoiceDate = now()->toDateString();
+        $this->paymentDate = now()->format('Y-m-d\TH:i');
+        $this->paymentKey = (string) Str::uuid();
         $this->warehouseId = Warehouse::query()->where('is_active', true)->value('id');
         $this->currency = app(StorefrontSettings::class)->get('currency.default', 'USD') ?: 'USD';
 
@@ -76,6 +107,7 @@ class Form extends Component
 
     public function updatedCurrency(): void
     {
+        $this->treasuryAccountId = '';
         foreach ($this->lines as $index => $line) {
             $variant = ProductVariant::query()->with('product:id,name,price,price_syp')->find($line['variant_id']);
             if ($variant !== null) {
@@ -142,7 +174,26 @@ class Form extends Component
         $this->lines = array_values($this->lines);
     }
 
-    public function save(InvoiceCreationService $service): void
+    public function useCurrentPrice(int $index): void
+    {
+        abort_unless(auth()->user()->can('sales.create'), 403);
+        if (! isset($this->lines[$index]['variant_id'])) {
+            return;
+        }
+
+        $variant = ProductVariant::query()->with('product:id,name,price,price_syp')->findOrFail($this->lines[$index]['variant_id']);
+        $price = $variant->effectivePrice($this->currency);
+        if (bccomp($price, '0', 4) <= 0) {
+            $this->addError("lines.$index.unit_price", 'لا يوجد سعر بيع معتمد لهذا الصنف بعملة الفاتورة. حدد السعر من إدارة المنتجات أولاً.');
+
+            return;
+        }
+
+        $this->lines[$index]['unit_price'] = $price;
+        $this->resetErrorBag("lines.$index.unit_price");
+    }
+
+    public function save(InvoiceCreationService $service, SalesInvoiceService $sales, PaymentService $payments): void
     {
         abort_unless(auth()->user()->can('sales.create'), 403);
         $validated = $this->validate([
@@ -159,6 +210,7 @@ class Form extends Component
             'lines.*.variant_id' => ['required', 'integer', 'exists:product_variants,id'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             'lines.*.unit_price' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
+            'completionAction' => ['required', Rule::in(['draft', 'post', 'post_pay', 'post_print', 'post_pay_print'])],
         ], [
             'lines.*.unit_price.gt' => 'سعر البيع صفري؛ اختر سعراً صحيحاً للمتغير والعملة قبل حفظ الفاتورة.',
         ]);
@@ -172,6 +224,52 @@ class Form extends Component
 
         if (bccomp($validated['discountTotal'], $this->subtotal, 4) > 0) {
             $this->addError('discountTotal', 'لا يمكن أن يتجاوز الخصم الإجمالي الفرعي.');
+
+            return;
+        }
+
+        $shouldPost = $this->completionAction !== 'draft';
+        $shouldPay = in_array($this->completionAction, ['post_pay', 'post_pay_print'], true);
+        if ($shouldPost) {
+            $this->validate(['controlTransferredConfirmed' => ['accepted']], [
+                'controlTransferredConfirmed.accepted' => 'أكد تسليم البضاعة وانتقال السيطرة قبل اعتماد الفاتورة.',
+            ]);
+        }
+        if ($shouldPay) {
+            $this->validate([
+                'paymentAmount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
+                'treasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
+                'paymentMethod' => ['required', Rule::enum(PaymentMethod::class), Rule::notIn([PaymentMethod::Credit->value, PaymentMethod::CashOnDelivery->value, PaymentMethod::Other->value])],
+                'paymentDenomination' => ['required', Rule::enum(SypDenomination::class)],
+                'paymentDate' => ['required', 'date'],
+                'paymentReference' => ['nullable', 'string', 'max:255'],
+                'paymentNotes' => ['nullable', 'string', 'max:1000'],
+                'paymentKey' => ['required', 'uuid'],
+            ]);
+            if (bccomp($this->paymentAmount, $this->grandTotal, 4) > 0) {
+                $this->addError('paymentAmount', 'المبلغ المقبوض أكبر من إجمالي الفاتورة. صححه قبل الاعتماد.');
+
+                return;
+            }
+            $selectedAccount = TreasuryAccount::query()->findOrFail($this->treasuryAccountId);
+            if ($selectedAccount->currency_code !== strtoupper($validated['currency'])) {
+                $this->addError('treasuryAccountId', 'اختر خزينة بعملة الفاتورة. للقبض بعملة أخرى سجّل الدفعة من صفحة الفاتورة بعد اعتمادها.');
+
+                return;
+            }
+            if (! $this->paymentMethodMatchesTreasury($selectedAccount)) {
+                $this->addError('paymentMethod', 'وسيلة القبض لا تطابق نوع الخزينة المحددة. اختر صندوقاً للنقد أو محفظة لشام كاش أو حساباً بنكياً للتحويل.');
+
+                return;
+            }
+        }
+        if ($shouldPost && empty($validated['customerId']) && ! $shouldPay) {
+            $this->addError('customerId', 'البيع المباشر دون عميل يتطلب قبض القيمة كاملة عند الاعتماد. اختر القبض أو اربط الفاتورة بعميل.');
+
+            return;
+        }
+        if ($shouldPay && empty($validated['customerId']) && bccomp($this->paymentAmount, $this->grandTotal, 4) !== 0) {
+            $this->addError('paymentAmount', 'البيع المباشر دون عميل يتطلب قبض كامل الإجمالي. للدفعة الجزئية اختر عميلاً.');
 
             return;
         }
@@ -196,21 +294,61 @@ class Form extends Component
                 $validated['shippingTotal'],
                 $validated['sypDenomination'] === '' ? null : SypDenomination::from($validated['sypDenomination']),
             ];
-            $invoice = $this->editingInvoiceId === null
-                ? $service->createSale(...$arguments)
-                : $service->updateSaleDraft(SalesInvoice::query()->findOrFail($this->editingInvoiceId), ...$arguments);
+            $invoice = DB::transaction(function () use ($service, $sales, $payments, $arguments, $shouldPost, $shouldPay): SalesInvoice {
+                $invoice = $this->editingInvoiceId === null
+                    ? $service->createSale(...$arguments)
+                    : $service->updateSaleDraft(SalesInvoice::query()->findOrFail($this->editingInvoiceId), ...$arguments);
+
+                if ($shouldPost) {
+                    if ($shouldPay && $invoice->customer_id === null) {
+                        $sales->postDirectPaid(
+                            $invoice,
+                            TreasuryAccount::query()->findOrFail($this->treasuryAccountId),
+                            PaymentMethod::from($this->paymentMethod),
+                            auth()->user(),
+                            $this->controlTransferredConfirmed,
+                            $this->paymentKey,
+                            $this->paymentReference ?: null,
+                            $this->paymentNotes ?: null,
+                            $this->paymentDate,
+                        );
+                    } else {
+                        $sales->post($invoice, auth()->user(), $this->controlTransferredConfirmed);
+                        if ($shouldPay) {
+                            $account = TreasuryAccount::query()->findOrFail($this->treasuryAccountId);
+                            $payments->registerInvoicePayment(
+                                $invoice,
+                                $account,
+                                $this->paymentAmount,
+                                PaymentMethod::from($this->paymentMethod),
+                                auth()->user(),
+                                $this->paymentDate,
+                                $this->paymentKey,
+                                $account->currency_code === 'SYP' ? SypDenomination::from($this->paymentDenomination) : null,
+                                $this->paymentReference ?: null,
+                                $this->paymentNotes ?: null,
+                            );
+                        }
+                    }
+                }
+
+                return $invoice->refresh();
+            }, attempts: 3);
         } catch (DomainException $exception) {
-            $this->addError('lines', UserFacingMessage::fromException($exception));
+            $this->addError($shouldPay ? 'paymentAmount' : 'lines', UserFacingMessage::fromException($exception));
 
             return;
         }
 
-        $message = $this->editingInvoiceId === null
-            ? "تم إنشاء فاتورة البيع {$invoice->invoice_number} كمسودة."
-            : "تم تصحيح مسودة فاتورة البيع {$invoice->invoice_number}.";
+        $message = $shouldPost
+            ? "تم اعتماد فاتورة البيع {$invoice->invoice_number}".($shouldPay ? ' وتسجيل القبض الفعلي.' : '.')
+            : ($this->editingInvoiceId === null
+                ? "تم إنشاء فاتورة البيع {$invoice->invoice_number} كمسودة."
+                : "تم تصحيح مسودة فاتورة البيع {$invoice->invoice_number}.");
         session()->flash('success', $message);
         $this->dispatch('kok-toast', type: 'success', message: $message);
-        $this->redirectRoute('admin.sales.show', ['invoice' => $invoice], navigate: true);
+        $print = in_array($this->completionAction, ['post_print', 'post_pay_print'], true);
+        $this->redirectRoute($print ? 'admin.sales.thermal-print' : 'admin.sales.show', ['invoice' => $invoice]);
     }
 
     public function getSubtotalProperty(): string
@@ -224,6 +362,26 @@ class Form extends Component
     public function getGrandTotalProperty(): string
     {
         return bcadd(bcsub($this->subtotal, $this->decimalOrZero($this->discountTotal), 4), bcadd($this->decimalOrZero($this->taxTotal), $this->decimalOrZero($this->shippingTotal), 4), 4);
+    }
+
+    /** @return array{paid:string,remaining:string,status:string} */
+    public function getPaymentPreviewProperty(): array
+    {
+        $paid = in_array($this->completionAction, ['post_pay', 'post_pay_print'], true)
+            ? $this->decimalOrZero($this->paymentAmount)
+            : '0.0000';
+        $remaining = bcsub($this->grandTotal, $paid, 4);
+
+        return [
+            'paid' => $paid,
+            'remaining' => $remaining,
+            'status' => match (true) {
+                bccomp($remaining, '0', 4) < 0 => 'المبلغ يتجاوز الإجمالي',
+                bccomp($paid, '0', 4) === 0 => 'غير مدفوعة / على الحساب',
+                bccomp($remaining, '0', 4) === 0 => 'مدفوعة بالكامل',
+                default => 'مدفوعة جزئياً',
+            },
+        ];
     }
 
     public function lineTotal(int $index): string
@@ -242,6 +400,8 @@ class Form extends Component
             'customers' => Customer::query()->where('status', 'active')->where(fn ($query) => $query->whereNull('code')->orWhere('code', '!=', 'KOKILO-SYSTEM-WALKIN'))->orderBy('name')->limit(500)->get(['id', 'name', 'phone']),
             'warehouses' => Warehouse::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->get(['code', 'name']),
+            'treasuryAccounts' => TreasuryAccount::query()->where('is_active', true)->where('fund_ownership', FundOwnership::Platform)->where('currency_code', $this->currency)->orderBy('name')->get(['id', 'name', 'currency_code']),
+            'paymentMethods' => array_values(array_filter(PaymentMethod::cases(), fn (PaymentMethod $method): bool => ! in_array($method, [PaymentMethod::Credit, PaymentMethod::CashOnDelivery, PaymentMethod::Other], true))),
         ])->layout('layouts.app', ['title' => $this->editingInvoiceId === null ? 'فاتورة بيع جديدة' : 'تعديل مسودة فاتورة بيع']);
     }
 
@@ -250,6 +410,18 @@ class Form extends Component
         $value = (string) $value;
 
         return preg_match('/^-?\d+(?:\.\d+)?$/', $value) === 1 ? $value : '0';
+    }
+
+    private function paymentMethodMatchesTreasury(TreasuryAccount $account): bool
+    {
+        $method = PaymentMethod::from($this->paymentMethod);
+
+        return match ($account->type) {
+            TreasuryAccountType::Cashbox => $method === PaymentMethod::Cash,
+            TreasuryAccountType::Wallet => in_array($method, [PaymentMethod::Wallet, PaymentMethod::ShamCash], true),
+            TreasuryAccountType::Bank => in_array($method, [PaymentMethod::BankTransfer, PaymentMethod::Card], true),
+            default => false,
+        };
     }
 
     private function appendVariant(ProductVariant $variant, string $unitPrice): void

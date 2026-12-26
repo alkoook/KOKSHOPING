@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
 
-const widths = [320, 360, 375, 390, 430, 768];
+const widths = [320, 360, 375, 390, 430, 768, 1440, 1920];
 const themes = ['moonlight', 'midnight', 'eclipse'];
 const routes = ['/', '/products/quick-demo-lamp', '/search?q=Quick', '/categories/fashion', '/cart', '/checkout'];
 
@@ -29,7 +29,7 @@ test('mobile commerce routes keep one compact header and coherent navigation in 
                     await expect(page.locator('.store-header-main .store-header-search')).toBeVisible();
                     await expect(page.locator('.store-header-main .store-cart-trigger')).toBeVisible();
                 }
-                if (width === 390) {
+                if (width === 390 || (width >= 1440 && ['/', '/products/quick-demo-lamp'].includes(route))) {
                     const name = route.replaceAll(/[/?=]/g, '-') || 'home';
                     await page.screenshot({ path: `storage/app/playwright/critical-mobile/${theme}-${width}-${name}.png` });
                 }

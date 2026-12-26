@@ -34,13 +34,13 @@ class SalesInvoiceService
         private PaymentService $payments,
     ) {}
 
-    public function postDirectPaid(SalesInvoice $invoice, TreasuryAccount $treasury, PaymentMethod $method, User $actor, bool $controlTransferredConfirmed, string $paymentKey): SalesInvoice
+    public function postDirectPaid(SalesInvoice $invoice, TreasuryAccount $treasury, PaymentMethod $method, User $actor, bool $controlTransferredConfirmed, string $paymentKey, ?string $reference = null, ?string $notes = null, ?string $paidAt = null): SalesInvoice
     {
         if (! $actor->can('sales.create')) {
             throw new DomainException('لا تملك صلاحية اعتماد البيع المباشر.');
         }
 
-        return DB::transaction(function () use ($invoice, $treasury, $method, $actor, $controlTransferredConfirmed, $paymentKey): SalesInvoice {
+        return DB::transaction(function () use ($invoice, $treasury, $method, $actor, $controlTransferredConfirmed, $paymentKey, $reference, $notes, $paidAt): SalesInvoice {
             $locked = SalesInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
 
             if ($locked->status === DocumentStatus::Posted) {
@@ -97,9 +97,11 @@ class SalesInvoiceService
                 (string) $posted->grand_total,
                 $method,
                 $actor,
-                now()->toDateTimeString(),
+                $paidAt ?? now()->toDateTimeString(),
                 $paymentKey,
                 $posted->currency === 'SYP' ? $posted->syp_denomination : null,
+                $reference,
+                $notes,
             );
 
             return $posted->refresh();

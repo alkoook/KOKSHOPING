@@ -17,7 +17,7 @@ test('operator corrects a direct-sale draft and atomically posts a paid cash sal
     await expect(page).toHaveURL(/\/admin\/sales\/\d+$/);
     const invoiceUrl = page.url();
 
-    await page.getByRole('link', { name: 'تصحيح المسودة' }).click();
+    await page.getByRole('link', { name: 'تعديل' }).click();
     await expect(page).toHaveURL(/\/edit$/);
     await page.getByRole('button', { name: 'حفظ التصحيح' }).click();
     await expect(page).toHaveURL(invoiceUrl);
@@ -55,7 +55,7 @@ test('named SYP sale keeps configured SYP price and can remain partially unpaid'
     const search = page.locator('input[wire\\:model\\.live\\.debounce\\.250ms="variantSearch"]');
     await search.fill('QD-LAMP-STD');
     await search.press('Enter');
-    await expect(page.locator('input[wire\\:model\\.live\\.debounce\\.250ms="lines.0.unit_price"]')).toHaveValue('1000.0000');
+    await expect(page.locator('input[wire\\:model\\.live\\.debounce\\.250ms="lines.0.unit_price"]')).toHaveValue('21000.0000');
     await page.getByRole('button', { name: 'حفظ المسودة' }).click();
     await expect(page).toHaveURL(/\/admin\/sales\/\d+$/);
     await page.locator('input[wire\\:model\\.live="controlTransferredConfirmed"]').check();
@@ -68,5 +68,5 @@ test('named SYP sale keeps configured SYP price and can remain partially unpaid'
     await page.locator('#sales-payment-action input[wire\\:model="paymentAmount"]').fill('400');
     await page.locator('#sales-payment-action button.kok-btn-primary').click();
     await expect(page.getByText('تم تسجيل الدفعة وتحديث رصيد الفاتورة.')).toBeVisible();
-    await expect(page.locator('body')).toContainText('600.00');
+    await expect(page.locator('body')).toContainText('20,600.00');
 });

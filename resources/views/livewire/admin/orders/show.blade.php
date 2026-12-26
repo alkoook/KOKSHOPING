@@ -32,6 +32,9 @@
             <div><dt class="kok-muted">التسليم</dt><dd class="font-bold">{{ $order->status === \App\Enums\OrderStatus::Delivered ? 'تم تأكيد التسليم' : ($order->status === \App\Enums\OrderStatus::FailedDelivery ? 'فشل التسليم — يلزم استلام وفحص' : 'لم يؤكد التسليم بعد') }}</dd></div>
             <div><dt class="kok-muted">التسوية المالية</dt><dd class="font-bold">{{ $order->salesInvoice ? ($order->salesInvoice->payments->contains(fn ($payment) => $payment->settlementPayment?->treasuryAccount?->type === \App\Enums\TreasuryAccountType::Courier) ? 'قبض تاريخي بعهدة المندوب — راجع سجل التسوية' : ($order->payment_status === \App\Enums\PaymentStatus::Paid ? 'فاتورة ودفع مسجلان في خزينة المتجر' : 'فاتورة وذمة قائمة — لم يُقبض كامل المبلغ')) : ($order->payment_method === \App\Enums\PaymentMethod::ShamCash && $order->payment_status === \App\Enums\PaymentStatus::Paid ? 'مقدم عميل مسجل — ينتظر الفاتورة' : 'لا توجد فاتورة معتمدة بعد') }}</dd></div>
         </dl>
+        @if($order->salesInvoice && auth()->user()->can('sales.view'))
+            <a href="{{ route('admin.sales.show', $order->salesInvoice) }}" wire:navigate class="kok-btn kok-btn-secondary w-fit">عرض فاتورة البيع {{ $order->salesInvoice->invoice_number }}</a>
+        @endif
     </section>
     @error('orderStatus')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
 
