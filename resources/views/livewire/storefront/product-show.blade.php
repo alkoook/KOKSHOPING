@@ -8,30 +8,12 @@
     </header>
 
     <div class="store-product-layout">
-        @php $startImageId = $currentImage?->id ?? $product->images->first()?->id; @endphp
-        <section class="store-gallery" wire:key="product-gallery-{{ $startImageId ?? 'none' }}" x-data="{ active: {{ $startImageId ?? 'null' }}, imageIds: @js($product->images->pluck('id')->values()), touchStart: null, changeImage(step) { const index = this.imageIds.indexOf(this.active); const next = index + step; if (next >= 0 && next < this.imageIds.length) this.active = this.imageIds[next] }, beginSwipe(event) { this.touchStart = { x: event.clientX, y: event.clientY } }, endSwipe(event) { if (! this.touchStart) return; const dx = event.clientX - this.touchStart.x; const dy = event.clientY - this.touchStart.y; if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) this.changeImage(dx < 0 ? 1 : -1); this.touchStart = null } }">
-            <div class="store-gallery-thumbs" aria-label="صور المنتج">
-                @forelse($product->images as $image)
-                    <button type="button" x-on:click="active = {{ $image->id }}" @class(['store-gallery-thumb', 'is-active' => $startImageId === $image->id]) x-bind:class="{ 'is-active': active === {{ $image->id }} }" x-bind:aria-pressed="active === {{ $image->id }}" aria-label="عرض صورة {{ $loop->iteration }}"><img src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" loading="lazy" decoding="async"></button>
-                @empty
-                    <span class="store-gallery-index" aria-hidden="true">01 / 01</span>
-                @endforelse
-            </div>
-            <div @class(['store-gallery-main', 'store-gallery-main-empty' => $product->images->isEmpty()]) role="group" aria-roledescription="carousel" aria-label="معرض صور المنتج" tabindex="0" x-on:pointerdown="beginSwipe($event)" x-on:pointerup="endSwipe($event)" x-on:pointercancel="touchStart = null" x-on:keydown.arrow-right.prevent="changeImage(1)" x-on:keydown.arrow-left.prevent="changeImage(-1)">
-                @forelse($product->images as $image)
-                    <img class="store-gallery-current" x-show="active === {{ $image->id }}" x-init="if ($el.complete && $el.naturalWidth) $el.style.setProperty('--image-ratio', $el.naturalWidth / $el.naturalHeight)" x-on:load="$el.style.setProperty('--image-ratio', $el.naturalWidth / $el.naturalHeight)" @if($startImageId !== $image->id) style="display:none" @endif src="{{ \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path) }}" alt="{{ $image->alt_text ?: $product->name }}" decoding="async">
-                @empty
-                    <span class="store-image-fallback store-image-fallback-large"><x-storefront.icon name="image" /><span>الصورة قيد الإضافة</span><small>{{ $product->category->name }} / {{ $brandDisplayName }}</small></span>
-                @endforelse
-                @if($product->images->isNotEmpty())
-                    <div class="store-gallery-dots" role="group" aria-label="التنقل بين الصور">
-                        @foreach($product->images as $image)
-                            <button type="button" x-on:click="active = {{ $image->id }}" x-bind:class="{ 'is-active': active === {{ $image->id }} }" x-bind:aria-current="active === {{ $image->id }} ? 'true' : null" aria-label="الصورة {{ $loop->iteration }} من {{ $loop->count }}"></button>
-                        @endforeach
-                    </div>
-                    <span class="store-gallery-counter" aria-live="polite" x-text="(imageIds.indexOf(active) + 1) + ' / ' + imageIds.length"></span>
-                @endif
-            </div>
+        @php
+            $galleryImages = $product->images->map(fn ($image) => ['url' => \Illuminate\Support\Facades\Storage::disk($image->disk)->url($image->path), 'alt' => $image->alt_text ?: $product->name])->values()->all();
+            $startImage = max(0, (int) $product->images->search(fn ($image) => $image->id === $currentImage?->id));
+        @endphp
+        <section class="store-gallery" wire:key="product-gallery-{{ $currentImage?->id ?? 'first' }}">
+            <x-storefront.image-gallery :images="$galleryImages" :name="$product->name" :initial="$startImage" :detail="true" />
         </section>
 
         <section class="store-product-info">

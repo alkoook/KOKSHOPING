@@ -44,7 +44,8 @@ test('card quantity controls price a multi-unit promotion and add the selected q
     ]);
 
     Livewire::test(QuickAdd::class, ['variantId' => $variant->id])
-        ->assertSee('20.00 USD')
+        ->assertViewHas('total', '20.0000')
+        ->assertDontSee('إجمالي المحدد')
         ->call('increment')
         ->assertSet('quantity', 2)
         ->assertSee('30.00 USD')

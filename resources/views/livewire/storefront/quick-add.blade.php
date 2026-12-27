@@ -6,7 +6,7 @@
                 <output aria-live="polite" aria-label="الكمية المحددة">{{ $quantity }}</output>
                 <button type="button" wire:click="increment" wire:loading.attr="disabled" wire:target="decrement,increment,addSelected" @disabled($quantity >= $maximum) aria-label="زيادة الكمية">+</button>
             </div>
-            @if($total !== null)
+            @if($total !== null && ($quantity > 1 || $inCart > 0))
                 <div class="store-quick-add-total" aria-live="polite">
                     <span>{{ $inCart > 0 ? 'الإجمالي في السلة' : 'إجمالي المحدد' }}</span>
                     <strong dir="ltr">{{ number_format((float) $total, 2) }} {{ $currency }}</strong>

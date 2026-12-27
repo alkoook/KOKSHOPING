@@ -8,13 +8,7 @@
 
     <div class="store-product-layout">
         <section class="store-gallery">
-            <div class="store-gallery-main">
-                @if($bundle->image_path)
-                    <img class="store-gallery-current" src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($bundle->image_path) }}" alt="{{ $bundle->name }}" decoding="async">
-                @else
-                    <span class="store-image-fallback store-image-fallback-large"><x-storefront.icon name="image" /><span>صورة الباقة</span></span>
-                @endif
-            </div>
+            <x-storefront.image-gallery :images="$bundle->image_path ? [['url' => \Illuminate\Support\Facades\Storage::disk('public')->url($bundle->image_path), 'alt' => $bundle->name]] : []" :name="$bundle->name" :detail="true" />
         </section>
 
         <section class="store-product-info">

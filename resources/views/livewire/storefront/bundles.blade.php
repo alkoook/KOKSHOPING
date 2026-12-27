@@ -11,24 +11,18 @@
                 $available = app(\App\Services\BundleCatalogService::class)->availableQuantity($bundle);
             @endphp
             <article data-store-reveal class="store-product-card group">
-                <a href="{{ route('storefront.bundles.show', $bundle) }}" wire:navigate class="store-product-media" aria-label="عرض تفاصيل {{ $bundle->name }}">
-                    @if($image)
-                        <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($image) }}" alt="{{ $bundle->name }}" loading="lazy" decoding="async" class="store-product-image">
-                    @else
-                        <span class="store-product-placeholder store-product-placeholder--{{ ((int) $bundle->id - 1) % 4 }}" aria-label="{{ $bundle->name }}"><span></span><span></span></span>
-                    @endif
+                <x-storefront.image-gallery :images="$image ? [['url' => \Illuminate\Support\Facades\Storage::disk('public')->url($image), 'alt' => $bundle->name]] : []" :name="$bundle->name" :href="route('storefront.bundles.show', $bundle)">
                     @if(bccomp($standalone, $price, 4) > 0)<span class="store-product-badge">وفّر</span>@endif
                     @if($available <= 0)<span class="store-product-soldout">غير متوفر حالياً</span>@endif
-                </a>
+                </x-storefront.image-gallery>
                 <div class="store-product-body">
                     <div class="min-w-0">
-                        <p class="store-product-kicker">{{ $bundle->items_count ?? $bundle->items->count() }} مكوّن</p>
                         <h3 class="store-product-title"><a href="{{ route('storefront.bundles.show', $bundle) }}" wire:navigate>{{ $bundle->name }}</a></h3>
                     </div>
                     <div class="store-product-foot">
                         @if(bccomp($price, '0', 4) > 0)<x-storefront.price :amount="$price" :currency="$currency" :compare-at="bccomp($standalone, $price, 4) > 0 ? $standalone : null" />@else<span class="text-sm">السعر غير متاح حالياً</span>@endif
-                        <a href="{{ route('storefront.bundles.show', $bundle) }}" wire:navigate class="store-card-arrow" aria-label="خيارات {{ $bundle->name }}"><span class="store-card-action-label">عرض الباقة</span><x-storefront.icon name="arrow" /></a>
                     </div>
+                    <a href="{{ route('storefront.bundles.show', $bundle) }}" wire:navigate class="store-btn store-btn-secondary w-full">عرض الباقة</a>
                 </div>
             </article>
         @empty

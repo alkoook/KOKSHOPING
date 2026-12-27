@@ -131,14 +131,9 @@
                         $bundleHasDiscount = bccomp($bundleSavings, '0', 4) > 0;
                     @endphp
                     <article class="store-bundle-card" data-store-reveal>
-                        <a href="{{ route('storefront.bundles.show', $bundle) }}" wire:navigate class="store-bundle-media" aria-label="عرض تفاصيل {{ $bundle->name }}">
-                            @if($bundleImage)
-                                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($bundleImage) }}" alt="{{ $bundle->name }}" loading="lazy" decoding="async">
-                            @else
-                                <span class="store-product-placeholder store-product-placeholder--{{ ((int) $bundle->id - 1) % 4 }}" aria-label="{{ $bundle->name }}"><span></span><span></span></span>
-                            @endif
+                        <x-storefront.image-gallery :images="$bundleImage ? [['url' => \Illuminate\Support\Facades\Storage::disk('public')->url($bundleImage), 'alt' => $bundle->name]] : []" :name="$bundle->name" :href="route('storefront.bundles.show', $bundle)">
                             @if($bundleHasDiscount)<span class="store-product-badge">وفّر {{ number_format((float) $bundleSavings, 2) }} {{ $currency }}</span>@endif
-                        </a>
+                        </x-storefront.image-gallery>
                         <div class="store-bundle-body">
                             <h3 class="store-bundle-title"><a href="{{ route('storefront.bundles.show', $bundle) }}" wire:navigate>{{ $bundle->name }}</a></h3>
                             <p class="store-bundle-components">{{ $bundle->items->map(fn ($item) => $item->variant->product->name)->unique()->join('، ') }}</p>
