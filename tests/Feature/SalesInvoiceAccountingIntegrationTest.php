@@ -25,7 +25,6 @@ use App\Services\ExchangeRateService;
 use App\Services\InventoryLayerService;
 use App\Services\SalesInvoiceAccountingService;
 use App\Services\SalesInvoiceService;
-use DomainException;
 use Ramsey\Uuid\Uuid;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\SalesInvoiceAccountingTestContext;

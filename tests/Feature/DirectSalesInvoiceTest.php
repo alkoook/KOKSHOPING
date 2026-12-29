@@ -14,7 +14,6 @@ use App\Models\Warehouse;
 use App\Services\InvoiceCreationService;
 use App\Services\PaymentService;
 use App\Services\SalesInvoiceService;
-use DomainException;
 use Illuminate\Support\Str;
 use Tests\Support\PaymentIntegrationTestContext;
 use Tests\Support\ValuedInventoryFixture;

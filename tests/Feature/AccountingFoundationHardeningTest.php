@@ -15,7 +15,6 @@ use App\Services\AccountingConfigurationService;
 use App\Services\AccountingControlAccountService;
 use App\Services\FinancialPeriodService;
 use App\Services\FinancialReadinessService;
-use DomainException;
 use Spatie\Permission\Models\Permission;
 
 function accountingFoundationAccount(string $code, AccountType $type, NormalBalance $balance, bool $posting = true): Account

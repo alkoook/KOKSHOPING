@@ -13,7 +13,6 @@ use App\Services\AccountingAccountMappingService;
 use App\Services\StandardChartSetupService;
 use Database\Seeders\ReferenceDataSeeder;
 use Database\Seeders\RolePermissionSeeder;
-use DomainException;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 

@@ -53,8 +53,16 @@ class CheckProductionReadiness extends Command
             $failures[] = 'APP_KEY مفقود؛ ولّده مرة واحدة فقط واحفظه.';
         }
 
-        if (config('app.url') !== 'https://kokilo-sy.com') {
-            $failures[] = 'اضبط APP_URL=https://kokilo-sy.com.';
+        $installationUrls = [
+            'branch1' => 'https://kokilo-sy.com',
+            'branch2' => 'https://branch2.kokilo-sy.com',
+        ];
+        $installation = config('kokshoping.installation');
+        $expectedUrl = is_string($installation) ? ($installationUrls[$installation] ?? null) : null;
+        if ($expectedUrl === null) {
+            $failures[] = 'هوية التثبيت غير صالحة؛ اضبط KOKILO_INSTALLATION على branch1 أو branch2.';
+        } elseif (config('app.url') !== $expectedUrl) {
+            $failures[] = 'اضبط APP_URL='.$expectedUrl.' لهذا التثبيت.';
         }
 
         if (config('database.default') !== 'mysql') {

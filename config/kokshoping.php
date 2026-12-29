@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'installation' => env('KOKILO_INSTALLATION', 'branch1'),
+
     'admin' => [
         'name' => env('KOKSHOPING_ADMIN_NAME', 'KOKILO Admin'),
         'email' => env('KOKSHOPING_ADMIN_EMAIL'),

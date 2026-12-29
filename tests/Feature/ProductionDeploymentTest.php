@@ -4,6 +4,7 @@ use App\Models\AccountingConfiguration;
 use App\Models\Setting;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -115,6 +116,30 @@ it('reports unsafe production configuration without mutating financial settings'
         app()->detectEnvironment(fn (): string => 'testing');
     }
 });
+
+it('validates the production URL against the selected installation', function (string $installation, string $url, ?string $expectedError) {
+    config(['kokshoping.installation' => $installation, 'app.url' => $url]);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        Artisan::call('production:check');
+        $output = Artisan::output();
+
+        if ($expectedError === null) {
+            expect($output)->not->toContain('اضبط APP_URL=')
+                ->not->toContain('هوية التثبيت غير صالحة');
+        } else {
+            expect($output)->toContain($expectedError);
+        }
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+})->with([
+    ['branch1', 'https://kokilo-sy.com', null],
+    ['branch2', 'https://branch2.kokilo-sy.com', null],
+    ['branch2', 'https://kokilo-sy.com', 'اضبط APP_URL=https://branch2.kokilo-sy.com'],
+    ['unknown', 'https://kokilo-sy.com', 'هوية التثبيت غير صالحة'],
+]);
 
 it('updates only unchanged legacy storefront brand defaults when explicitly confirmed', function () {
     Setting::query()->create(['key' => 'store.name', 'value' => 'KOKSHOPING', 'type' => 'string', 'group' => 'company', 'is_public' => true]);

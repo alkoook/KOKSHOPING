@@ -28,7 +28,6 @@ use App\Services\SalesInvoiceService;
 use App\Services\StorefrontAdvanceRefundService;
 use App\Services\StorefrontPaymentService;
 use App\Services\StorefrontSettings;
-use DomainException;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\PaymentIntegrationTestContext;
 use Tests\Support\ValuedInventoryFixture;
