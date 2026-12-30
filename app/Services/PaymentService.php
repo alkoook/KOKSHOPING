@@ -248,7 +248,10 @@ class PaymentService
                     'notes' => $notes,
                 ]);
                 $returnedTotal = (string) $lockedInvoice->returns()->where('status', DocumentStatus::Posted->value)->sum('total');
-                $netInvoiceTotal = bcsub((string) $lockedInvoice->grand_total, $returnedTotal, 4);
+                $discountTotal = $lockedInvoice instanceof SalesInvoice
+                    ? (string) $lockedInvoice->discounts()->where('status', DocumentStatus::Posted->value)->sum('amount')
+                    : '0.0000';
+                $netInvoiceTotal = bcsub(bcsub((string) $lockedInvoice->grand_total, $returnedTotal, 4), $discountTotal, 4);
                 $paymentStatus = bccomp($newPaidTotal, $netInvoiceTotal, 4) >= 0
                     ? PaymentStatus::Paid
                     : PaymentStatus::PartiallyPaid;
@@ -422,13 +425,10 @@ class PaymentService
             $results = $this->allocations->allocateMany($lockedPayment, $allocations, $allocatedOn, $actor);
 
             foreach ($invoices as $openItemId => $invoice) {
-                $remaining = (string) OpenItem::query()->findOrFail($openItemId)->outstanding_amount;
-                $invoiceCurrency = strtoupper($invoice->currency);
-                $remainingInInvoiceCurrency = $this->originalInvoiceAmount($invoiceCurrency, $remaining, $invoice->syp_denomination);
-                $paidTotal = bcsub((string) $invoice->grand_total, $remainingInInvoiceCurrency, 4);
+                [$netInvoiceTotal, $paidTotal] = $this->invoiceProjection($invoice, OpenItem::query()->findOrFail($openItemId));
                 $status = bccomp($paidTotal, '0', 4) === 0
                     ? PaymentStatus::Unpaid
-                    : (bccomp($paidTotal, (string) $invoice->grand_total, 4) === 0 ? PaymentStatus::Paid : PaymentStatus::PartiallyPaid);
+                    : (bccomp($paidTotal, $netInvoiceTotal, 4) >= 0 ? PaymentStatus::Paid : PaymentStatus::PartiallyPaid);
                 $invoice->update(['paid_total' => $paidTotal, 'payment_status' => $status]);
             }
 
@@ -548,20 +548,7 @@ class PaymentService
 
     private function assertInvoiceProjection(SalesInvoice|PurchaseInvoice $invoice, OpenItem $openItem): void
     {
-        $currencyCode = strtoupper($invoice->currency);
-        $outstandingInInvoiceCurrency = $this->originalInvoiceAmount($currencyCode, (string) $openItem->outstanding_amount, $openItem->syp_denomination);
-        $returnedTotal = '0.0000';
-        $returnCredit = '0.0000';
-        foreach ($invoice->returns()->where('status', DocumentStatus::Posted->value)->get() as $return) {
-            if ($return->journal_entry_id === null) {
-                throw new DomainException('A posted return lacks its accounting note.');
-            }
-            $returnedTotal = bcadd($returnedTotal, (string) $return->total, 4);
-            $returnCredit = bcadd($returnCredit, $this->originalInvoiceAmount($currencyCode,
-                (string) ($invoice instanceof SalesInvoice ? $return->refund_liability : $return->reimbursement_due), $openItem->syp_denomination), 4);
-        }
-        $netInvoiceTotal = bcsub((string) $invoice->grand_total, $returnedTotal, 4);
-        $expectedPaid = bcadd(bcsub($netInvoiceTotal, $outstandingInInvoiceCurrency, 4), $returnCredit, 4);
+        [$netInvoiceTotal, $expectedPaid] = $this->invoiceProjection($invoice, $openItem);
 
         if (bccomp($expectedPaid, (string) $invoice->paid_total, 4) !== 0) {
             throw new DomainException('Operational paid/refunded totals do not reconcile to the accounting open item; reconcile legacy history before payment.');
@@ -579,6 +566,41 @@ class PaymentService
             ->whereNotIn('id', DeliveryCompanyCollection::query()->whereNotNull('payment_id')->select('payment_id'))->exists()) {
             throw new DomainException('Legacy payments are not integrated with treasury/accounting. Reconcile them before any new settlement.');
         }
+    }
+
+    /** @return array{string, string} */
+    private function invoiceProjection(SalesInvoice|PurchaseInvoice $invoice, OpenItem $openItem): array
+    {
+        $currencyCode = strtoupper($invoice->currency);
+        $outstandingInInvoiceCurrency = $this->originalInvoiceAmount($currencyCode, (string) $openItem->outstanding_amount, $openItem->syp_denomination);
+        $returnedTotal = '0.0000';
+        $returnCredit = '0.0000';
+        foreach ($invoice->returns()->where('status', DocumentStatus::Posted->value)->get() as $return) {
+            if ($return->journal_entry_id === null) {
+                throw new DomainException('A posted return lacks its accounting note.');
+            }
+            $returnedTotal = bcadd($returnedTotal, (string) $return->total, 4);
+            $returnCredit = bcadd($returnCredit, $this->originalInvoiceAmount($currencyCode,
+                (string) ($invoice instanceof SalesInvoice ? $return->refund_liability : $return->reimbursement_due), $openItem->syp_denomination), 4);
+        }
+        $discountTotal = '0.0000';
+        if ($invoice instanceof SalesInvoice) {
+            foreach ($invoice->discounts()->with('journalEntry')->where('status', DocumentStatus::Posted->value)->get() as $discount) {
+                $entry = $discount->journalEntry;
+                if ($entry === null || $entry->status !== JournalEntryStatus::Posted
+                    || $entry->source_type !== $discount->getMorphClass()
+                    || (string) $entry->source_id !== (string) $discount->id
+                    || $entry->posting_type !== 'sales_invoice.discount_credit_note'
+                    || $entry->reversal()->exists()) {
+                    throw new DomainException('A posted discount lacks its accounting note.');
+                }
+                $discountTotal = bcadd($discountTotal, (string) $discount->amount, 4);
+            }
+        }
+        $netInvoiceTotal = bcsub(bcsub((string) $invoice->grand_total, $returnedTotal, 4), $discountTotal, 4);
+        $expectedPaid = bcadd(bcsub($netInvoiceTotal, $outstandingInInvoiceCurrency, 4), $returnCredit, 4);
+
+        return [$netInvoiceTotal, $expectedPaid];
     }
 
     private function originalInvoiceAmount(string $currencyCode, string $normalizedAmount, ?SypDenomination $denomination): string

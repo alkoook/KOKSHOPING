@@ -14,12 +14,11 @@ if (! in_array($action, ['check', 'check-active', 'render-entry'], true)
     || ! is_string($commit) || preg_match('/^[a-f0-9]{40}$/', $commit) !== 1
     || ! is_string($backupManifest) || ! str_starts_with($backupManifest, '/')
     || count($argv) !== 5) {
-    fwrite(STDERR, "Usage: php kokilo-deployment.php check|check-active|render-entry branch1|branch2 COMMIT /absolute/backup/manifest.json\n");
+    fwrite(STDERR, "Usage: php kokilo-deployment.php check|check-active|render-entry branch1|branch2|master COMMIT /absolute/backup/manifest.json\n");
     exit(2);
 }
 
 $target = $targets[$identity];
-$otherIdentity = $identity === 'branch1' ? 'branch2' : 'branch1';
 $errors = IndependentInstallationGuard::inspectPaths($targets, $identity);
 $application = $target['application'];
 $environmentPath = $application.'/.env';
@@ -43,28 +42,44 @@ if (! is_file($environmentPath) || is_link($environmentPath)) {
         }
     }
 
-    $otherEnvironment = $targets[$otherIdentity]['application'].'/.env';
-    if (is_file($otherEnvironment)) {
-        try {
-            $other = Dotenv::parse((string) file_get_contents($otherEnvironment));
-            if (($environment['APP_KEY'] ?? '') === ($other['APP_KEY'] ?? null)) {
-                $errors[] = 'Both installations use the same APP_KEY.';
+    $peerDatabases = [];
+    foreach ($targets as $peerIdentity => $peer) {
+        if ($peerIdentity === $identity) {
+            continue;
+        }
+        $otherEnvironment = $peer['application'].'/.env';
+        $peerDatabase = $peer['database'];
+        if (is_file($otherEnvironment)) {
+            try {
+                $other = Dotenv::parse((string) file_get_contents($otherEnvironment));
+                $peerDatabase = $peerDatabase ?: ($other['DB_DATABASE'] ?? '');
+                if (($environment['APP_KEY'] ?? '') === ($other['APP_KEY'] ?? null)) {
+                    $errors[] = 'Installations use the same APP_KEY.';
+                }
+                if (($environment['DB_USERNAME'] ?? '') === ($other['DB_USERNAME'] ?? null)) {
+                    $errors[] = 'Installations use the same database user.';
+                }
+                if (($environment['DB_DATABASE'] ?? '') === ($other['DB_DATABASE'] ?? null)) {
+                    $errors[] = 'Installations use the same database.';
+                }
+            } catch (Throwable) {
+                $errors[] = 'Other installation environment could not be compared.';
             }
-            if (($environment['DB_USERNAME'] ?? '') === ($other['DB_USERNAME'] ?? null)) {
-                $errors[] = 'Both installations use the same database user.';
-            }
-        } catch (Throwable) {
-            $errors[] = 'Other installation environment could not be compared.';
+        }
+        if ($peerDatabase !== '') {
+            $peerDatabases[] = $peerDatabase;
         }
     }
 
     if ($errors === []) {
-        $errors = array_merge($errors, IndependentInstallationGuard::inspectDatabase($target, $environment, $targets[$otherIdentity]['database']));
+        foreach (array_unique($peerDatabases) as $peerDatabase) {
+            $errors = array_merge($errors, IndependentInstallationGuard::inspectDatabase($target, $environment, $peerDatabase));
+        }
     }
 }
 
 $marker = $application.'/.kokilo-installation';
-if (($identity === 'branch2' && ! is_file($marker))
+if (($identity !== 'branch1' && ! is_file($marker))
     || (is_file($marker) && trim((string) file_get_contents($marker)) !== $identity)) {
     $errors[] = 'Installation identity marker is missing or incorrect.';
 }

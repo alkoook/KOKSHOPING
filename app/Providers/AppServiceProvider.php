@@ -17,6 +17,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $expectedInstallation = defined('KOKILO_EXPECTED_INSTALLATION')
+            ? constant('KOKILO_EXPECTED_INSTALLATION')
+            : (getenv('KOKILO_INSTALLATION') === 'master' ? 'master' : null);
+        if ($expectedInstallation !== null && config('kokshoping.installation') !== $expectedInstallation) {
+            throw new \RuntimeException('Installation identity does not match the trusted entry point.');
+        }
+        if (config('kokshoping.installation') === 'master' && $this->app->routesAreCached()) {
+            throw new \RuntimeException('Cached routes are not supported for the master installation.');
+        }
+
         $this->app->scoped(StorefrontSettings::class);
     }
 
@@ -26,6 +36,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::before(function (User $user): ?bool {
+            if (config('kokshoping.installation') === 'master') {
+                return null;
+            }
+
             return $user->hasRole('Super Admin') ? true : null;
         });
 

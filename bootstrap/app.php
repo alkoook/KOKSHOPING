@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureMasterInstallation;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\SetApplicationLocale;
 use App\Services\UserFacingMessage;
@@ -18,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->prepend(EnsureMasterInstallation::class);
         $middleware->web(append: [SetApplicationLocale::class]);
         $middleware->alias([
             'permission' => PermissionMiddleware::class,
@@ -25,7 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'user.active' => EnsureUserIsActive::class,
         ]);
         $middleware->redirectGuestsTo(fn (Request $request): string => route('login'));
-        $middleware->redirectUsersTo(fn (Request $request): string => route('admin.dashboard'));
+        $middleware->redirectUsersTo(fn (Request $request): string => route(config('kokshoping.installation') === 'master' ? 'master.dashboard' : 'admin.dashboard'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (DomainException $exception, Request $request) {

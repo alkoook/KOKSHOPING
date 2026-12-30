@@ -34,6 +34,12 @@ return [
         'settings.updated' => 'تعديل إعدادات المتجر',
     ],
     'domain' => [
+        'The payment exceeds this invoice’s verified outstanding balance; record a separate advance instead.' => 'المبلغ أكبر من الرصيد المتبقي على الفاتورة. أدخل مبلغاً لا يتجاوز الرصيد، وسجّل أي مبلغ إضافي كسلفة مستقلة.',
+        'Operational paid/refunded totals do not reconcile to the accounting open item; reconcile legacy history before payment.' => 'لا تتطابق دفعات الفاتورة ومرتجعاتها مع الرصيد المحاسبي. اطلب مراجعة المحاسب قبل تسجيل دفعة جديدة.',
+        'The invoice payment status does not reconcile to its accounting open item.' => 'حالة دفع الفاتورة لا تتطابق مع رصيدها المحاسبي. اطلب مراجعة المحاسب قبل المتابعة.',
+        'A posted discount lacks its accounting note.' => 'بيانات قيد الخصم غير مكتملة. اطلب مراجعة المحاسب قبل تسجيل الدفعة.',
+        'Select an active platform treasury account with a valid active ledger account.' => 'اختر خزينة نشطة ومهيأة محاسبياً قبل تسجيل الدفعة.',
+        'Select whether the SYP payment uses the old or new denomination.' => 'اختر تسمية الليرة القديمة أو الجديدة للمبلغ المدفوع.',
         'Enter a valid barcode or SKU.' => 'أدخل باركوداً أو رمز منتج صالحاً ثم أعد البحث.',
         'No active product variant matches this barcode or SKU.' => 'لم يُعثر على منتج نشط بهذا الباركود أو الرمز. تحقق من الرمز ثم أعد المحاولة.',
         'The accounting date must belong to exactly one financial period.' => 'تاريخ العملية لا يقع ضمن فترة مالية مفتوحة واحدة. راجع الفترات المالية قبل الترحيل.',

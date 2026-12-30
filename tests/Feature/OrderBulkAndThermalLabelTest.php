@@ -4,6 +4,7 @@ use App\Enums\OrderStatus;
 use App\Livewire\Admin\Orders\Index;
 use App\Models\DeliveryCompany;
 use App\Models\Order;
+use App\Models\Setting;
 use App\Models\ShippingArea;
 use App\Models\ShippingMethod;
 use App\Models\User;
@@ -88,6 +89,19 @@ test('order receipt HTML uses the configured thermal roll width', function () {
     ]))->assertOk()->getContent();
 
     expect($contents)->toContain('--thermal-paper: 80mm')->toContain('padding: 10mm');
+});
+
+test('bulk thermal printing uses 80 mm while single receipts keep their configured width', function () {
+    $user = User::factory()->create(['is_active' => true]);
+    Permission::findOrCreate('orders.view', 'web');
+    $user->givePermissionTo('orders.view');
+    Setting::query()->create(['key' => 'invoice.thermal_width', 'value' => '58', 'type' => 'string', 'group' => 'invoice', 'is_public' => false]);
+    $order = Order::factory()->create(['status' => OrderStatus::Confirmed]);
+
+    $this->actingAs($user)->get(route('admin.orders.labels', ['selected_ids' => [$order->id]]))
+        ->assertOk()->assertSee('--thermal-paper: 58mm', false);
+    $this->get(route('admin.orders.labels', ['selected_ids' => [$order->id], 'paper' => '80']))
+        ->assertOk()->assertSee('--thermal-paper: 80mm', false);
 });
 
 test('unauthorized users cannot print labels or bulk change order status', function () {
@@ -198,7 +212,7 @@ test('all-eligible selection opens the thermal print document in a new tab', fun
     $confirmed = Order::factory()->create(['status' => OrderStatus::Confirmed]);
     $shipped = Order::factory()->create(['status' => OrderStatus::Shipped]);
 
-    $url = route('admin.orders.labels', ['selected_ids' => [$confirmed->id, $shipped->id]]);
+    $url = route('admin.orders.labels', ['selected_ids' => [$confirmed->id, $shipped->id], 'paper' => '80']);
 
     Livewire::actingAs($user)->test(Index::class)
         ->set('selectedIds', [$confirmed->id, $shipped->id])

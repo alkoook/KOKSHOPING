@@ -52,5 +52,6 @@ test('three storefront themes expose their approved tokens and self hosted typog
     expect($layout)
         ->toContain("const key = 'kokshopping-store-theme';")
         ->toContain("dark: 'midnight', crimson: 'midnight', lime: 'eclipse', royal: 'eclipse', light: 'moonlight'")
-        ->toContain("document.documentElement.classList.toggle('dark', theme === 'midnight')");
+        ->toContain("const isDark = theme === 'midnight' || (branchTwo && theme === 'eclipse');")
+        ->toContain("document.documentElement.classList.toggle('dark', isDark)");
 });

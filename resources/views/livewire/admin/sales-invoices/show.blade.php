@@ -107,6 +107,10 @@
         <article class="kok-card p-5"><p class="text-xs text-[var(--kok-muted)]">المتبقي</p><p class="mt-2 text-2xl font-black" dir="ltr">{{ $accountingSummary['receivable'] ? number_format((float) $accountingSummary['receivable']->outstanding_amount, 2) : ($invoice->status->value === 'draft' ? number_format((float) bcsub($invoice->grand_total, $invoice->paid_total, 4), 2) : '—') }}</p></article>
     </section>
 
+    @if($invoice->currency === 'SYP' && $invoice->syp_denomination === \App\Enums\SypDenomination::Old && $accountingSummary['receivable'])
+        <p class="text-sm text-[var(--kok-muted)]">إجمالي الفاتورة والمدفوع بالليرة القديمة؛ الرصيد المحاسبي المتبقي معروض بالليرة الجديدة.</p>
+    @endif
+
     @if($invoice->status !== \App\Enums\DocumentStatus::Cancelled && auth()->user()->can('sales.create'))
         <details name="sales-invoice-action" class="kok-card border-red-500/25 p-5 print:hidden"><summary class="cursor-pointer font-bold">إلغاء الفاتورة</summary><form wire:submit="cancelInvoice" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"><label class="kok-field flex-1"><span class="kok-label">سبب الإلغاء *</span><input wire:model="cancellationReason" class="kok-input" placeholder="سبب واضح وقابل للتدقيق">@error('cancellationReason')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label><button class="kok-btn kok-btn-danger" data-kok-confirm="تأكيد إلغاء الفاتورة؟ سيعكس المخزون إن كانت معتمدة." wire:loading.attr="disabled">إلغاء الفاتورة</button></form></details>
     @elseif($invoice->status === \App\Enums\DocumentStatus::Cancelled)

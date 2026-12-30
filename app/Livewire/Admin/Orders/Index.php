@@ -121,7 +121,7 @@ class Index extends Component
         }
 
         $this->printIneligible = [];
-        $this->dispatch('kok-open-print-tab', url: route('admin.orders.labels', ['selected_ids' => $ids]));
+        $this->dispatch('kok-open-print-tab', url: route('admin.orders.labels', ['selected_ids' => $ids, 'paper' => '80']));
     }
 
     public function deselectIneligible(): void

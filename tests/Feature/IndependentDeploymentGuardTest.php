@@ -11,7 +11,7 @@ function independentDeploymentFixture(): array
     $root = str_replace('\\', '/', realpath($root));
     $targets = [];
 
-    foreach (['branch1', 'branch2'] as $identity) {
+    foreach (['branch1', 'branch2', 'master'] as $identity) {
         $application = $root.'/'.$identity.'/application';
         $public = $root.'/'.$identity.'/public_html';
         File::ensureDirectoryExists($application.'/storage/app/public');
@@ -45,7 +45,8 @@ it('accepts distinct canonical application and public paths', function () {
 
     try {
         expect(IndependentInstallationGuard::inspectPaths($targets, 'branch1'))->toBe([])
-            ->and(IndependentInstallationGuard::inspectPaths($targets, 'branch2'))->toBe([]);
+            ->and(IndependentInstallationGuard::inspectPaths($targets, 'branch2'))->toBe([])
+            ->and(IndependentInstallationGuard::inspectPaths($targets, 'master'))->toBe([]);
     } finally {
         File::deleteDirectory($root);
     }
@@ -64,7 +65,31 @@ it('rejects a linked application path in either direction', function (string $id
         rmdir($link);
         File::deleteDirectory($root);
     }
-})->with(['branch1', 'branch2']);
+})->with(['branch1', 'branch2', 'master']);
+
+it('rejects master application or public paths that overlap a branch', function (string $kind) {
+    [$root, $targets] = independentDeploymentFixture();
+    $targets['master'][$kind] = $targets['branch1'][$kind];
+
+    try {
+        expect(IndependentInstallationGuard::inspectPaths($targets, 'master'))->toContain(
+            $kind === 'application' ? 'Application directories overlap.' : 'Public document roots overlap.'
+        );
+    } finally {
+        File::deleteDirectory($root);
+    }
+})->with(['application', 'public']);
+
+it('rejects master public roots that overlap any application directory', function () {
+    [$root, $targets] = independentDeploymentFixture();
+    $targets['master']['public'] = $targets['branch2']['application'];
+
+    try {
+        expect(IndependentInstallationGuard::inspectPaths($targets, 'master'))->toContain('Application and public directories overlap.');
+    } finally {
+        File::deleteDirectory($root);
+    }
+});
 
 it('rejects a public storage link to the other installation', function () {
     [$root, $targets] = independentDeploymentFixture();
@@ -111,6 +136,29 @@ it('validates the target environment and rejects identity or shared-state redire
     ['DB_QUEUE_CONNECTION', 'other', 'DB_QUEUE_CONNECTION must not redirect this installation.'],
     ['SESSION_SECURE_COOKIE', 'false', 'SESSION_SECURE_COOKIE must be true.'],
 ]);
+
+it('requires a separate explicitly configured master database and host-only session', function () {
+    $target = [
+        'application' => '/tmp/master', 'public' => '/tmp/master-public',
+        'domain' => 'https://master.kokilo-sy.com', 'database' => 'independent_master',
+        'database_user' => 'independent_master_user',
+    ];
+    $environment = [
+        'APP_ENV' => 'production', 'APP_DEBUG' => 'false', 'APP_URL' => $target['domain'],
+        'APP_KEY' => 'base64:'.base64_encode(random_bytes(32)), 'KOKILO_INSTALLATION' => 'master',
+        'DB_CONNECTION' => 'mysql', 'DB_HOST' => 'localhost', 'DB_DATABASE' => $target['database'],
+        'DB_USERNAME' => $target['database_user'], 'SESSION_DRIVER' => 'database',
+        'SESSION_COOKIE' => 'kokilo_master_session', 'SESSION_DOMAIN' => 'null', 'SESSION_SECURE_COOKIE' => 'true',
+        'CACHE_STORE' => 'database', 'QUEUE_CONNECTION' => 'database', 'QUEUE_FAILED_DRIVER' => 'database-uuids',
+        'FILESYSTEM_DISK' => 'local',
+    ];
+    expect(IndependentInstallationGuard::inspectEnvironment('master', $target, $environment))->toBe([]);
+    $environment['SESSION_COOKIE'] = 'kokilo_branch2_session';
+    expect(IndependentInstallationGuard::inspectEnvironment('master', $target, $environment))->toContain('SESSION_COOKIE does not match the selected installation.');
+    $environment['SESSION_COOKIE'] = 'kokilo_master_session';
+    $target['database'] = 'u767871946_kokilo';
+    expect(IndependentInstallationGuard::inspectEnvironment('master', $target, $environment))->toContain('Master database target is missing or overlaps a branch.');
+});
 
 it('rejects cached configuration copied from the other installation', function () {
     $application = '/home/u767871946/kokilo-branch2';

@@ -11,7 +11,7 @@ function installationEntryFixture(): array
     $applications = [];
     $webRoots = [];
 
-    foreach (['branch1' => 'FIRST', 'branch2' => 'SECOND'] as $identity => $response) {
+    foreach (['branch1' => 'FIRST', 'branch2' => 'SECOND', 'master' => 'MASTER'] as $identity => $response) {
         $application = $root.'/'.$identity.'/application';
         $webRoot = $root.'/'.$identity.'/public_html';
         foreach ([$application.'/bootstrap', $application.'/vendor', $application.'/storage/app/public', $webRoot] as $directory) {
@@ -66,6 +66,20 @@ it('rejects a missing application, wrong application path, and incorrect install
     }
 })->with(['missing-application', 'wrong-application', 'wrong-identity']);
 
+it('requires an explicit matching identity for the master entry point', function () {
+    [$root, $applications, $webRoots] = installationEntryFixture();
+
+    try {
+        expect(executeInstallationEntry($webRoots['master'].'/index.php')[0])->toBe('MASTER');
+        unlink($applications['master'].'/.kokilo-installation');
+        expect(executeInstallationEntry($webRoots['master'].'/index.php')[0])->toBe('Application unavailable.');
+        file_put_contents($applications['master'].'/.kokilo-installation', 'branch1');
+        expect(executeInstallationEntry($webRoots['master'].'/index.php')[0])->toBe('Application unavailable.');
+    } finally {
+        File::deleteDirectory($root);
+    }
+});
+
 it('rejects a repository entry point copied to a separated document root', function () {
     [$root, , $webRoots] = installationEntryFixture();
 
@@ -113,7 +127,7 @@ it('serves each generated entry point through local HTTP', function (string $ide
         $server->stop();
         File::deleteDirectory($root);
     }
-})->with([['branch1', 'FIRST'], ['branch2', 'SECOND']]);
+})->with([['branch1', 'FIRST'], ['branch2', 'SECOND'], ['master', 'MASTER']]);
 
 it('detects a linked root before activation even when HTTP canonicalization hides it from PHP', function () {
     [$root, $applications, $webRoots] = installationEntryFixture();

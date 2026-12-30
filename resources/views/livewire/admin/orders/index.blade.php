@@ -17,8 +17,8 @@
     </div>
 
     <section class="kok-card space-y-3 p-4 print:hidden"><h2 class="font-black">طباعة وتصدير الطلبات</h2><p class="text-sm kok-muted">تُطبق جميع المرشحات الحالية على الصفحات كلها، أو على الطلبات المحددة فقط. المبالغ المطلوب تحصيلها تخص الدفع عند التسليم وغير المقبوض فعلياً.</p>
-        <div class="flex flex-wrap gap-2"><a href="{{ route('admin.orders.print', ['filters' => $this->activeFilters()]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-primary">طباعة كل النتائج</a><button type="button" wire:click="requestExport('pdf')" class="kok-btn kok-btn-secondary">PDF لكل النتائج</button><button type="button" wire:click="requestExport('xlsx')" class="kok-btn kok-btn-secondary">XLSX لكل النتائج</button>
-            @if($selectedIds !== [])<a href="{{ route('admin.orders.print', ['filters' => $this->activeFilters(), 'selected_ids' => $selectedIds]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">طباعة المحدد ({{ count($selectedIds) }})</a><button type="button" wire:click="requestExport('pdf', 'selected')" class="kok-btn kok-btn-secondary">PDF للمحدد</button><button type="button" wire:click="requestExport('xlsx', 'selected')" class="kok-btn kok-btn-secondary">XLSX للمحدد</button>@endif
+        <div class="flex flex-wrap gap-2"><a href="{{ route('admin.orders.print', ['filters' => $this->activeFilters()]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-primary">طباعة كشف الشحن A4 لكل النتائج</a><button type="button" wire:click="requestExport('pdf')" class="kok-btn kok-btn-secondary">PDF لكل النتائج</button><button type="button" wire:click="requestExport('xlsx')" class="kok-btn kok-btn-secondary">XLSX لكل النتائج</button>
+            @if($selectedIds !== [])<a href="{{ route('admin.orders.print', ['filters' => $this->activeFilters(), 'selected_ids' => $selectedIds]) }}" target="_blank" rel="noopener" class="kok-btn kok-btn-secondary">طباعة كشف الشحن A4 للمحدد ({{ count($selectedIds) }})</a><button type="button" wire:click="requestExport('pdf', 'selected')" class="kok-btn kok-btn-secondary">PDF للمحدد</button><button type="button" wire:click="requestExport('xlsx', 'selected')" class="kok-btn kok-btn-secondary">XLSX للمحدد</button>@endif
             <a href="{{ route('admin.background-tasks.index') }}" wire:navigate class="kok-btn kok-btn-secondary">ملفات التصدير</a></div>
         @error('selectedIds')<p role="alert" class="text-red-600">{{ $message }}</p>@enderror
         @if($printIneligible !== [])
@@ -33,7 +33,7 @@
                 <button type="button" wire:click="deselectIneligible" class="kok-btn kok-btn-secondary mt-3">إلغاء تحديد الطلبات غير المؤهلة ({{ count($printIneligible) }})</button>
             </div>
         @endif
-        @if($selectedIds !== [])<button type="button" wire:click="printSelectedLabels" class="kok-btn kok-btn-secondary">طباعة إيصالات المحدد ({{ count($selectedIds) }})</button>@endif
+        @if($selectedIds !== [])<button type="button" wire:click="printSelectedLabels" class="kok-btn kok-btn-secondary">طباعة حرارية 80 مم لإيصالات المحدد ({{ count($selectedIds) }})</button>@endif
     </section>
 
     <section class="kok-card space-y-3 p-4" aria-label="تصدير لشركة التوصيل">

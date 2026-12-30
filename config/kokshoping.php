@@ -3,6 +3,11 @@
 return [
     'installation' => env('KOKILO_INSTALLATION', 'branch1'),
 
+    'master' => [
+        'database' => env('KOKILO_MASTER_DATABASE'),
+        'database_user' => env('KOKILO_MASTER_DATABASE_USER'),
+    ],
+
     'admin' => [
         'name' => env('KOKSHOPING_ADMIN_NAME', 'KOKILO Admin'),
         'email' => env('KOKSHOPING_ADMIN_EMAIL'),

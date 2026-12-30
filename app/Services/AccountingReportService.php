@@ -15,6 +15,7 @@ use App\Models\OpenItem;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseReturn;
 use App\Models\SalesInvoice;
+use App\Models\SalesInvoiceDiscount;
 use App\Models\SalesReturn;
 use App\Models\TreasuryMovement;
 use Carbon\CarbonImmutable;
@@ -24,6 +25,8 @@ use Illuminate\Support\Facades\DB;
 
 class AccountingReportService
 {
+    public function __construct(private CurrencyConversionService $conversion) {}
+
     /** @return array<string, array{receipts:string,disbursements:string,net:string}> */
     public function classifiedCashFlow(string $from, string $to): array
     {
@@ -136,6 +139,10 @@ class AccountingReportService
                 $purchaseType = (new PurchaseInvoice)->getMorphClass();
                 $saleIds = $items->where('source_type', $saleType)->pluck('source_id')->all();
                 $purchaseIds = $items->where('source_type', $purchaseType)->pluck('source_id')->all();
+                $sales = SalesInvoice::query()->whereIn('id', $saleIds)->get(['id', 'currency', 'syp_denomination'])->keyBy('id');
+                $purchases = PurchaseInvoice::query()->whereIn('id', $purchaseIds)->get(['id', 'currency', 'syp_denomination'])->keyBy('id');
+                $discounts = SalesInvoiceDiscount::query()->whereIn('sales_invoice_id', $saleIds)
+                    ->where('status', DocumentStatus::Posted)->with('journalEntry.reversal')->get()->groupBy('sales_invoice_id');
                 $saleCredits = SalesReturn::query()->whereIn('sales_invoice_id', $saleIds)
                     ->where('status', DocumentStatus::Posted)->whereDate('return_date', '<=', $asOf->toDateString())
                     ->get()->groupBy('sales_invoice_id');
@@ -173,12 +180,30 @@ class AccountingReportService
                     foreach ($item->allocations as $allocation) {
                         $remaining = bcsub($remaining, (string) $allocation->document_amount, 4);
                     }
+                    $invoice = $item->source_type === $saleType ? $sales->get($item->source_id)
+                        : ($item->source_type === $purchaseType ? $purchases->get($item->source_id) : null);
+                    foreach ($discounts->get($item->source_id, collect()) as $discount) {
+                        if ($item->source_type !== $saleType) {
+                            break;
+                        }
+                        $entry = $discount->journalEntry;
+                        if ($entry === null || $entry->status !== JournalEntryStatus::Posted
+                            || $entry->source_type !== $discount->getMorphClass() || $entry->source_id !== $discount->id
+                            || $entry->posting_type !== 'sales_invoice.discount_credit_note') {
+                            throw new \DomainException('تعذر إعداد أعمار الذمم لوجود قيد خصم غير مطابق.');
+                        }
+                        if ($entry->entry_date->isAfter($asOf) || ($entry->reversal?->status === JournalEntryStatus::Posted && ! $entry->reversal->entry_date->isAfter($asOf))) {
+                            continue;
+                        }
+                        $remaining = bcsub($remaining, $this->normalizedDocumentAmount($invoice, (string) $discount->amount), 4);
+                    }
                     $notes = $item->source_type === $saleType ? $saleCredits->get($item->source_id, collect())
                         : ($item->source_type === $purchaseType ? $purchaseDebits->get($item->source_id, collect()) : collect());
                     foreach ($notes as $note) {
+                        $total = $this->normalizedDocumentAmount($invoice, (string) $note->total);
                         $offset = $note instanceof SalesReturn
-                            ? bcsub((string) $note->total, (string) $note->refund_liability, 4)
-                            : bcsub((string) $note->total, (string) $note->reimbursement_due, 4);
+                            ? bcsub($total, (string) $note->refund_liability, 4)
+                            : bcsub($total, (string) $note->reimbursement_due, 4);
                         $remaining = bcsub($remaining, $offset, 4);
                     }
                     if (bccomp($remaining, '0', 4) <= 0) {
@@ -208,6 +233,17 @@ class AccountingReportService
         ksort($result);
 
         return $result;
+    }
+
+    private function normalizedDocumentAmount(SalesInvoice|PurchaseInvoice|null $invoice, string $amount): string
+    {
+        if ($invoice === null || ($invoice->currency === 'SYP' && $invoice->syp_denomination === null)) {
+            throw new \DomainException('تعذر إعداد أعمار الذمم لعدم اكتمال بيانات عملة الفاتورة.');
+        }
+
+        return $invoice->currency === 'SYP'
+            ? $this->conversion->normalizeSyp($amount, $invoice->syp_denomination)
+            : bcadd($amount, '0', 4);
     }
 
     /** @return array{accounts:Collection, period_debit:string, period_credit:string, closing_debit:string, closing_credit:string} */

@@ -8,6 +8,7 @@ use App\Enums\ExchangeRateType;
 use App\Enums\FinancialAccountPurpose;
 use App\Enums\FundOwnership;
 use App\Enums\InventoryMovementType;
+use App\Enums\JournalEntryStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SypDenomination;
@@ -15,6 +16,7 @@ use App\Models\AccountingAccountMapping;
 use App\Models\AccountingConfiguration;
 use App\Models\DeliveryCompanyCollection;
 use App\Models\ExchangeRate;
+use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
 use App\Models\OpenItem;
 use App\Models\Payment;
@@ -76,6 +78,7 @@ class ReturnService
             $this->assertReturnProjection($lockedInvoice, $openItem);
             $items = $lockedInvoice->items()->with('variant')->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $taxByItem = $this->salesTaxByItem($lockedInvoice, $items);
+            $discountState = $this->salesDiscountState($lockedInvoice, $items);
             $return = SalesReturn::query()->create([
                 'return_number' => $this->numbers->next('sales_return', 'SR'),
                 'sales_invoice_id' => $lockedInvoice->id,
@@ -89,6 +92,7 @@ class ReturnService
             ]);
             $netTotal = '0.0000';
             $taxTotal = '0.0000';
+            $hasReturnedItems = false;
             $costByDisposition = ['sellable' => '0.0000', 'quarantined' => '0.0000', 'damaged' => '0.0000'];
 
             foreach ($quantities as $itemId => $rawQuantity) {
@@ -102,6 +106,9 @@ class ReturnService
                     throw new DomainException('اختر بنداً موجوداً وتصنيف فحص صالحاً لكل كمية مرتجعة.');
                 }
                 [$previousQuantity, $previousNet, $previousCost, $previousTax] = $this->priorSalesAmounts($item);
+                if ($discountState !== null) {
+                    $previousNet = $discountState[$item->id]['returned'];
+                }
                 $remaining = bcsub((string) $item->quantity, $previousQuantity, 4);
                 if (bccomp($quantity, $remaining, 4) > 0) {
                     throw new DomainException('كمية المرتجع تتجاوز الكمية المتبقية للبند '.$item->product_name);
@@ -109,6 +116,14 @@ class ReturnService
                 $original = $this->originalMovement($lockedInvoice, $item->id, InventoryMovementType::Sale);
                 $originalCost = bcmul((string) $original->functional_value_change, '-1', 4);
                 $lineNet = $this->share($quantity, $remaining, (string) $item->line_total, $previousNet, (string) $item->quantity);
+                if ($discountState !== null) {
+                    $remainingGross = bcsub((string) $item->line_total, $previousNet, 4);
+                    $discount = $this->remainingDiscountShare($quantity, $remaining, $discountState[$item->id]['discount'], $lineNet, $remainingGross);
+                    $lineNet = bcsub($lineNet, $discount, 4);
+                    if (bccomp($lineNet, '0', 4) < 0) {
+                        throw new DomainException('تعذر مطابقة خصم البند مع المرتجع؛ راجع السجل المحاسبي.');
+                    }
+                }
                 $lineTax = $this->share($quantity, $remaining, $taxByItem[$item->id], $previousTax, (string) $item->quantity);
                 $lineCost = $this->share($quantity, $remaining, $originalCost, $previousCost, (string) $item->quantity);
                 if (bccomp($lineCost, '0', 4) <= 0) {
@@ -126,6 +141,7 @@ class ReturnService
                     'functional_cost' => $lineCost,
                     'disposition' => $disposition,
                 ]);
+                $hasReturnedItems = true;
                 if ($disposition === 'sellable') {
                     $movement = $this->inventory->adjust($item->variant, $lockedInvoice->warehouse, $quantity, InventoryMovementType::SaleReturn, $return, $actor, $reason, Uuid::uuid5(Uuid::NAMESPACE_DNS, "sales-return:{$return->id}:{$item->id}")->toString());
                     $this->valuation->valuePostedReturn($original, $movement, $lineCost);
@@ -135,7 +151,7 @@ class ReturnService
                 $taxTotal = bcadd($taxTotal, $lineTax, 4);
             }
             $total = bcadd($netTotal, $taxTotal, 4);
-            if (bccomp($total, '0', 4) <= 0) {
+            if (! $hasReturnedItems || bccomp($total, '0', 4) < 0 || (bccomp($total, '0', 4) === 0 && $discountState === null)) {
                 throw new DomainException('يلزم اختيار كمية مرتجعة ذات قيمة موجبة.');
             }
             $normalized = $this->normalizeInvoiceAmount($lockedInvoice, $total);
@@ -590,6 +606,147 @@ class ReturnService
         }
 
         return $taxByItem;
+    }
+
+    /**
+     * Reconstruct line allocations in journal order without changing posted history.
+     *
+     * @param  Collection<int, SalesInvoiceItem>  $items
+     * @return array<int, array{quantity:string, returned:string, discount:string}>|null
+     */
+    private function salesDiscountState(SalesInvoice $invoice, Collection $items, bool $includeUndiscountedHistory = false): ?array
+    {
+        $discounts = $invoice->discounts()->where('status', DocumentStatus::Posted->value)->get();
+        if ($discounts->isEmpty() && ! $includeUndiscountedHistory) {
+            return null;
+        }
+
+        $returns = $invoice->returns()->with('items')->where('status', DocumentStatus::Posted->value)->get();
+        $events = $discounts->concat($returns)->sortBy('journal_entry_id')->values();
+        $journalIds = $events->pluck('journal_entry_id');
+        if ($journalIds->contains(null) || $journalIds->unique()->count() !== $events->count()) {
+            throw new DomainException('سجل الخصومات والمرتجعات غير مكتمل؛ يلزم مطابقته قبل إنشاء مرتجع.');
+        }
+        $journals = JournalEntry::query()->whereIn('id', $journalIds)->get()->keyBy('id');
+        $state = [];
+        foreach ($items as $item) {
+            $state[$item->id] = ['quantity' => '0.0000', 'returned' => '0.0000', 'discount' => '0.0000'];
+        }
+
+        foreach ($events as $event) {
+            $journal = $journals->get($event->journal_entry_id);
+            $isReturn = $event instanceof SalesReturn;
+            if ($journal === null || $journal->status !== JournalEntryStatus::Posted
+                || $journal->source_type !== $event->getMorphClass()
+                || (string) $journal->source_id !== (string) $event->id
+                || $journal->posting_type !== ($isReturn ? 'sales_return.credit_note' : 'sales_invoice.discount_credit_note')
+                || $journal->reversal()->exists()) {
+                throw new DomainException('قيد خصم أو مرتجع سابق غير صالح؛ يلزم مطابقته قبل إنشاء مرتجع.');
+            }
+            if (! $isReturn) {
+                $this->allocateSalesDiscount($items, $state, (string) $event->amount);
+
+                continue;
+            }
+
+            $sum = '0.0000';
+            foreach ($event->items as $returnedItem) {
+                $id = $returnedItem->sales_invoice_item_id;
+                $item = $items->get($id);
+                if ($item === null || ! isset($state[$id])) {
+                    throw new DomainException('بند مرتجع تاريخي غير متاح؛ يلزم مطابقته قبل إنشاء مرتجع.');
+                }
+                $remaining = bcsub((string) $item->quantity, $state[$id]['quantity'], 4);
+                $quantity = (string) $returnedItem->quantity;
+                if (bccomp($quantity, '0', 4) <= 0 || bccomp($quantity, $remaining, 4) > 0) {
+                    throw new DomainException('كمية مرتجع تاريخي غير متطابقة؛ يلزم مراجعتها.');
+                }
+                $gross = $this->share($quantity, $remaining, (string) $item->line_total, $state[$id]['returned'], (string) $item->quantity);
+                $remainingGross = bcsub((string) $item->line_total, $state[$id]['returned'], 4);
+                $discount = $this->remainingDiscountShare($quantity, $remaining, $state[$id]['discount'], $gross, $remainingGross);
+                if (bccomp(bcsub($gross, $discount, 4), (string) $returnedItem->line_total, 4) !== 0) {
+                    throw new DomainException('خصم مرتجع تاريخي غير مطابق؛ يلزم تسويته محاسبياً قبل إنشاء مرتجع جديد.');
+                }
+                $state[$id]['quantity'] = bcadd($state[$id]['quantity'], $quantity, 4);
+                $state[$id]['returned'] = bcadd($state[$id]['returned'], $gross, 4);
+                $state[$id]['discount'] = bcsub($state[$id]['discount'], $discount, 4);
+                $sum = bcadd($sum, bcadd((string) $returnedItem->line_total, (string) $returnedItem->tax_total, 4), 4);
+            }
+            if (bccomp($sum, (string) $event->total, 4) !== 0) {
+                throw new DomainException('مجموع بنود مرتجع تاريخي لا يطابق إشعاره؛ يلزم مطابقته.');
+            }
+        }
+
+        return $state;
+    }
+
+    /** @return array<int, string> */
+    public function salesDiscountAllocations(SalesInvoice $invoice, string $amount): array
+    {
+        $items = $invoice->items()->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $state = $this->salesDiscountState($invoice, $items, true);
+        $before = $state;
+        $this->allocateSalesDiscount($items, $state, $amount);
+        $allocations = [];
+        foreach ($state as $itemId => $values) {
+            $share = bcsub($values['discount'], $before[$itemId]['discount'], 4);
+            if (bccomp($share, '0', 4) > 0) {
+                $allocations[$itemId] = $share;
+            }
+        }
+
+        return $allocations;
+    }
+
+    /**
+     * @param  Collection<int, SalesInvoiceItem>  $items
+     * @param  array<int, array{quantity:string, returned:string, discount:string}>  $state
+     */
+    private function allocateSalesDiscount(Collection $items, array &$state, string $amount): void
+    {
+        $eligible = [];
+        $remainingBase = '0.0000';
+        foreach ($items as $item) {
+            $base = bcsub(bcsub((string) $item->line_total, $state[$item->id]['returned'], 4), $state[$item->id]['discount'], 4);
+            if (bccomp($base, '0', 4) < 0) {
+                throw new DomainException('قيمة بند تاريخي لا تطابق خصوماته ومرتجعاته.');
+            }
+            if (bccomp($base, '0', 4) > 0) {
+                $eligible[$item->id] = $base;
+                $remainingBase = bcadd($remainingBase, $base, 4);
+            }
+        }
+        if (bccomp($amount, $remainingBase, 4) > 0) {
+            throw new DomainException('الخصم التاريخي أكبر من قيمة البنود المتاحة؛ يلزم مطابقته قبل المرتجع.');
+        }
+        $remainingDiscount = $amount;
+        foreach ($eligible as $id => $base) {
+            $share = bccomp($base, $remainingBase, 4) === 0
+                ? $remainingDiscount
+                : $this->conversion->proportion($base, $remainingBase, $remainingDiscount);
+            $share = $this->lesser($share, $base);
+            $state[$id]['discount'] = bcadd($state[$id]['discount'], $share, 4);
+            $remainingDiscount = bcsub($remainingDiscount, $share, 4);
+            $remainingBase = bcsub($remainingBase, $base, 4);
+        }
+        if (bccomp($remainingDiscount, '0', 4) !== 0) {
+            throw new DomainException('تعذر توزيع خصم الفاتورة بدقة على البنود.');
+        }
+    }
+
+    private function remainingDiscountShare(string $quantity, string $remaining, string $discount, string $gross, string $remainingGross): string
+    {
+        if (bccomp($discount, '0', 4) === 0) {
+            return '0.0000';
+        }
+
+        $share = bccomp($quantity, $remaining, 4) === 0
+            ? $discount
+            : $this->conversion->proportion($quantity, $remaining, $discount);
+        $share = $this->lesser($share, $gross);
+        $minimum = bcsub($discount, bcsub($remainingGross, $gross, 4), 4);
+
+        return bccomp($share, $minimum, 4) < 0 ? $minimum : $share;
     }
 
     /** @return array{string,string,string,string} */

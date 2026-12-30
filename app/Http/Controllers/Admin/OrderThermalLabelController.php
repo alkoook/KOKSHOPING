@@ -19,6 +19,7 @@ class OrderThermalLabelController extends Controller
         $validated = $request->validate([
             'selected_ids' => ['required', 'array', 'min:1', 'max:500'],
             'selected_ids.*' => ['required', 'integer', 'distinct'],
+            'paper' => ['nullable', 'in:80'],
         ]);
         $printableStatuses = OrderStatus::printable();
         $selectedIds = array_values(array_unique(array_map('intval', $validated['selected_ids'])));
@@ -39,7 +40,7 @@ class OrderThermalLabelController extends Controller
 
         $amountsDue = $orders->mapWithKeys(fn (Order $order): array => [$order->id => $manifests->amountToCollect($order)])->all();
 
-        $width = (int) $settings->getManaged('invoice.thermal_width', '80');
+        $width = isset($validated['paper']) ? 80 : (int) $settings->getManaged('invoice.thermal_width', '80');
         if (! in_array($width, [58, 72, 80], true)) {
             $width = 80;
         }

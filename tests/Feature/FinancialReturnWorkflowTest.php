@@ -32,6 +32,7 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\AccountingAccountMappingService;
 use App\Services\AccountingControlAccountService;
+use App\Services\AccountingReportService;
 use App\Services\ExchangeRateService;
 use App\Services\FinancialPeriodService;
 use App\Services\InventoryInspectionService;
@@ -199,6 +200,37 @@ test('purchase debit note uses discounted historical receipt cost and records su
     expect(Payment::query()->where('direction', 'incoming')->count())->toBe(1)
         ->and($return->fresh()->reimbursed_total)->toBe('9.0000')
         ->and($context['usd_cash']->fresh()->balance)->toBe('9.0000');
+});
+
+test('purchase invoice shows the accounting payable after an unpaid supplier return', function () {
+    $actor = User::factory()->create();
+    prepareReturnAccounts($actor);
+    $warehouse = Warehouse::factory()->create();
+    $variant = ProductVariant::factory()->create(['cost' => null, 'track_inventory' => true]);
+    $variant->product->update(['track_inventory' => true]);
+    $invoice = app(InvoiceCreationService::class)->createPurchase(Supplier::factory()->create(), $warehouse, today()->toDateString(), 'USD',
+        [['variant_id' => $variant->id, 'quantity' => '2.0000', 'unit_cost' => '10.0000']], $actor);
+    app(PurchaseInvoiceService::class)->post($invoice, $actor, true);
+    app(ReturnService::class)->postPurchaseReturn($invoice, [$invoice->items->first()->id => '1.0000'], $actor, 'إعادة قطعة للمورد بعد الفحص', (string) Str::uuid());
+
+    Livewire::actingAs($actor)->test(PurchaseInvoiceShow::class, ['invoice' => $invoice->fresh()])
+        ->assertSeeHtml('dir="ltr">10.00</p></article></section>');
+    expect(OpenItem::query()->where('source_type', $invoice->getMorphClass())->where('source_id', $invoice->id)->value('outstanding_amount'))->toBe('10.0000');
+});
+
+test('payables aging normalizes old Syrian pound purchase returns', function () {
+    $actor = User::factory()->create();
+    prepareReturnAccounts($actor);
+    app(ExchangeRateService::class)->record('SYP', 'USD', '0.006666666666', ExchangeRateType::Accounting, today()->toDateString(), 'Local test rate', $actor);
+    $warehouse = Warehouse::factory()->create();
+    $variant = ProductVariant::factory()->create(['cost' => null, 'track_inventory' => true]);
+    $variant->product->update(['track_inventory' => true]);
+    $invoice = app(InvoiceCreationService::class)->createPurchase(Supplier::factory()->create(), $warehouse, today()->toDateString(), 'SYP',
+        [['variant_id' => $variant->id, 'quantity' => '2.0000', 'unit_cost' => '100000.0000']], $actor, sypDenomination: SypDenomination::Old);
+    app(PurchaseInvoiceService::class)->post($invoice, $actor, true);
+    app(ReturnService::class)->postPurchaseReturn($invoice, [$invoice->items->first()->id => '1.0000'], $actor, 'Local test return', (string) Str::uuid());
+
+    expect(app(AccountingReportService::class)->currentAging()['payable:SYP']['total'])->toBe('1000.0000');
 });
 
 test('foreign-currency supplier reimbursement realizes FX gain without changing historical inventory cost', function () {

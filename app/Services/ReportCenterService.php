@@ -75,6 +75,17 @@ class ReportCenterService
             ];
         }
         $configured = AccountingConfiguration::query()->where('singleton_key', 1)->value('functional_currency_code');
+        if ($slug === 'product-profitability') {
+            [$previousFrom, $previousTo] = $this->previousPeriod($from, $to);
+            $warning = $this->productProfitabilityWarning($from, $to, $currency)
+                ?? $this->productProfitabilityWarning($previousFrom, $previousTo, $currency);
+            if ($warning !== null) {
+                return compact('title', 'group', 'warning') + [
+                    'columns' => [], 'rows' => $this->paginate(collect()), 'basis' => 'ربحية المنتجات غير متاحة حتى اكتمال المطابقة',
+                    'summary' => [], 'comparison' => [],
+                ];
+            }
+        }
         if (in_array($slug, ['profit-loss', 'receivables', 'payables', 'treasury', 'financial-position'], true)) {
             if ($configured === null) {
                 return compact('title', 'group') + [
@@ -311,21 +322,67 @@ class ReportCenterService
     /** @return array{array<string,string>,Builder,string} */
     private function productProfitability(string $from, string $to, string $currency, string $search): array
     {
+        if (($warning = $this->productProfitabilityWarning($from, $to, $currency)) !== null) {
+            throw new DomainException($warning);
+        }
         $returns = DB::table('sales_return_items as items')->join('sales_returns as returns', 'returns.id', '=', 'items.sales_return_id')
             ->where('returns.status', DocumentStatus::Posted->value)
             ->whereDate('returns.return_date', '<=', $to)
             ->selectRaw('items.sales_invoice_item_id, SUM(items.line_total) returned_total, SUM(items.line_cost) returned_cost')->groupBy('items.sales_invoice_item_id');
+        $discounts = DB::table('sales_invoice_discount_allocations as allocations')
+            ->join('sales_invoice_discounts as discounts', 'discounts.id', '=', 'allocations.sales_invoice_discount_id')
+            ->where('discounts.status', DocumentStatus::Posted->value)->whereDate('discounts.posted_at', '<=', $to)
+            ->selectRaw('allocations.sales_invoice_item_id, SUM(allocations.amount) allocated_discount')->groupBy('allocations.sales_invoice_item_id');
 
         return [
             ['product_name' => 'المنتج', 'sku' => 'الرمز', 'quantity' => 'المباع', 'line_total' => 'إيراد البنود', 'discount_total' => 'الخصومات', 'returned_total' => 'المرتجع', 'line_cost' => 'التكلفة التاريخية', 'gross_profit' => 'ربح إجمالي بعد المرتجع'],
             DB::table('sales_invoice_items as items')->join('sales_invoices as invoices', 'invoices.id', '=', 'items.sales_invoice_id')->leftJoinSub($returns, 'returned', 'returned.sales_invoice_item_id', '=', 'items.id')
+                ->leftJoinSub($discounts, 'allocated', 'allocated.sales_invoice_item_id', '=', 'items.id')
                 ->where('invoices.status', DocumentStatus::Posted->value)->where('invoices.currency', $currency)->where('invoices.invoice_date', '>=', $from)->where('invoices.invoice_date', '<', CarbonImmutable::parse($to)->addDay()->toDateString())
                 ->when($search, fn ($q) => $q->where('items.product_name', 'like', '%'.$search.'%'))
-                ->selectRaw('items.product_name, items.sku, SUM(items.quantity) quantity, SUM(items.line_total) line_total, SUM(items.discount_total) discount_total, SUM(COALESCE(returned.returned_total, 0)) returned_total, SUM(items.line_cost) line_cost, SUM(items.line_total - COALESCE(returned.returned_total, 0) - items.line_cost + COALESCE(returned.returned_cost, 0)) gross_profit')
+                ->selectRaw('items.product_name, items.sku, SUM(items.quantity) quantity, SUM(items.line_total - COALESCE(allocated.allocated_discount, 0)) line_total, SUM(items.discount_total + COALESCE(allocated.allocated_discount, 0)) discount_total, SUM(COALESCE(returned.returned_total, 0)) returned_total, SUM(items.line_cost) line_cost, SUM(items.line_total - COALESCE(allocated.allocated_discount, 0) - COALESCE(returned.returned_total, 0) - items.line_cost + COALESCE(returned.returned_cost, 0)) gross_profit')
                 ->groupBy('items.product_variant_id', 'items.product_name', 'items.sku')
                 ->orderByDesc('gross_profit'),
             $currency.' · ربح إجمالي من البنود وتكلفتها التاريخية، لا صافي ربح',
         ];
+    }
+
+    private function productProfitabilityWarning(string $from, string $to, string $currency): ?string
+    {
+        $functional = AccountingConfiguration::query()->where('singleton_key', 1)->value('functional_currency_code');
+        if ($functional === null || strtoupper($currency) !== $functional) {
+            return 'لا يمكن مقارنة إيراد البنود بتكلفتها التاريخية بعملتين مختلفتين؛ اختر العملة الوظيفية.';
+        }
+        if (! DB::table('accounting_account_mappings')->where('purpose', FinancialAccountPurpose::CostOfGoodsSold->value)->exists()) {
+            return 'حساب تكلفة البضاعة غير مرتبط؛ لا يمكن عرض الربحية قبل اكتمال الإعداد.';
+        }
+        $invoices = DB::table('sales_invoices')->where('status', DocumentStatus::Posted->value)
+            ->where('currency', $currency)->whereDate('invoice_date', '>=', $from)->whereDate('invoice_date', '<=', $to);
+        if (strtoupper($currency) === 'SYP' && (clone $invoices)->where(function ($query): void {
+            $query->whereNull('syp_denomination')->orWhere('syp_denomination', '<>', 'new');
+        })->exists()) {
+            return 'تتضمن الفواتير تسمية ليرة غير متوافقة؛ يلزم فصل التسميات قبل حساب الربحية.';
+        }
+        if (DB::table('sales_invoice_items as items')->join('sales_invoices as invoices', 'invoices.id', '=', 'items.sales_invoice_id')
+            ->where('invoices.status', DocumentStatus::Posted->value)->where('invoices.currency', $currency)
+            ->whereDate('invoices.invoice_date', '>=', $from)->whereDate('invoices.invoice_date', '<=', $to)
+            ->whereNull('items.line_cost')->exists()) {
+            return 'توجد بنود لا تتوفر لها تكلفة تاريخية؛ يلزم مطابقتها قبل عرض الربحية.';
+        }
+        $incomplete = DB::table('sales_invoice_discounts as discounts')
+            ->join('sales_invoices as invoices', 'invoices.id', '=', 'discounts.sales_invoice_id')
+            ->where('invoices.status', DocumentStatus::Posted->value)->where('invoices.currency', $currency)
+            ->whereDate('invoices.invoice_date', '>=', $from)->whereDate('invoices.invoice_date', '<=', $to)
+            ->where('discounts.status', DocumentStatus::Posted->value)
+            ->where(function ($query) use ($to): void {
+                $query->whereNull('discounts.posted_at')->orWhereDate('discounts.posted_at', '<=', $to);
+            })
+            ->where(function ($query): void {
+                $query->whereNull('discounts.posted_at')->orWhereRaw('(SELECT COALESCE(SUM(allocations.amount), 0) FROM sales_invoice_discount_allocations allocations JOIN sales_invoice_items allocated_items ON allocated_items.id = allocations.sales_invoice_item_id WHERE allocations.sales_invoice_discount_id = discounts.id AND allocated_items.sales_invoice_id = discounts.sales_invoice_id) <> discounts.amount');
+            })
+            ->exists();
+
+        return $incomplete ? 'توجد خصومات تاريخية لم يوثق توزيعها على البنود؛ يلزم مطابقتها قبل عرض الربحية.' : null;
     }
 
     /** @return array{array<string,string>,Builder,string} */

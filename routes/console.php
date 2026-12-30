@@ -8,6 +8,10 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+if (config('kokshoping.installation') === 'master') {
+    return;
+}
+
 Schedule::call(fn (): int => Artisan::call('background:run'))
     ->name('background-queue')
     ->everyMinute()

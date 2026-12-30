@@ -10,8 +10,8 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 #[Fillable(['payment_number', 'direction', 'party_type', 'party_id', 'treasury_account_id', 'fund_ownership', 'currency_code', 'original_amount', 'normalized_amount', 'functional_amount', 'unapplied_amount', 'unapplied_functional_amount', 'syp_denomination', 'exchange_rate_id', 'exchange_rate_snapshot', 'journal_entry_id', 'idempotency_key', 'paid_on', 'status', 'created_by', 'description'])]
 class SettlementPayment extends Model

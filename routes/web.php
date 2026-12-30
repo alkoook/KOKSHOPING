@@ -72,6 +72,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
+if (config('kokshoping.installation') === 'master') {
+    require __DIR__.'/master.php';
+
+    return;
+}
+
 Route::livewire('/', Home::class)->name('storefront.home');
 Route::livewire('/categories/{category:slug}', CategoryPage::class)->name('storefront.categories.show');
 Route::livewire('/products/{product:slug}', ProductShow::class)->name('storefront.products.show');

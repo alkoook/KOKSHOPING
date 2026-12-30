@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 if [[ $# != 4 ]]; then
-    printf 'Usage: %s preflight|render-entry|verify-active branch1|branch2 COMMIT /absolute/backup/manifest.json\n' "$0" >&2
+    printf 'Usage: %s preflight|render-entry|verify-active branch1|branch2|master COMMIT /absolute/backup/manifest.json\n' "$0" >&2
     exit 2
 fi
 
@@ -14,6 +14,7 @@ backup_manifest="$4"
 case "$target" in
     branch1) application='/home/u767871946/kokilo-app' ;;
     branch2) application='/home/u767871946/kokilo-branch2' ;;
+    master) application='/home/u767871946/kokilo-master' ;;
     *) printf 'Unknown deployment target.\n' >&2; exit 2 ;;
 esac
 

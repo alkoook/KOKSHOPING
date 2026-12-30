@@ -24,11 +24,11 @@
     }
 @endphp
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ app()->isLocale('ar') ? 'rtl' : 'ltr' }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ app()->isLocale('ar') ? 'rtl' : 'ltr' }}"@if(config('kokshoping.installation') === 'branch2') data-installation="branch2"@endif>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#F7F4EC">
+    <meta name="theme-color" content="{{ config('kokshoping.installation') === 'branch2' ? '#F5F6F9' : '#F7F4EC' }}">
     <title>{{ $pageTitle }}</title>
     <meta name="description" content="{{ $pageDescription }}">
     <meta name="robots" content="{{ $robots ?? 'index,follow' }}">
@@ -64,6 +64,7 @@
     <script>
         (() => {
             const key = 'kokshopping-store-theme';
+            const branchTwo = @js(config('kokshoping.installation') === 'branch2');
             const normalize = value => ({ dark: 'midnight', crimson: 'midnight', lime: 'eclipse', royal: 'eclipse', light: 'moonlight' })[value] ?? (['moonlight', 'midnight', 'eclipse'].includes(value) ? value : 'moonlight');
             const read = () => {
                 try {
@@ -76,10 +77,12 @@
             };
             const apply = mode => {
                 const theme = normalize(mode);
+                const isDark = theme === 'midnight' || (branchTwo && theme === 'eclipse');
                 document.documentElement.dataset.storeTheme = theme;
-                document.documentElement.classList.toggle('dark', theme === 'midnight');
-                document.documentElement.style.colorScheme = theme === 'midnight' ? 'dark' : 'light';
-                document.querySelector('meta[name="theme-color"]')?.setAttribute('content', { moonlight: '#F7F4EC', midnight: '#130926', eclipse: '#130926' }[theme]);
+                document.documentElement.classList.toggle('dark', isDark);
+                document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+                const colors = branchTwo ? { moonlight: '#F5F6F9', midnight: '#050608', eclipse: '#050608' } : { moonlight: '#F7F4EC', midnight: '#130926', eclipse: '#130926' };
+                document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colors[theme]);
                 window.dispatchEvent(new CustomEvent('kokshopping:store-theme-changed', { detail: { mode: theme } }));
                 return theme;
             };
@@ -106,6 +109,9 @@
         window.addEventListener('load', () => { try { sessionStorage.setItem('kokilo-intro-seen', '1'); } catch {} }, { once: true });
     </script>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @if(config('kokshoping.installation') === 'branch2')
+        @vite('resources/css/branch2-navy-champagne.css')
+    @endif
     @livewireStyles
     @if(is_string($metaPixelId) && preg_match('/^\d{10,20}$/D', $metaPixelId) === 1)
         <script>
@@ -187,7 +193,7 @@
     <template x-teleport="body">
         <div x-cloak x-show="menuOpen" x-bind:aria-hidden="!menuOpen" x-bind:inert="!menuOpen" x-bind:class="{ 'is-open': menuOpen }" x-on:transitionend="if (!menuOpen && !searchOpen) document.querySelector('[aria-controls=store-mobile-menu]')?.focus()" class="store-drawer" role="dialog" aria-modal="true" aria-label="قائمة المتجر" id="store-mobile-menu">
             <div x-show="menuOpen" x-transition.opacity.duration.180ms class="store-drawer-backdrop" x-on:click="closeMenu()"></div>
-            <aside x-show="menuOpen" x-trap.noscroll="menuOpen" x-bind:style="drawerDragX ? `--drawer-drag-x: ${drawerDragX}px` : null" x-bind:class="{ 'is-dragging': drawerDragging }" x-transition:enter="transition-transform duration-[280ms] ease-out" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0" x-transition:leave="transition-transform duration-[220ms] ease-in" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full" class="store-drawer-panel">
+            <aside x-show="menuOpen" x-trap.noscroll.noreturn="menuOpen" x-bind:style="drawerDragX ? `--drawer-drag-x: ${drawerDragX}px` : null" x-bind:class="{ 'is-dragging': drawerDragging }" x-transition:enter="transition-transform duration-[280ms] ease-out" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0" x-transition:leave="transition-transform duration-[220ms] ease-in" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full" class="store-drawer-panel">
                 <div class="store-drawer-head">
                     <span class="store-brand">
                         <x-storefront.brand />

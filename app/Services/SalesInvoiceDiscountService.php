@@ -23,6 +23,7 @@ class SalesInvoiceDiscountService
         private CurrencyConversionService $conversion,
         private DocumentNumberService $numbers,
         private AuditService $audit,
+        private ReturnService $returns,
     ) {}
 
     public function grantDiscount(SalesInvoice $invoice, User $actor, string $type, string $value, string $reason, string $requestKey): SalesInvoiceDiscount
@@ -53,6 +54,7 @@ class SalesInvoiceDiscountService
             if (bccomp($normalized, (string) $openItem->outstanding_amount, 4) > 0) {
                 throw new DomainException('قيمة الخصم تتجاوز الذمة المتبقية للفاتورة. عدّل القيمة أو سجّل تسوية الدفعات أولاً.');
             }
+            $allocations = $this->returns->salesDiscountAllocations($locked, $amount);
             $functionalAmount = bccomp($normalized, (string) $openItem->outstanding_amount, 4) === 0
                 ? (string) $openItem->outstanding_functional_amount
                 : $this->conversion->proportion($normalized, (string) $openItem->outstanding_amount, (string) $openItem->outstanding_functional_amount);
@@ -69,6 +71,15 @@ class SalesInvoiceDiscountService
                 'reason' => trim($reason),
                 'created_by' => $actor->id,
             ]);
+            foreach ($allocations as $itemId => $allocation) {
+                DB::table('sales_invoice_discount_allocations')->insert([
+                    'sales_invoice_discount_id' => $discount->id,
+                    'sales_invoice_item_id' => $itemId,
+                    'amount' => $allocation,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
 
             $lines = [];
             $this->addLine($lines, $this->financialAccount(FinancialAccountPurpose::SalesReturnsAndAllowances), $functionalAmount, true);

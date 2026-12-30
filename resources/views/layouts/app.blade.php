@@ -6,15 +6,18 @@
     $adminBrandMark = $adminBrandSettings->get('brand.icon_url') ?: $adminBrandSettings->get('brand.primary_logo_url');
 @endphp
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ app()->isLocale('ar') ? 'rtl' : 'ltr' }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ app()->isLocale('ar') ? 'rtl' : 'ltr' }}" @if(config('kokshoping.installation') === 'branch2') data-installation="branch2" @endif>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#F6F3EB">
     <link rel="icon" href="{{ asset('images/branding/KOKILO-Brand-Assets/favicon.ico') }}" sizes="any">
     <title>{{ $title ?? 'لوحة الإدارة' }} · {{ $adminBrandName }}</title>
-    <x-theme-initializer :default-mode="auth()->user()->theme ?? 'system'" :server-mode="auth()->check()" />
+    <x-theme-initializer :default-mode="auth()->user()->theme ?? 'system'" :server-mode="auth()->check()" :light-color="config('kokshoping.installation') === 'branch2' ? '#F5F6F9' : '#f3f2ef'" :dark-color="config('kokshoping.installation') === 'branch2' ? '#050608' : '#15171b'" />
     @vite(['resources/css/app.css', 'resources/css/admin-liquid-gold.css', 'resources/js/app.js'])
+    @if(config('kokshoping.installation') === 'branch2')
+        @vite('resources/css/branch2-navy-champagne.css')
+    @endif
     @livewireStyles
 </head>
 <body class="admin-body" x-data="{ drawer: false, collapsed: localStorage.getItem('kok-sidebar') === 'collapsed', viewportWidth: window.innerWidth, openNavGroup: null, activeNavGroup: null, themeMode: window.KokTheme.getMode(), themeOpen: false, accountOpen: false, init() { const active = this.$el.querySelector('.admin-nav-group.is-active')?.dataset.navGroup || null; this.activeNavGroup = active; const saved = localStorage.getItem('kok-admin-open-nav-group'); const samePage = localStorage.getItem('kok-admin-open-nav-path') === location.pathname; this.openNavGroup = samePage ? (saved || null) : active; const savedTheme = @js(session('theme_mode')); if (savedTheme) { this.setTheme(savedTheme) } }, setTheme(mode) { this.themeMode = window.KokTheme.setMode(mode) }, isNavGroupOpen(name) { return this.openNavGroup === name }, toggleNavGroup(name) { this.openNavGroup = this.isNavGroupOpen(name) ? null : name; localStorage.setItem('kok-admin-open-nav-group', this.openNavGroup || ''); localStorage.setItem('kok-admin-open-nav-path', location.pathname) }, syncNavGroup() { const active = this.$el.querySelector('.admin-nav-group.is-active')?.dataset.navGroup || null; if (active !== this.activeNavGroup) { this.activeNavGroup = active; this.openNavGroup = active; localStorage.setItem('kok-admin-open-nav-group', active || ''); localStorage.setItem('kok-admin-open-nav-path', location.pathname) } }, closeDrawer() { this.drawer = false; this.$nextTick(() => requestAnimationFrame(() => this.$refs.menuTrigger?.focus())) } }" x-bind:class="{ 'admin-drawer-open': drawer }" x-on:resize.window="viewportWidth = window.innerWidth" x-on:livewire:navigated.window="syncNavGroup()" x-on:kokshopping:theme-changed.window="themeMode = $event.detail.mode" x-on:kokshopping:set-theme.window="setTheme($event.detail.mode)" x-on:keydown.escape.window="drawer && closeDrawer()">

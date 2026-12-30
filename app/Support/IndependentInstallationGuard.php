@@ -34,6 +34,17 @@ final class IndependentInstallationGuard
                 'installed_marker' => $home.'/kokilo-branch2/storage/app/.kokilo-installed-commit',
                 'lock' => $home.'/kokilo-branch2/storage/app/.kokilo-deployment.lock',
             ],
+            'master' => [
+                'application' => $home.'/kokilo-master',
+                'public' => $home.'/domains/master.kokilo-sy.com/public_html',
+                'domain' => 'https://master.kokilo-sy.com',
+                'database' => getenv('KOKILO_MASTER_DATABASE') ?: '',
+                'database_user' => getenv('KOKILO_MASTER_DATABASE_USER') ?: '',
+                'backup' => $home.'/kokilo-master-backups',
+                'artifact' => $home.'/kokilo-release-artifacts/master',
+                'installed_marker' => $home.'/kokilo-master/storage/app/.kokilo-installed-commit',
+                'lock' => $home.'/kokilo-master/storage/app/.kokilo-deployment.lock',
+            ],
         ];
     }
 
@@ -43,7 +54,7 @@ final class IndependentInstallationGuard
      */
     public static function inspectPaths(array $targets, string $selected): array
     {
-        if (! isset($targets[$selected]) || ! in_array($selected, ['branch1', 'branch2'], true)) {
+        if (! isset($targets[$selected]) || ! in_array($selected, ['branch1', 'branch2', 'master'], true)) {
             return ['Unknown deployment target.'];
         }
 
@@ -71,14 +82,22 @@ final class IndependentInstallationGuard
             }
         }
 
-        if (isset($canonical['branch1']['application'], $canonical['branch2']['application'])
-            && $canonical['branch1']['application'] === $canonical['branch2']['application']) {
-            $errors[] = 'Application directories overlap.';
+        foreach (['application' => 'Application directories overlap.', 'public' => 'Public document roots overlap.'] as $kind => $message) {
+            $paths = array_column($canonical, $kind);
+            foreach ($paths as $index => $path) {
+                foreach (array_slice($paths, $index + 1) as $other) {
+                    if ($path === $other || str_starts_with($path, $other.'/') || str_starts_with($other, $path.'/')) {
+                        $errors[] = $message;
+                    }
+                }
+            }
         }
-
-        if (isset($canonical['branch1']['public'], $canonical['branch2']['public'])
-            && $canonical['branch1']['public'] === $canonical['branch2']['public']) {
-            $errors[] = 'Public document roots overlap.';
+        foreach (array_column($canonical, 'application') as $applicationPath) {
+            foreach (array_column($canonical, 'public') as $publicPath) {
+                if ($applicationPath === $publicPath || str_starts_with($applicationPath, $publicPath.'/') || str_starts_with($publicPath, $applicationPath.'/')) {
+                    $errors[] = 'Application and public directories overlap.';
+                }
+            }
         }
 
         $application = self::normalize($targets[$selected]['application']);
@@ -282,10 +301,16 @@ final class IndependentInstallationGuard
             'FILESYSTEM_DISK' => 'local',
         ];
 
-        if ($identity === 'branch2') {
-            $expected['KOKILO_INSTALLATION'] = 'branch2';
+        if (in_array($identity, ['branch2', 'master'], true)) {
+            $expected['KOKILO_INSTALLATION'] = $identity;
             $expected['DB_USERNAME'] = $target['database_user'];
-            $expected['SESSION_COOKIE'] = 'kokilo_branch2_session';
+            $expected['SESSION_COOKIE'] = 'kokilo_'.$identity.'_session';
+            if ($identity === 'master' && (preg_match('/^[A-Za-z0-9_]+$/', $target['database']) !== 1
+                || preg_match('/^[A-Za-z0-9_]+$/', $target['database_user']) !== 1
+                || in_array($target['database'], ['u767871946_kokilo', 'u767871946_kokilo_branch2'], true)
+                || $target['database_user'] === 'u767871946_kokilo_v2')) {
+                $errors[] = 'Master database target is missing or overlaps a branch.';
+            }
         } elseif (isset($environment['KOKILO_INSTALLATION'])) {
             $expected['KOKILO_INSTALLATION'] = 'branch1';
         }

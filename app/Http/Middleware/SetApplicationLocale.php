@@ -20,6 +20,12 @@ class SetApplicationLocale
      */
     public function handle(Request $request, Closure $next): Response
     {
+        if (config('kokshoping.installation') === 'master') {
+            App::setLocale('ar');
+
+            return $next($request);
+        }
+
         $settings = app(StorefrontSettings::class);
         $locale = null;
 

@@ -1,0 +1,291 @@
+/* Trusted Branch 2 identity. Design tokens are distinct from framework aliases. */
+@media screen {
+    html[data-installation='branch2'] {
+        --b2-bg: #F5F6F9;
+        --b2-card: #FFFFFF;
+        --b2-hover: #F9FAFC;
+        --b2-sidebar: #EBF0F6;
+        --b2-header: #FFFFFF;
+        --b2-input: #FFFFFF;
+        --b2-dropdown: #FFFFFF;
+        --b2-modal: #FFFFFF;
+        --b2-border: #DCE3EC;
+        --b2-border-strong: #C4CFDD;
+        --b2-input-boundary: #667385;
+        --b2-divider: #DCE3EC;
+        --b2-primary: #1B365D;
+        --b2-primary-hover: #122642;
+        --b2-primary-pressed: #0D1D33;
+        --b2-primary-soft: #E6ECF4;
+        --b2-secondary: #336699;
+        --b2-secondary-hover: #28527A;
+        --b2-secondary-pressed: #204363;
+        --b2-gold: #C8A15A;
+        --b2-gold-text: #8A6826;
+        --b2-gold-soft: #FBF4E6;
+        --b2-gold-hover: #B99048;
+        --b2-text: #1A2230;
+        --b2-secondary-text: #626E80;
+        --b2-muted: #667385;
+        --b2-placeholder: #667385;
+        --b2-on-primary: #FFFFFF;
+        --b2-on-secondary: #FFFFFF;
+        --b2-on-gold: #1A2230;
+        --b2-link: #336699;
+        --b2-link-hover: #28527A;
+        --b2-selected-bg: #E6ECF4;
+        --b2-selected-text: #1B365D;
+        --b2-selected-border: #336699;
+        --b2-nav-active-bg: #E6ECF4;
+        --b2-nav-active-text: #1B365D;
+        --b2-nav-active-indicator: #1B365D;
+        --b2-nav-hover: #DDE6F0;
+        --b2-success: #1E6F4E;
+        --b2-success-bg: #E9F5F0;
+        --b2-success-border: #B7E0CE;
+        --b2-success-solid: #1E6F4E;
+        --b2-success-hover: #17583E;
+        --b2-on-success: #FFFFFF;
+        --b2-warning: #8A5B00;
+        --b2-warning-bg: #FDF5E4;
+        --b2-warning-border: #EED49B;
+        --b2-warning-solid: #8A5B00;
+        --b2-warning-hover: #704900;
+        --b2-on-warning: #FFFFFF;
+        --b2-danger: #B42318;
+        --b2-danger-bg: #FEECEB;
+        --b2-danger-border: #F5C2BE;
+        --b2-danger-solid: #B42318;
+        --b2-danger-hover: #921C13;
+        --b2-on-danger: #FFFFFF;
+        --b2-info: #255D96;
+        --b2-info-bg: #EAF2FA;
+        --b2-info-border: #B8D2EC;
+        --b2-info-solid: #255D96;
+        --b2-info-hover: #1D4B7A;
+        --b2-on-info: #FFFFFF;
+        --b2-neutral: #626E80;
+        --b2-neutral-bg: #EDF0F4;
+        --b2-neutral-border: #DCE3EC;
+        --b2-disabled-bg: #E8ECF1;
+        --b2-disabled-text: #8C96A5;
+        --b2-disabled-border: #DCE3EC;
+        --b2-disabled-icon: #8C96A5;
+        --b2-readonly-bg: #F0F3F7;
+        --b2-readonly-text: #626E80;
+        --b2-readonly-border: #DCE3EC;
+        --b2-skeleton: #E8ECF1;
+        --b2-skeleton-highlight: #F5F6F9;
+        --b2-spinner: #1B365D;
+        --b2-focus-border: #336699;
+        --b2-focus-outline: #336699;
+        --b2-focus-color: rgba(51,102,153,0.28);
+        --b2-invalid-border: #B42318;
+        --b2-invalid-bg: #FEECEB;
+        --b2-invalid-ring: rgba(180,35,24,0.22);
+        --b2-valid-border: #1E6F4E;
+        --b2-valid-ring: rgba(30,111,78,0.22);
+        --b2-checkbox: #1B365D;
+        --b2-checkmark: #FFFFFF;
+        --b2-switch-on: #1B365D;
+        --b2-switch-off: #C4CFDD;
+        --b2-switch-thumb: #FFFFFF;
+        --b2-selection-bg: #D3E1F2;
+        --b2-selection-text: #1A2230;
+        --b2-chart-1: #1B365D;
+        --b2-chart-2: #C8A15A;
+        --b2-chart-3: #336699;
+        --b2-chart-4: #1E6F4E;
+        --b2-chart-5: #7866A6;
+        --b2-chart-6: #B42318;
+        --b2-chart-grid: #DCE3EC;
+        --b2-chart-label: #626E80;
+        --b2-financial-positive: #1E6F4E;
+        --b2-financial-negative: #B42318;
+        --b2-financial-neutral: #626E80;
+        --b2-outstanding: #8A5B00;
+        --b2-shadow-card: 0 1px 2px rgba(26,34,48,0.05), 0 4px 12px rgba(26,34,48,0.03);
+        --b2-shadow-dropdown: 0 8px 24px rgba(26,34,48,0.12);
+        --b2-shadow-modal: 0 16px 48px rgba(26,34,48,0.18);
+        --b2-focus-ring: 0 0 0 3px rgba(51,102,153,0.28);
+        --b2-overlay: rgba(15,23,42,0.48);
+    }
+
+    html[data-installation='branch2']:is(.dark, [data-store-theme='midnight'], [data-store-theme='eclipse']) {
+        --b2-bg: #050608;
+        --b2-card: #111318;
+        --b2-hover: #171A21;
+        --b2-sidebar: #0B0D12;
+        --b2-header: #0B0D12;
+        --b2-input: #0C0E13;
+        --b2-dropdown: #111318;
+        --b2-modal: #111318;
+        --b2-border: #26282E;
+        --b2-border-strong: #363A45;
+        --b2-input-boundary: #8B95A5;
+        --b2-divider: #26282E;
+        --b2-primary: #24487A;
+        --b2-primary-hover: #32609E;
+        --b2-primary-pressed: #1C395F;
+        --b2-primary-soft: #16243A;
+        --b2-secondary: #5885C2;
+        --b2-secondary-hover: #7099D0;
+        --b2-secondary-pressed: #4773AD;
+        --b2-gold: #F6DC96;
+        --b2-gold-text: #C8A15A;
+        --b2-gold-soft: #241F13;
+        --b2-gold-hover: #FFE8AD;
+        --b2-text: #F5F7FA;
+        --b2-secondary-text: #9FA7B5;
+        --b2-muted: #8B95A5;
+        --b2-placeholder: #8B95A5;
+        --b2-on-primary: #F5F7FA;
+        --b2-on-secondary: #0B0D12;
+        --b2-on-gold: #0B0D12;
+        --b2-link: #7099D0;
+        --b2-link-hover: #A0BDE5;
+        --b2-selected-bg: #16243A;
+        --b2-selected-text: #B4CEF0;
+        --b2-selected-border: #5885C2;
+        --b2-nav-active-bg: #16243A;
+        --b2-nav-active-text: #F5F7FA;
+        --b2-nav-active-indicator: #F6DC96;
+        --b2-nav-hover: #171A21;
+        --b2-success: #4ADE80;
+        --b2-success-bg: #0C2116;
+        --b2-success-border: #194730;
+        --b2-success-solid: #4ADE80;
+        --b2-success-hover: #6EE7A0;
+        --b2-on-success: #0B0D12;
+        --b2-warning: #F5C451;
+        --b2-warning-bg: #241C0B;
+        --b2-warning-border: #4D3B14;
+        --b2-warning-solid: #F5C451;
+        --b2-warning-hover: #FFD675;
+        --b2-on-warning: #0B0D12;
+        --b2-danger: #F87171;
+        --b2-danger-bg: #281113;
+        --b2-danger-border: #542227;
+        --b2-danger-solid: #F87171;
+        --b2-danger-hover: #FCA5A5;
+        --b2-on-danger: #0B0D12;
+        --b2-info: #60A5FA;
+        --b2-info-bg: #0D1E33;
+        --b2-info-border: #1E3F6B;
+        --b2-info-solid: #60A5FA;
+        --b2-info-hover: #93C5FD;
+        --b2-on-info: #0B0D12;
+        --b2-neutral: #9FA7B5;
+        --b2-neutral-bg: #1C2028;
+        --b2-neutral-border: #363A45;
+        --b2-disabled-bg: #1A1D24;
+        --b2-disabled-text: #626B79;
+        --b2-disabled-border: #26282E;
+        --b2-disabled-icon: #626B79;
+        --b2-readonly-bg: #15181E;
+        --b2-readonly-text: #9FA7B5;
+        --b2-readonly-border: #363A45;
+        --b2-skeleton: #1A1D24;
+        --b2-skeleton-highlight: #262A33;
+        --b2-spinner: #F6DC96;
+        --b2-focus-border: #F6DC96;
+        --b2-focus-outline: #F6DC96;
+        --b2-focus-color: rgba(246,220,150,0.30);
+        --b2-invalid-border: #F87171;
+        --b2-invalid-bg: #281113;
+        --b2-invalid-ring: rgba(248,113,113,0.25);
+        --b2-valid-border: #4ADE80;
+        --b2-valid-ring: rgba(74,222,128,0.25);
+        --b2-checkbox: #5885C2;
+        --b2-checkmark: #0B0D12;
+        --b2-switch-on: #5885C2;
+        --b2-switch-off: #363A45;
+        --b2-switch-thumb: #F5F7FA;
+        --b2-selection-bg: #24487A;
+        --b2-selection-text: #F5F7FA;
+        --b2-chart-1: #5885C2;
+        --b2-chart-2: #F6DC96;
+        --b2-chart-3: #60A5FA;
+        --b2-chart-4: #4ADE80;
+        --b2-chart-5: #A78BFA;
+        --b2-chart-6: #F87171;
+        --b2-chart-grid: #26282E;
+        --b2-chart-label: #9FA7B5;
+        --b2-financial-positive: #4ADE80;
+        --b2-financial-negative: #F87171;
+        --b2-financial-neutral: #9FA7B5;
+        --b2-outstanding: #F5C451;
+        --b2-shadow-card: 0 0 0 1px #26282E;
+        --b2-shadow-dropdown: 0 0 0 1px #363A45, 0 8px 24px rgba(0,0,0,0.45);
+        --b2-shadow-modal: 0 0 0 1px #363A45, 0 16px 48px rgba(0,0,0,0.55);
+        --b2-focus-ring: 0 0 0 3px rgba(246,220,150,0.30);
+        --b2-overlay: rgba(0,0,0,0.72);
+    }
+
+    html[data-installation='branch2'] .admin-shell {
+        --lg-bg: var(--b2-bg); --lg-surface: var(--b2-card); --lg-raised: var(--b2-sidebar);
+        --lg-line: var(--b2-border); --lg-gold: var(--b2-gold); --lg-gold-bright: var(--b2-gold);
+        --lg-gold-text: var(--b2-primary); --lg-action: var(--b2-primary); --lg-action-ink: var(--b2-on-primary);
+        --lg-text: var(--b2-text); --lg-muted: var(--b2-secondary-text);
+        --lg-success: var(--b2-success); --lg-warning: var(--b2-warning); --lg-danger: var(--b2-danger); --lg-info: var(--b2-info);
+        --lg-shadow: var(--b2-shadow-card); --lg-shadow-raised: var(--b2-shadow-dropdown); --lg-glow: var(--b2-focus-ring);
+        --admin-active: var(--b2-nav-active-bg); --admin-sidebar: var(--b2-sidebar); --admin-control: var(--b2-input);
+    }
+    html[data-installation='branch2'].dark .admin-shell { --lg-gold-text: var(--b2-gold); }
+    html[data-installation='branch2'] .admin-shell::before { background: none; }
+    html[data-installation='branch2'] .admin-shell .admin-sidebar { background: var(--b2-sidebar); }
+    html[data-installation='branch2'] .admin-shell .admin-sidebar-head { background: var(--b2-header); }
+    html[data-installation='branch2'] .admin-shell .admin-brand-mark { background: var(--b2-primary); color: var(--b2-on-primary); }
+    html[data-installation='branch2'] .admin-shell .admin-nav-link.is-active { border-color: var(--b2-nav-active-indicator); background: var(--b2-nav-active-bg); color: var(--b2-nav-active-text); }
+    html[data-installation='branch2'] .admin-shell .admin-nav-link.is-active .admin-nav-icon { background: var(--b2-primary); color: var(--b2-on-primary); }
+    html[data-installation='branch2'] .admin-login {
+        --kok-bg: var(--b2-bg); --kok-surface: var(--b2-card); --kok-surface-2: var(--b2-sidebar);
+        --kok-border: var(--b2-border); --kok-text: var(--b2-text); --kok-muted: var(--b2-secondary-text);
+        --kok-accent: var(--b2-primary); --kok-accent-strong: var(--b2-primary-hover);
+        background: var(--b2-bg); color: var(--b2-text);
+    }
+    html[data-installation='branch2'] .admin-login > main > div > section:first-child { background: #0B0D12; }
+    html[data-installation='branch2'] .admin-login .login-brand-mark,
+    html[data-installation='branch2'] .admin-login .kok-btn-primary { background: var(--b2-primary); color: var(--b2-on-primary); }
+    html[data-installation='branch2'] .admin-login .kok-btn-primary:hover { background: var(--b2-primary-hover); }
+    html[data-installation='branch2'] .storefront-body {
+        --kok-bg: var(--b2-bg); --kok-surface: var(--b2-card); --kok-surface-2: var(--b2-sidebar);
+        --kok-surface-muted: var(--b2-sidebar); --kok-border: var(--b2-border); --kok-border-strong: var(--b2-border-strong);
+        --kok-text: var(--b2-text); --kok-muted: var(--b2-secondary-text); --kok-accent: var(--b2-primary);
+        --kok-accent-strong: var(--b2-primary-hover); --kok-secondary: var(--b2-gold); --kok-ring: var(--b2-focus-outline);
+        --onpri: var(--b2-on-primary); --onacc: var(--b2-on-gold); --hero: var(--b2-bg);
+        --store-ambient: var(--b2-sidebar); --store-star: var(--b2-gold); --store-hero-ink: var(--b2-text);
+    }
+    html[data-installation='branch2']:is([data-store-theme='midnight'], [data-store-theme='eclipse']) .storefront-body {
+        --kok-accent: var(--b2-gold); --kok-accent-strong: var(--b2-link-hover);
+    }
+    html[data-installation='branch2'] .storefront-body :is(.store-btn-primary, .store-search-submit, .store-cart-trigger) {
+        background: var(--b2-primary); border-color: var(--b2-primary); color: var(--b2-on-primary);
+    }
+    html[data-installation='branch2'] .storefront-body :is(.store-btn-primary, .store-search-submit, .store-cart-trigger):hover {
+        background: var(--b2-primary-hover); border-color: var(--b2-primary-hover); color: var(--b2-on-primary);
+    }
+    html[data-installation='branch2'] .storefront-body .store-home-hero { background: var(--b2-bg); }
+    html[data-installation='branch2'] .storefront-body .store-hero-highlight { background: none; color: var(--kok-accent); -webkit-text-fill-color: currentColor; }
+    html[data-installation='branch2'] .storefront-body :is(.store-offer-feature, .store-campaign-tile, .store-intro) { background: #0B0D12; }
+    html[data-installation='branch2'] .storefront-body .store-campaign-tile > div { background: linear-gradient(0deg, #050608, transparent 75%); }
+    html[data-installation='branch2'] :is(.admin-shell, .admin-login, .storefront-body) :is(a, button, input, select, textarea):focus-visible {
+        outline: 2px solid var(--b2-focus-outline); outline-offset: 3px;
+    }
+    html[data-installation='branch2'] :is(.admin-shell, .admin-login, .storefront-body) ::selection { background: var(--b2-selection-bg); color: var(--b2-selection-text); }
+    html[data-installation='branch2'] :is(.admin-shell, .admin-login, .storefront-body) :is(input:not([type='checkbox']):not([type='radio']):not([type='hidden']), select, textarea):not(:disabled):not([aria-invalid='true']) {
+        border-color: var(--b2-input-boundary);
+    }
+    html[data-installation='branch2'] :is(.admin-shell, .admin-login, .storefront-body) :is(input, select, textarea)[aria-invalid='true'] {
+        border-color: var(--b2-invalid-border); background-color: var(--b2-invalid-bg);
+    }
+    html[data-installation='branch2'] :is(.admin-shell, .admin-login, .storefront-body) :is(input, select, textarea):disabled {
+        background: var(--b2-disabled-bg); color: var(--b2-disabled-text); border-color: var(--b2-disabled-border);
+    }
+    html[data-installation='branch2'] :is(.admin-shell, .admin-login, .storefront-body) button:disabled {
+        background: var(--b2-disabled-bg); color: var(--b2-disabled-text); border-color: var(--b2-disabled-border); opacity: 1;
+    }
+    html[data-installation='branch2'] :is(.admin-shell, .admin-login, .storefront-body) :is(input, textarea)[readonly]:not(:disabled) {
+        background: var(--b2-readonly-bg); color: var(--b2-readonly-text); border-color: var(--b2-readonly-border);
+    }
+}
