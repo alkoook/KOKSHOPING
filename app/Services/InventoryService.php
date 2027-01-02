@@ -28,6 +28,7 @@ class InventoryService
         ?string $idempotencyKey = null,
     ): StockMovement {
         return DB::transaction(function () use ($variant, $warehouse, $quantityChange, $type, $reference, $actor, $notes, $idempotencyKey): StockMovement {
+            $variant = ProductVariant::query()->lockForUpdate()->findOrFail($variant->id);
             if ($idempotencyKey !== null) {
                 $existing = StockMovement::query()->where('idempotency_key', $idempotencyKey)->first();
 
@@ -68,8 +69,8 @@ class InventoryService
                 throw new DomainException('تسوية مخزون مقوّم تتطلب قيد فرق قيمة معتمداً؛ أوقف الحركة حتى اعتماد المسار المحاسبي.');
             }
 
-            if ($variant->track_inventory && bccomp($quantityAfter, '0', 4) < 0) {
-                throw new DomainException("Insufficient inventory for SKU {$variant->sku}.");
+            if (bccomp($quantityChange, '0', 4) < 0 && bccomp($quantityAfter, (string) $level->reserved_quantity, 4) < 0) {
+                throw new DomainException('الكمية المتاحة لا تكفي؛ لا يمكن استهلاك مخزون محجوز لطلبات أخرى.');
             }
 
             $level->update(['quantity' => $quantityAfter]);
@@ -103,7 +104,12 @@ class InventoryService
 
     public function reserve(ProductVariant $variant, Warehouse $warehouse, string $quantity): InventoryLevel
     {
+        if (bccomp($quantity, '0', 4) <= 0) {
+            throw new DomainException('يجب أن تكون كمية الحجز أكبر من صفر.');
+        }
+
         return DB::transaction(function () use ($variant, $warehouse, $quantity): InventoryLevel {
+            $variant = ProductVariant::query()->lockForUpdate()->findOrFail($variant->id);
             $level = InventoryLevel::query()
                 ->whereBelongsTo($warehouse)
                 ->whereBelongsTo($variant, 'variant')
@@ -124,6 +130,10 @@ class InventoryService
 
     public function releaseReservation(ProductVariant $variant, Warehouse $warehouse, string $quantity): InventoryLevel
     {
+        if (bccomp($quantity, '0', 4) <= 0) {
+            throw new DomainException('يجب أن تكون كمية فك الحجز أكبر من صفر.');
+        }
+
         return DB::transaction(function () use ($variant, $warehouse, $quantity): InventoryLevel {
             $level = InventoryLevel::query()
                 ->whereBelongsTo($warehouse)
@@ -150,10 +160,20 @@ class InventoryService
         ?User $actor,
         string $idempotencyKey,
     ): StockMovement {
+        if (bccomp($quantity, '0', 4) <= 0) {
+            throw new DomainException('يجب أن تكون كمية تنفيذ الحجز أكبر من صفر.');
+        }
+
         return DB::transaction(function () use ($variant, $warehouse, $quantity, $reference, $actor, $idempotencyKey): StockMovement {
             $existing = StockMovement::query()->where('idempotency_key', $idempotencyKey)->first();
 
             if ($existing !== null) {
+                if ($existing->warehouse_id !== $warehouse->id || $existing->product_variant_id !== $variant->id
+                    || $existing->reference_type !== $reference->getMorphClass() || $existing->reference_id !== $reference->getKey()
+                    || $existing->type !== InventoryMovementType::Sale || bccomp((string) $existing->quantity_change, bcmul($quantity, '-1', 4), 4) !== 0) {
+                    throw new DomainException('مفتاح تنفيذ الحجز مستخدم لعملية مختلفة.');
+                }
+
                 return $existing;
             }
 
@@ -228,8 +248,8 @@ class InventoryService
             $destinationLevel = $levels->get($destination->id);
             $sourceAfter = bcsub($sourceLevel->quantity, $quantity, 4);
 
-            if (($variant->track_inventory || $sourceLevel->valuation_quantity !== null) && bccomp($sourceAfter, '0', 4) < 0) {
-                throw new DomainException("Insufficient inventory for SKU {$variant->sku}.");
+            if (bccomp($sourceAfter, (string) $sourceLevel->reserved_quantity, 4) < 0) {
+                throw new DomainException('لا يمكن نقل مخزون محجوز لطلبات قائمة.');
             }
 
             $destinationAfter = bcadd($destinationLevel->quantity, $quantity, 4);

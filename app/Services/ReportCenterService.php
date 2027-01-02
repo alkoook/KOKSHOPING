@@ -208,7 +208,8 @@ class ReportCenterService
                 ['invoice_number' => 'الفاتورة', 'invoice_date' => 'التاريخ', 'subtotal' => 'قبل الخصم', 'discount_total' => 'الخصم', 'shipping_total' => 'الشحن', 'tax_total' => 'الضريبة', 'grand_total' => 'الإجمالي', 'paid_total' => 'مدفوع حتى نهاية الفترة'],
                 DB::table('sales_invoices')->leftJoinSub($this->paidAsOf((new SalesInvoice)->getMorphClass(), 'receipt', $to), 'paid', 'paid.payable_id', '=', 'sales_invoices.id')
                     ->where('sales_invoices.status', $posted)->where('sales_invoices.currency', $currency)->where('sales_invoices.invoice_date', '>=', $from)->where('sales_invoices.invoice_date', '<', $exclusiveDateEnd)->when($search, fn ($q) => $q->where('sales_invoices.invoice_number', 'like', '%'.$search.'%'))
-                    ->select('sales_invoices.id as record_id', 'sales_invoices.invoice_number', 'sales_invoices.invoice_date', 'sales_invoices.subtotal', 'sales_invoices.discount_total', 'sales_invoices.shipping_total', 'sales_invoices.tax_total', 'sales_invoices.grand_total')
+                    ->select('sales_invoices.id as record_id', 'sales_invoices.invoice_number', 'sales_invoices.invoice_date')
+                    ->selectRaw($this->normalizedInvoiceColumns('sales_invoices', ['subtotal', 'discount_total', 'shipping_total', 'tax_total', 'grand_total']))
                     ->selectRaw('COALESCE(paid.paid_total, 0) paid_total')->orderByDesc('sales_invoices.invoice_date'),
                 $currency.' · فواتير مرحّلة؛ المدفوع حتى نهاية الفترة، والمرتجعات في تقرير مستقل',
             ],
@@ -217,7 +218,8 @@ class ReportCenterService
                 DB::table('purchase_invoices as invoices')->join('suppliers', 'suppliers.id', '=', 'invoices.supplier_id')
                     ->leftJoinSub($this->paidAsOf((new PurchaseInvoice)->getMorphClass(), 'disbursement', $to), 'paid', 'paid.payable_id', '=', 'invoices.id')
                     ->where('invoices.status', $posted)->where('invoices.currency', $currency)->where('invoices.invoice_date', '>=', $from)->where('invoices.invoice_date', '<', $exclusiveDateEnd)->when($search, fn ($q) => $q->where('invoices.invoice_number', 'like', '%'.$search.'%'))
-                    ->select('invoices.id as record_id', 'invoices.invoice_number', 'suppliers.name as supplier_name', 'invoices.invoice_date', 'invoices.subtotal', 'invoices.discount_total', 'invoices.shipping_total', 'invoices.grand_total')
+                    ->select('invoices.id as record_id', 'invoices.invoice_number', 'suppliers.name as supplier_name', 'invoices.invoice_date')
+                    ->selectRaw($this->normalizedInvoiceColumns('invoices', ['subtotal', 'discount_total', 'shipping_total', 'grand_total']))
                     ->selectRaw('COALESCE(paid.paid_total, 0) paid_total')->orderByDesc('invoices.invoice_date'),
                 $currency.' · فواتير شراء مرحّلة',
             ],
@@ -382,7 +384,30 @@ class ReportCenterService
             })
             ->exists();
 
-        return $incomplete ? 'توجد خصومات تاريخية لم يوثق توزيعها على البنود؛ يلزم مطابقتها قبل عرض الربحية.' : null;
+        if ($incomplete) {
+            return 'توجد خصومات تاريخية لم يوثق توزيعها على البنود؛ يلزم مطابقتها قبل عرض الربحية.';
+        }
+
+        $wrongInvoice = DB::table('sales_invoice_discount_allocations as allocations')
+            ->join('sales_invoice_discounts as discounts', 'discounts.id', '=', 'allocations.sales_invoice_discount_id')
+            ->join('sales_invoice_items as items', 'items.id', '=', 'allocations.sales_invoice_item_id')
+            ->join('sales_invoices as source_invoice', 'source_invoice.id', '=', 'discounts.sales_invoice_id')
+            ->join('sales_invoices as item_invoice', 'item_invoice.id', '=', 'items.sales_invoice_id')
+            ->where('discounts.status', DocumentStatus::Posted->value)
+            ->where(fn ($query) => $query->whereNull('discounts.posted_at')->orWhereDate('discounts.posted_at', '<=', $to))
+            ->whereColumn('discounts.sales_invoice_id', '<>', 'items.sales_invoice_id')
+            ->where(function ($query) use ($from, $to, $currency): void {
+                foreach (['source_invoice', 'item_invoice'] as $invoice) {
+                    $query->orWhere(function ($subquery) use ($invoice, $from, $to, $currency): void {
+                        $subquery->where($invoice.'.status', DocumentStatus::Posted->value)
+                            ->where($invoice.'.currency', $currency)
+                            ->whereDate($invoice.'.invoice_date', '>=', $from)
+                            ->whereDate($invoice.'.invoice_date', '<=', $to);
+                    });
+                }
+            })->exists();
+
+        return $wrongInvoice ? 'توجد توزيعات خصم مرتبطة ببنود فواتير أخرى؛ يلزم مطابقتها قبل عرض الربحية.' : null;
     }
 
     /** @return array{array<string,string>,Builder,string} */
@@ -410,9 +435,26 @@ class ReportCenterService
     {
         $cutoff = CarbonImmutable::parse($to, config('app.business_timezone'))->addDay()->startOfDay()->utc()->toDateTimeString();
 
-        return DB::table('payments')->where('payable_type', $payableType)->where('direction', $direction)
-            ->where('status', 'completed')->where('paid_at', '<', $cutoff)
-            ->selectRaw('payable_id, SUM(amount) paid_total')->groupBy('payable_id');
+        $allocations = DB::table('open_items as items')
+            ->join('payment_allocations as allocations', 'allocations.open_item_id', '=', 'items.id')
+            ->join('journal_entries as entries', 'entries.id', '=', 'allocations.journal_entry_id')
+            ->where('items.source_type', $payableType)->where('allocations.status', 'posted')->where('entries.status', 'posted')
+            ->where('allocations.allocated_on', '<', CarbonImmutable::parse($to)->addDay()->toDateString())
+            ->selectRaw('items.source_id payable_id, SUM(allocations.document_amount) paid_total')->groupBy('items.source_id');
+        if ($payableType !== (new SalesInvoice)->getMorphClass()) {
+            return $allocations;
+        }
+        $collections = DB::table('delivery_company_collections as collections')->join('payments', 'payments.id', '=', 'collections.payment_id')
+            ->where('payments.status', 'completed')->where('payments.paid_at', '<', $cutoff)
+            ->selectRaw('collections.sales_invoice_id payable_id, SUM(collections.normalized_amount) paid_total')->groupBy('collections.sales_invoice_id');
+
+        return DB::query()->fromSub($allocations->unionAll($collections), 'receipts')->selectRaw('payable_id, SUM(paid_total) paid_total')->groupBy('payable_id');
+    }
+
+    /** @param list<string> $fields */
+    private function normalizedInvoiceColumns(string $table, array $fields): string
+    {
+        return implode(', ', array_map(fn (string $field): string => "CASE WHEN {$table}.currency = 'SYP' AND {$table}.syp_denomination = 'old' THEN {$table}.{$field} / ".CurrencyConversionService::SYP_OLD_TO_NEW_RATIO." ELSE {$table}.{$field} END AS {$field}", $fields));
     }
 
     /** @return array{array<string,string>,Builder,string} */

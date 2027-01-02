@@ -56,6 +56,7 @@ class RolePermissionSeeder extends Seeder
             // Orders
             'orders.view',
             'orders.update',
+            'orders.reconcile',
             'delivery.couriers.manage',
             'delivery.dispatch',
             'delivery.confirm',

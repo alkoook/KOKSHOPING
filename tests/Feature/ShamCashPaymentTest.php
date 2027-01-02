@@ -5,6 +5,7 @@ use App\Enums\FinancialPeriodStatus;
 use App\Enums\PaymentAttemptStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Enums\TreasuryAccountType;
 use App\Enums\TreasuryMovementType;
 use App\Livewire\Admin\Orders\Show;
 use App\Models\Account;
@@ -44,7 +45,11 @@ function shamCashConfigure(array $context, User $actor): void
 {
     $advances = app(AccountingControlAccountService::class)->account(ControlAccountPurpose::CustomerAdvances);
 
+    foreach ([$context['usd_cash'], $context['syp_cash']] as $wallet) {
+        $wallet->update(['type' => TreasuryAccountType::Wallet]);
+    }
     app(StorefrontSettings::class)->update([
+        'storefront.sham_cash_destination' => 'SYNTHETIC-ACCOUNT-1',
         'storefront.sham_cash_treasury_account_id_usd' => (string) $context['usd_cash']->id,
         'storefront.sham_cash_treasury_account_id_syp' => (string) $context['syp_cash']->id,
         'storefront.customer_advances_account_id' => (string) $advances->id,
@@ -149,6 +154,7 @@ test('verification is blocked with no financial writes when the accounting setti
 
     // Treasury configured, Customer Advances account still missing.
     app(StorefrontSettings::class)->update([
+        'storefront.sham_cash_destination' => 'SYNTHETIC-ACCOUNT-1',
         'storefront.sham_cash_treasury_account_id_usd' => (string) $context['usd_cash']->id,
     ], app(AuditService::class), $actor);
 
@@ -185,7 +191,7 @@ test('a user without payment permissions cannot verify and nothing is written', 
     $clerk = User::factory()->create();
 
     expect(fn () => app(StorefrontPaymentService::class)->verify($attempt, $clerk))
-        ->toThrow(DomainException::class, 'not authorized');
+        ->toThrow(DomainException::class, 'لا تملك صلاحية');
 
     expect(shamCashNothingWritten())->toBeTrue()
         ->and($attempt->refresh()->status)->toBe(PaymentAttemptStatus::PendingVerification)

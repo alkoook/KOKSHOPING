@@ -189,6 +189,8 @@ test('supplier sourced order cannot ship after procurement evidence without an a
 
 test('a previously shipped supplier sourced order cannot be delivered without creating an unvalued invoice', function () {
     [, $variant, , $supplier, $admin] = supplierCommerceFixture('1.0000');
+    Permission::findOrCreate('sales.create', 'web');
+    $admin->givePermissionTo('sales.create');
     $order = app(StorefrontOrderService::class)->place([$variant->id => 1], supplierCheckoutData(), (string) Str::uuid());
     app(SupplierFulfillmentService::class)->recordProcurement($order->items->first(), [
         'idempotency_key' => (string) Str::uuid(),
@@ -278,11 +280,17 @@ test('old SYP procurement preserves denomination while normalizing only the stor
     AccountingConfiguration::query()->firstOrCreate(['singleton_key' => 1], ['functional_currency_code' => 'SYP']);
     $order = app(StorefrontOrderService::class)->place([$variant->id => 1], supplierCheckoutData(), (string) Str::uuid());
 
-    $procurement = app(SupplierFulfillmentService::class)->recordProcurement($order->items->first(), [
+    expect(fn () => app(SupplierFulfillmentService::class)->recordProcurement($order->items->first(), [
         'idempotency_key' => (string) Str::uuid(),
         'quantity' => '1.0000', 'unit_cost' => '1000.0000', 'currency' => 'SYP', 'denomination' => 'old',
         'purchased_at' => now()->toDateTimeString(), 'supplier_id' => $supplier->id,
-    ], $admin);
+    ], $admin))->toThrow(DomainException::class, 'الليرة السورية الحالية');
+    $procurement = SupplierProcurement::query()->create([
+        'idempotency_key' => (string) Str::uuid(), 'order_item_id' => $order->items->first()->id, 'product_variant_id' => $variant->id,
+        'supplier_id' => $supplier->id, 'quantity' => '1.0000', 'original_unit_cost' => '1000.0000', 'original_currency' => 'SYP',
+        'syp_denomination' => 'old', 'functional_unit_cost' => '10.0000', 'functional_currency' => 'SYP',
+        'exchange_rate_snapshot' => '1.000000000000', 'purchased_at' => now(), 'recorded_by' => $admin->id,
+    ]);
 
     expect($procurement->original_unit_cost)->toBe('1000.0000')
         ->and($procurement->syp_denomination)->toBe('old')

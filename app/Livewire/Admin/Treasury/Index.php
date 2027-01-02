@@ -131,8 +131,8 @@ class Index extends Component
             'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             'destinationAmount' => [Rule::requiredIf(fn (): bool => $this->movementType === 'exchange'), 'nullable', 'numeric', 'gt:0', 'decimal:0,4'],
             'movementDate' => ['required', 'date'],
-            'denomination' => ['required', Rule::enum(SypDenomination::class)],
-            'destinationDenomination' => ['required', Rule::enum(SypDenomination::class)],
+            'denomination' => ['nullable', Rule::in([SypDenomination::New->value])],
+            'destinationDenomination' => ['nullable', Rule::in([SypDenomination::New->value])],
             'exchangeRateId' => ['nullable', 'integer', 'exists:exchange_rates,id'],
             'description' => ['required', 'string', 'min:5', 'max:255'],
             'requestKey' => ['required', 'uuid'],
@@ -140,7 +140,7 @@ class Index extends Component
 
         try {
             $source = TreasuryAccount::query()->findOrFail($data['sourceId']);
-            $denomination = $source->currency_code === 'SYP' ? SypDenomination::from($data['denomination']) : null;
+            $denomination = $source->currency_code === 'SYP' ? SypDenomination::New : null;
 
             if (in_array($data['movementType'], ['transfer', 'exchange'], true)) {
                 if (empty($data['destinationId'])) {
@@ -157,7 +157,7 @@ class Index extends Component
                     $treasury->exchange(
                         $source, $destination, $data['amount'], $data['destinationAmount'], $data['movementDate'],
                         auth()->user(), $data['requestKey'], $rate, $denomination,
-                        $destination->currency_code === 'SYP' ? SypDenomination::from($data['destinationDenomination']) : null,
+                        $destination->currency_code === 'SYP' ? SypDenomination::New : null,
                     );
                 }
             } else {

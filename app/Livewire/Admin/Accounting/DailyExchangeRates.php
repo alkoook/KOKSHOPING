@@ -42,14 +42,14 @@ class DailyExchangeRates extends Component
         $data = $this->validate([
             'businessDate' => ['required', 'date_format:Y-m-d'],
             'sypPerUsd' => ['required', 'regex:/^\d{1,16}(?:\.\d{1,4})?$/'],
-            'denomination' => ['required', 'in:old,new'],
+            'denomination' => ['nullable', 'in:new'],
             'source' => ['required', 'string', 'max:255'],
             'correctionReason' => ['nullable', 'string', 'max:500'],
         ]);
 
         try {
             app(DailyExchangeRateService::class)->record(
-                $data['businessDate'], $data['sypPerUsd'], SypDenomination::from($data['denomination']),
+                $data['businessDate'], $data['sypPerUsd'], SypDenomination::New,
                 $data['source'], auth()->user(), $data['correctionReason'] ?: null,
             );
             $this->reset(['sypPerUsd', 'correctionReason']);

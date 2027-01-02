@@ -15,9 +15,9 @@
     @endphp
     <section class="kok-card space-y-5 p-5" aria-label="مسار الطلب">
         <div class="flex flex-wrap items-start justify-between gap-4">
-            <div><h2 class="text-lg font-black">مرحلة الطلب: {{ $order->status->label() }}</h2><p class="kok-muted mt-1 text-sm">اختر الإجراء التالي بعد إتمام المتطلبات الفعلية. الدفع والتسوية مستقلان عن مرحلة التوصيل.</p></div>
+            <div><h2 class="text-lg font-black">مرحلة الطلب: {{ $order->status->label() }}</h2><p class="kok-muted mt-1 text-sm">تأكيد التسليم يؤكد تحصيل كامل المتبقي ويعتمد الفاتورة تلقائياً. مبالغ شركة التوصيل تبقى في ذمتها حتى التحويل.</p></div>
             @if($nextTransitions)
-                <div class="flex flex-wrap gap-2">@can('orders.update')@foreach($nextTransitions as $next)@if($next !== \App\Enums\OrderStatus::Delivered || auth()->user()->can('sales.create'))<button type="button" class="kok-btn {{ $next === \App\Enums\OrderStatus::Cancelled || $next === \App\Enums\OrderStatus::FailedDelivery ? 'kok-btn-danger' : 'kok-btn-primary' }}" wire:click="changeStatus('{{ $next->value }}')" data-kok-confirm="تأكيد نقل الطلب إلى {{ $next->label() }}؟" wire:loading.attr="disabled">{{ $next->label() }}</button>@endif @endforeach@endcan</div>
+                <div class="flex flex-wrap gap-2">@can('orders.update')@foreach($nextTransitions as $next)@if($next !== \App\Enums\OrderStatus::Delivered || auth()->user()->can('sales.create'))<button type="button" class="kok-btn {{ $next === \App\Enums\OrderStatus::Cancelled || $next === \App\Enums\OrderStatus::FailedDelivery ? 'kok-btn-danger' : 'kok-btn-primary' }}" wire:click="changeStatus('{{ $next->value }}')" data-kok-confirm="{{ $next === \App\Enums\OrderStatus::Delivered ? 'سيتم تأكيد التسليم وتحصيل كامل المتبقي واعتماد فاتورة البيع تلقائياً. هل تؤكد القبض؟' : 'تأكيد نقل الطلب إلى '.$next->label().'؟' }}" wire:loading.attr="disabled">{{ $next->label() }}</button>@endif @endforeach@endcan</div>
             @endif
         </div>
         <ol class="grid gap-2 text-sm sm:grid-cols-5" aria-label="الجدول الزمني للطلب">
@@ -30,9 +30,18 @@
             <div><dt class="kok-muted">التوريد</dt><dd class="font-bold">{{ $supplierItems->isEmpty() ? 'لا يتطلب توريداً خارجياً' : ($pendingProcurement->isEmpty() ? 'مكتمل أو بانتظار التحقق النهائي' : 'يتطلب شراء فعلي: '.$pendingProcurement->count().' بند') }}</dd></div>
             <div><dt class="kok-muted">الدفع</dt><dd><span class="kok-badge" data-status="{{ $order->payment_status->value }}">{{ $order->payment_status->label() }}</span></dd></div>
             <div><dt class="kok-muted">التسليم</dt><dd class="font-bold">{{ $order->status === \App\Enums\OrderStatus::Delivered ? 'تم تأكيد التسليم' : ($order->status === \App\Enums\OrderStatus::FailedDelivery ? 'فشل التسليم — يلزم استلام وفحص' : 'لم يؤكد التسليم بعد') }}</dd></div>
-            <div><dt class="kok-muted">التسوية المالية</dt><dd class="font-bold">{{ $order->salesInvoice ? ($order->salesInvoice->payments->contains(fn ($payment) => $payment->settlementPayment?->treasuryAccount?->type === \App\Enums\TreasuryAccountType::Courier) ? 'قبض تاريخي بعهدة المندوب — راجع سجل التسوية' : ($order->payment_status === \App\Enums\PaymentStatus::Paid ? 'فاتورة ودفع مسجلان في خزينة المتجر' : 'فاتورة وذمة قائمة — لم يُقبض كامل المبلغ')) : ($order->payment_method === \App\Enums\PaymentMethod::ShamCash && $order->payment_status === \App\Enums\PaymentStatus::Paid ? 'مقدم عميل مسجل — ينتظر الفاتورة' : 'لا توجد فاتورة معتمدة بعد') }}</dd></div>
+            <div><dt class="kok-muted">جهة التحصيل</dt><dd class="font-bold">{{ $collectionSummary['collector'] ?? ($order->payment_status === \App\Enums\PaymentStatus::Paid ? 'مقدم عميل — ينتظر تخصيصه للفاتورة' : 'لم يسجّل تحصيل بعد') }}</dd></div>
         </dl>
         @if($order->salesInvoice && auth()->user()->can('sales.view'))
+            @if($collectionSummary)
+                <dl class="grid gap-3 text-sm sm:grid-cols-3">
+                    @foreach(['total' => 'قيمة الفاتورة', 'discount' => 'الخصم', 'received' => 'المبلغ المقبوض', 'outstanding' => 'المتبقي'] as $field => $label)
+                        <div><dt class="kok-muted">{{ $label }}</dt><dd class="font-bold" dir="ltr">{{ $collectionSummary[$field] ?? 'غير متاح — يحتاج مراجعة' }} {{ $order->currency }}</dd></div>
+                    @endforeach
+                    <div><dt class="kok-muted">طريقة التحصيل</dt><dd>{{ $collectionSummary['methods'] }}</dd></div>
+                    <div><dt class="kok-muted">جهة التحصيل</dt><dd>{{ $collectionSummary['collector'] }}</dd></div>
+                </dl>
+            @endif
             <a href="{{ route('admin.sales.show', $order->salesInvoice) }}" wire:navigate class="kok-btn kok-btn-secondary w-fit">عرض فاتورة البيع {{ $order->salesInvoice->invoice_number }}</a>
         @endif
     </section>
@@ -90,7 +99,7 @@
             @if(auth()->user()->can('orders.update') && (auth()->user()->can('sales.create') || auth()->user()->can('accounting.payments.manage')))
                 <label class="kok-field"><span class="kok-label">صندوق الاستلام</span><select wire:model="codTreasuryAccountId" class="kok-input"><option value="">اختر الصندوق</option>@foreach($storeCashboxes as $cashbox)<option value="{{ $cashbox->id }}">{{ $cashbox->name }}</option>@endforeach</select></label>
                 <label class="kok-field"><span class="kok-label">المبلغ المقبوض {{ $order->currency }}</span><input wire:model="codAmount" type="number" min="0.0001" step="0.0001" inputmode="decimal" class="kok-input"></label>
-                @if($order->currency === 'SYP')<label class="kok-field"><span class="kok-label">فئة الليرة</span><select wire:model="codDenomination" class="kok-input"><option value="new">الليرة الجديدة</option><option value="old">الليرة القديمة</option></select></label>@endif
+                @if($order->currency === 'SYP')@endif
                 @error('codTreasuryAccountId')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
                 @error('codAmount')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
                 <button type="button" wire:click="collectCod" wire:loading.attr="disabled" data-kok-confirm="هل استلم المتجر المبلغ المحدد فعلياً في الصندوق المختار؟" class="kok-btn kok-btn-primary">تأكيد القبض الفعلي</button>
@@ -135,7 +144,7 @@
                                                     <label class="kok-field"><span class="kok-label">الكمية المشتراة فعلياً *</span><input wire:model="procurementInputs.{{ $item->id }}.quantity" value="{{ $item->quantity }}" inputmode="decimal" class="kok-input"></label>
                                                     <label class="kok-field"><span class="kok-label">تكلفة الوحدة الفعلية *</span><input wire:model="procurementInputs.{{ $item->id }}.unit_cost" inputmode="decimal" class="kok-input"></label>
                                                     <label class="kok-field"><span class="kok-label">العملة الأصلية *</span><select wire:model="procurementInputs.{{ $item->id }}.currency" class="kok-input"><option value="">اختر</option>@foreach($currencies as $currency)<option value="{{ $currency->code }}">{{ $currency->code }}</option>@endforeach</select></label>
-                                                    <label class="kok-field"><span class="kok-label">فئة الليرة السورية</span><select wire:model="procurementInputs.{{ $item->id }}.denomination" class="kok-input"><option value="new">الليرة الجديدة</option><option value="old">الليرة القديمة</option></select></label>
+
                                                     <label class="kok-field"><span class="kok-label">المورد الفعلي</span><select wire:model="procurementInputs.{{ $item->id }}.supplier_id" class="kok-input"><option value="">المورد المؤكد إن وجد</option>@foreach($suppliers as $supplier)<option value="{{ $supplier->id }}">{{ $supplier->name }}</option>@endforeach</select></label>
                                                     <label class="kok-field"><span class="kok-label">وقت الشراء الفعلي *</span><input type="datetime-local" wire:model="procurementInputs.{{ $item->id }}.purchased_at" class="kok-input"></label>
                                                     <label class="kok-field"><span class="kok-label">مرجع فاتورة/إيصال المورد</span><input wire:model="procurementInputs.{{ $item->id }}.reference" class="kok-input"></label>

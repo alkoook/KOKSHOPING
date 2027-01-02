@@ -28,6 +28,7 @@ use App\Services\OrderService;
 use App\Services\StorefrontOrderService;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
 
 function checkoutStock(string $quantity = '10.0000'): array
 {
@@ -153,6 +154,8 @@ test('confirming a storefront order preserves its reservation until customer del
     $order = app(StorefrontOrderService::class)->place([$variant->id => 3], checkoutCustomerData(), (string) Str::uuid());
     $actor = User::factory()->create();
 
+    Permission::findOrCreate('orders.update', 'web');
+    $actor->givePermissionTo('orders.update');
     app(OrderService::class)->transition($order, OrderStatus::Confirmed, $actor);
 
     expect($level->refresh()->quantity)->toBe('10.0000')
@@ -164,7 +167,10 @@ test('cancelling a pending storefront order releases its reservation without cha
     [$variant, $level] = checkoutStock('10.0000');
     $order = app(StorefrontOrderService::class)->place([$variant->id => 3], checkoutCustomerData(), (string) Str::uuid());
 
-    app(OrderService::class)->transition($order, OrderStatus::Cancelled, User::factory()->create());
+    $actor = User::factory()->create();
+    Permission::findOrCreate('orders.update', 'web');
+    $actor->givePermissionTo('orders.update');
+    app(OrderService::class)->transition($order, OrderStatus::Cancelled, $actor);
 
     expect($level->refresh()->quantity)->toBe('10.0000')
         ->and($level->reserved_quantity)->toBe('0.0000')

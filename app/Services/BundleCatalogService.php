@@ -21,6 +21,12 @@ class BundleCatalogService
     public function quote(Bundle $bundle, int $quantity, string $currency): array
     {
         $bundle->loadMissing('items.variant.product');
+        foreach ($bundle->items as $item) {
+            if ($item->variant === null || ! $item->variant->is_active || $item->variant->deleted_at !== null
+                || ! ProductVariant::query()->whereKey($item->variant->id)->whereHas('product', fn (Builder $query) => $query->published()->whereNull('deleted_at'))->exists()) {
+                throw new DomainException('أحد مكونات الباقة غير متاح للبيع حالياً.');
+            }
+        }
         $currency = strtoupper($currency);
         $standaloneTotal = '0.0000';
         $components = [];
@@ -41,15 +47,18 @@ class BundleCatalogService
 
         $unitPrice = $bundle->price($currency);
         $lineTotal = bcmul($unitPrice, (string) $quantity, 4);
-        $discountTotal = bccomp($standaloneTotal, $lineTotal, 4) > 0 ? bcsub($standaloneTotal, $lineTotal, 4) : '0.0000';
+        $lines = $this->allocate($components, $lineTotal, $standaloneTotal);
+        $pricingSubtotal = collect($lines)->reduce(fn (string $sum, array $line): string => bcadd($sum, bcmul($line['original_unit_price'], $line['quantity'], 4), 4), '0.0000');
+        $discountTotal = bcsub($pricingSubtotal, $lineTotal, 4);
 
         return [
             'unit_price' => $unitPrice,
             'line_total' => $lineTotal,
             'standalone_total' => $standaloneTotal,
+            'pricing_subtotal' => $pricingSubtotal,
             'discount_total' => $discountTotal,
             'quantity' => $quantity,
-            'lines' => $this->allocate($components, $lineTotal, $standaloneTotal),
+            'lines' => $lines,
         ];
     }
 
@@ -102,12 +111,19 @@ class BundleCatalogService
 
             $allocated = bcadd($allocated, $lineTotal, 4);
             $quantity = $component['quantity'];
+            $originalUnit = $component['standalone_unit_price'];
+            if (bccomp($lineTotal, bcmul($originalUnit, $quantity, 4), 4) > 0) {
+                $originalUnit = bcdiv($lineTotal, $quantity, 4);
+                if (bccomp(bcmul($originalUnit, $quantity, 4), $lineTotal, 4) < 0) {
+                    $originalUnit = bcadd($originalUnit, '0.0001', 4);
+                }
+            }
             $lines[] = [
                 'variant' => $component['variant'],
                 'quantity' => $quantity,
-                'original_unit_price' => $component['standalone_unit_price'],
+                'original_unit_price' => $originalUnit,
                 'effective_unit_price' => bccomp($quantity, '0', 4) > 0 ? bcdiv($lineTotal, $quantity, 4) : '0.0000',
-                'discount_total' => bcsub($component['standalone_line_total'], $lineTotal, 4),
+                'discount_total' => bcsub(bcmul($originalUnit, $quantity, 4), $lineTotal, 4),
                 'line_total' => $lineTotal,
             ];
         }
@@ -126,7 +142,7 @@ class BundleCatalogService
 
     public function assertPurchasable(Bundle $bundle, string $currency, int $quantity): void
     {
-        if (! $bundle->is_active) {
+        if (! Bundle::query()->whereKey($bundle->id)->available(now()->toDateTimeString())->publiclyBrowsable()->exists()) {
             throw new DomainException('هذه الباقة غير متاحة حالياً.');
         }
 

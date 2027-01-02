@@ -34,6 +34,20 @@ it('retains the branch administration and storefront routes for branch two', fun
     expect(collect($registered)->pluck('uri')->all())->toContain('admin/dashboard', 'checkout');
 });
 
+it('refuses to register routes or scheduled jobs for an unknown installation identity', function (string $command) {
+    $process = new Process([PHP_BINARY, 'artisan', $command, '--no-interaction'], base_path(), [
+        'APP_ENV' => 'testing',
+        'KOKILO_INSTALLATION' => 'unexpected',
+        'DB_CONNECTION' => 'sqlite',
+        'DB_DATABASE' => ':memory:',
+        'DB_URL' => '',
+    ]);
+    $process->run();
+
+    expect($process->isSuccessful())->toBeFalse()
+        ->and($process->getOutput().$process->getErrorOutput())->toContain('Unknown installation identity');
+})->with(['route:list', 'schedule:list']);
+
 it('fails closed if a routes cache could contain branch routes', function () {
     $cache = tempnam(storage_path('framework'), 'kokilo-master-routes-');
 

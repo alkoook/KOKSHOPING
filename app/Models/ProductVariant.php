@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\FulfillmentMode;
 use Database\Factories\ProductVariantFactory;
+use DomainException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -13,12 +14,45 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 
 #[Fillable(['product_id', 'name', 'sku', 'barcode', 'option_signature', 'cost', 'price', 'price_syp', 'weight', 'track_inventory', 'is_active'])]
 class ProductVariant extends Model
 {
     /** @use HasFactory<ProductVariantFactory> */
     use HasFactory, SoftDeletes;
+
+    protected static function booted(): void
+    {
+        static::deleting(fn (self $variant) => $variant->assertCanDelete());
+        static::updating(function (self $variant): void {
+            if ($variant->isDirty('track_inventory') && ! $variant->track_inventory) {
+                $variant->assertCanDisableInventoryTracking();
+            }
+        });
+    }
+
+    public function assertCanDisableInventoryTracking(): void
+    {
+        $levels = $this->inventoryLevels()->lockForUpdate()->get();
+        if ($levels->contains(fn (InventoryLevel $level): bool => bccomp((string) $level->reserved_quantity, '0', 4) !== 0)
+            || $this->supplierReservations()->where('status', 'reserved')->exists()) {
+            throw new DomainException('لا يمكن تعطيل تتبع المخزون مع وجود حجوزات قائمة.');
+        }
+    }
+
+    public function assertCanDelete(): void
+    {
+        if ($this->inventoryLevels()->where(fn (Builder $query) => $query->where('quantity', '!=', 0)->orWhere('reserved_quantity', '!=', 0))->exists()
+            || $this->stockMovements()->exists() || $this->supplierReservations()->exists()) {
+            throw new DomainException('لا يمكن حذف صنف له مخزون أو حجوزات أو حركات سابقة؛ أوقفه بدلاً من حذفه.');
+        }
+        foreach (['order_items', 'sales_invoice_items', 'purchase_invoice_items', 'supplier_procurements', 'bundle_items'] as $table) {
+            if (DB::table($table)->where('product_variant_id', $this->id)->exists()) {
+                throw new DomainException('لا يمكن حذف صنف مرتبط بمستندات؛ أوقفه مع الاحتفاظ بمراجعه.');
+            }
+        }
+    }
 
     protected function casts(): array
     {
@@ -35,7 +69,7 @@ class ProductVariant extends Model
 
     public function product(): BelongsTo
     {
-        return $this->belongsTo(Product::class);
+        return $this->belongsTo(Product::class)->withTrashed();
     }
 
     public function options(): BelongsToMany

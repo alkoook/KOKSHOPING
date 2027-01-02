@@ -35,9 +35,9 @@ class Bundle extends Model
 
     public function scopePubliclyBrowsable(Builder $query): Builder
     {
-        return $query->whereHas('items', fn (Builder $items): Builder => $items
-            ->whereHas('variant', fn (Builder $variant): Builder => $variant->where('is_active', true)
-                ->whereHas('product', fn (Builder $product): Builder => $product->published())));
+        return $query->has('items')->whereDoesntHave('items', fn (Builder $items): Builder => $items
+            ->whereDoesntHave('variant', fn (Builder $variant): Builder => $variant->where('is_active', true)
+                ->whereHas('product', fn (Builder $product): Builder => $product->published()->whereNull('products.deleted_at'))));
     }
 
     public function price(string $currency): string

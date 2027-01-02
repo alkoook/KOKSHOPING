@@ -10,6 +10,9 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SettlementDirection;
 use App\Enums\SypDenomination;
+use App\Enums\TreasuryAccountType;
+use App\Models\AccountingAccountMapping;
+use App\Models\AccountingControlAccount;
 use App\Models\Customer;
 use App\Models\DeliveryCompanyCollection;
 use App\Models\ExchangeRate;
@@ -86,6 +89,7 @@ class PaymentService
         ?string $notes = null,
     ): Payment {
         $this->authorizeInvoicePayment($invoice, $actor);
+        $denomination ??= $treasuryAccount->currency_code === 'SYP' ? SypDenomination::New : null;
 
         if ($method === PaymentMethod::Credit) {
             throw new DomainException('Credit is not a cash receipt or supplier disbursement method.');
@@ -175,11 +179,10 @@ class PaymentService
                 }
 
                 $paymentCurrency = $account->currency_code;
+                $this->assertMethodMatchesTreasury($method, $account);
                 $invoiceCurrency = strtoupper($lockedInvoice->currency);
                 $paymentAmount = $this->conversion->amount($amount);
-                $paymentDenomination = $paymentCurrency === 'SYP'
-                    ? ($denomination ?? throw new DomainException('Select whether the SYP payment uses the old or new denomination.'))
-                    : null;
+                $paymentDenomination = SypDenomination::forCurrentOperation($paymentCurrency, $denomination);
 
                 if ($paymentCurrency !== 'SYP' && $denomination !== null) {
                     throw new DomainException('A SYP denomination can only be selected for an SYP treasury account.');
@@ -256,6 +259,9 @@ class PaymentService
                     ? PaymentStatus::Paid
                     : PaymentStatus::PartiallyPaid;
                 $lockedInvoice->update(['paid_total' => $newPaidTotal, 'payment_status' => $paymentStatus]);
+                if ($lockedInvoice instanceof SalesInvoice && $lockedInvoice->order_id !== null) {
+                    $lockedInvoice->order()->update(['payment_status' => $paymentStatus]);
+                }
                 $this->audit->record('payment.integrated_with_settlement', $payment, $actor, newValues: [
                     'settlement_payment_id' => $settlement->id,
                     'allocation_id' => $allocation->id,
@@ -309,6 +315,7 @@ class PaymentService
         $notes = $notes === null ? null : (trim($notes) ?: null);
         $account = TreasuryAccount::query()->with(['currency', 'ledgerAccount'])->findOrFail($treasuryAccount->id);
         $currency = $account->currency_code;
+        $denomination ??= $currency === 'SYP' ? SypDenomination::New : null;
         $functionalCurrency = $this->configuration->activateForPosting($actor)->functional_currency_code;
         $rate = $currency === $functionalCurrency
             ? null
@@ -320,9 +327,11 @@ class PaymentService
         if ($existing !== null) {
             return $this->assertSameAdvance($existing, $party, $account, $amount, $method, $paidAt, $denomination, $reference, $notes);
         }
+        $denomination = SypDenomination::forCurrentOperation($currency, $denomination);
 
         try {
             return DB::transaction(function () use ($party, $account, $amount, $method, $actor, $paidAt, $paidOn, $idempotencyKey, $denomination, $reference, $notes, $direction, $rate, $currency): Payment {
+                $this->assertMethodMatchesTreasury($method, TreasuryAccount::query()->lockForUpdate()->findOrFail($account->id));
                 if (SettlementPayment::query()->where('idempotency_key', $idempotencyKey)->exists()) {
                     throw new DomainException('A settlement with this key exists without its operational payment link; reconcile it before retrying.');
                 }
@@ -430,10 +439,31 @@ class PaymentService
                     ? PaymentStatus::Unpaid
                     : (bccomp($paidTotal, $netInvoiceTotal, 4) >= 0 ? PaymentStatus::Paid : PaymentStatus::PartiallyPaid);
                 $invoice->update(['paid_total' => $paidTotal, 'payment_status' => $status]);
+                if ($invoice instanceof SalesInvoice && $invoice->order_id !== null) {
+                    $invoice->order()->update(['payment_status' => $status]);
+                }
             }
 
             return $results;
         }, attempts: 3);
+    }
+
+    private function assertMethodMatchesTreasury(PaymentMethod $method, TreasuryAccount $account): void
+    {
+        if (AccountingControlAccount::query()->where('account_id', $account->ledger_account_id)->exists()
+            || AccountingAccountMapping::query()->where('account_id', $account->ledger_account_id)->exists()) {
+            throw new DomainException('حساب الخزينة متداخل مع دفتر رقابي آخر؛ يلزم تصحيح الربط والمطابقة قبل الدفع.');
+        }
+        $type = match ($method) {
+            PaymentMethod::Cash => TreasuryAccountType::Cashbox,
+            PaymentMethod::Card, PaymentMethod::BankTransfer => TreasuryAccountType::Bank,
+            PaymentMethod::Wallet, PaymentMethod::ShamCash => TreasuryAccountType::Wallet,
+            PaymentMethod::CashOnDelivery => TreasuryAccountType::Courier,
+            default => null,
+        };
+        if ($type === null || $account->type !== $type) {
+            throw new DomainException('طريقة الدفع لا تتوافق مع نوع الخزينة المختارة.');
+        }
     }
 
     /**
@@ -546,7 +576,26 @@ class PaymentService
         return $payment;
     }
 
-    private function assertInvoiceProjection(SalesInvoice|PurchaseInvoice $invoice, OpenItem $openItem): void
+    public function assertInvoiceBalance(SalesInvoice|PurchaseInvoice $invoice): OpenItem
+    {
+        $item = OpenItem::query()->where('source_type', $invoice->getMorphClass())->where('source_id', $invoice->id)
+            ->where('type', $invoice instanceof SalesInvoice ? OpenItemType::Receivable : OpenItemType::Payable)->lockForUpdate()->first();
+        $recognition = $item?->recognitionJournalEntry;
+        if ($invoice->status !== DocumentStatus::Posted || $item === null || $recognition?->status !== JournalEntryStatus::Posted
+            || $recognition->posting_type !== ($invoice instanceof SalesInvoice ? SalesInvoiceAccountingService::POSTING_TYPE : PurchaseInvoiceAccountingService::POSTING_TYPE)
+            || $item->syp_denomination !== $invoice->syp_denomination
+            || $recognition->source_type !== $invoice->getMorphClass() || (string) $recognition->source_id !== (string) $invoice->id
+            || $recognition->reversal()->exists() || $item->status === 'cancelled'
+            || $item->currency_code !== $invoice->currency || (int) $item->party_id !== (int) ($invoice instanceof SalesInvoice ? $invoice->customer_id : $invoice->supplier_id)
+            || $item->party_type !== ($invoice instanceof SalesInvoice ? $invoice->customer?->getMorphClass() : $invoice->supplier?->getMorphClass())) {
+            throw new DomainException('لا توجد ذمة معتمدة ومتطابقة مع الفاتورة؛ راجع التسوية قبل التحصيل.');
+        }
+        $this->assertInvoiceProjection($invoice, $item);
+
+        return $item;
+    }
+
+    public function assertInvoiceProjection(SalesInvoice|PurchaseInvoice $invoice, OpenItem $openItem): void
     {
         [$netInvoiceTotal, $expectedPaid] = $this->invoiceProjection($invoice, $openItem);
 

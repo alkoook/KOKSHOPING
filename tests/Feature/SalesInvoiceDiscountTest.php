@@ -102,7 +102,10 @@ function makePostedDiscountInvoice(User $actor, string $price = '3000.0000', ?st
     }
     $invoice = app(InvoiceCreationService::class)->createSale(Customer::factory()->create(), $warehouse, today()->toDateString(), $currency,
         [['variant_id' => $variant->id, 'quantity' => '1.0000', 'unit_price' => $price]], $actor,
-        sypDenomination: $currency === 'SYP' ? ($denomination ?? SypDenomination::New) : null);
+        sypDenomination: $currency === 'SYP' ? SypDenomination::New : null);
+    if ($currency === 'SYP' && $denomination === SypDenomination::Old) {
+        $invoice->update(['syp_denomination' => SypDenomination::Old]);
+    }
     app(SalesInvoiceService::class)->post($invoice, $actor, true);
     if ($payment !== null) {
         app(PaymentService::class)->registerInvoicePayment($invoice, $context['usd_cash'], $payment, PaymentMethod::Cash, $actor, now()->startOfSecond()->toDateTimeString(), (string) Str::uuid());
@@ -309,7 +312,7 @@ test('a discounted SYP receivable settles through each supported treasury and de
     ['SYP', true, SypDenomination::New, SypDenomination::New, '2000.0000', '200.0000', '1800.0000', '1800.0000'],
     ['USD', false, SypDenomination::New, null, '2000.0000', '200.0000', '12.0000', '1800.0000'],
     ['USD', true, SypDenomination::New, null, '2000.0000', '200.0000', '12.0000', '1800.0000'],
-    ['SYP', false, SypDenomination::Old, SypDenomination::Old, '200000.0000', '20000.0000', '180000.0000', '180000.0000'],
+    ['SYP', false, SypDenomination::Old, SypDenomination::New, '200000.0000', '20000.0000', '1800.0000', '180000.0000'],
 ]);
 
 test('allocating an advance after a discount counts only the allocated cash as received', function () {

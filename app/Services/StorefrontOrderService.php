@@ -443,6 +443,9 @@ class StorefrontOrderService
                 ->first(fn (Customer $candidate): bool => $this->phones->normalize((string) $candidate->phone) === $normalizedPhone);
         }
 
+        if ($customer !== null && $customer->status !== PartyStatus::Active) {
+            throw new DomainException('تعذر إتمام الطلب لهذا الحساب؛ يرجى التواصل مع المتجر.');
+        }
         $customer ??= new Customer;
         $customer->fill([
             'name' => $customerData['name'],

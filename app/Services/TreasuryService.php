@@ -5,15 +5,21 @@ namespace App\Services;
 use App\Enums\AccountType;
 use App\Enums\ControlAccountPurpose;
 use App\Enums\FundOwnership;
+use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\SypDenomination;
 use App\Enums\TreasuryAccountType;
 use App\Enums\TreasuryMovementType;
 use App\Models\Account;
+use App\Models\AccountingAccountMapping;
 use App\Models\AccountingControlAccount;
+use App\Models\DeliveryCompanySettlement;
 use App\Models\ExchangeRate;
+use App\Models\Order;
 use App\Models\Payment;
 use App\Models\PurchaseReturn;
 use App\Models\SalesReturn;
+use App\Models\SettlementPayment;
 use App\Models\TreasuryAccount;
 use App\Models\TreasuryMovement;
 use App\Models\User;
@@ -53,14 +59,22 @@ class TreasuryService
             throw new DomainException('A treasury account requires an active configured currency.');
         }
 
-        return TreasuryAccount::query()->create([
-            'name' => trim($name),
-            'type' => $type,
-            'fund_ownership' => $ownership,
-            'currency_code' => $currencyCode,
-            'ledger_account_id' => $ledgerAccount->id,
-            'created_by' => $actor->id,
-        ]);
+        return DB::transaction(function () use ($name, $type, $ownership, $currencyCode, $ledgerAccount, $actor): TreasuryAccount {
+            Account::query()->whereKey($ledgerAccount->id)->lockForUpdate()->firstOrFail();
+            if (AccountingControlAccount::query()->where('account_id', $ledgerAccount->id)->exists()
+                || AccountingAccountMapping::query()->where('account_id', $ledgerAccount->id)->exists()) {
+                throw new DomainException('لا يمكن ربط الخزينة بحساب مرتبط بالذمم أو المخزون أو غرض محاسبي آخر.');
+            }
+
+            return TreasuryAccount::query()->create([
+                'name' => trim($name),
+                'type' => $type,
+                'fund_ownership' => $ownership,
+                'currency_code' => $currencyCode,
+                'ledger_account_id' => $ledgerAccount->id,
+                'created_by' => $actor->id,
+            ]);
+        }, attempts: 3);
     }
 
     public function deposit(
@@ -190,6 +204,8 @@ class TreasuryService
     ): array {
         $this->authorize($actor, 'accounting.treasury.manage');
 
+        $sourceDenomination ??= $source->currency_code === 'SYP' ? SypDenomination::New : null;
+        $destinationDenomination ??= $destination->currency_code === 'SYP' ? SypDenomination::New : null;
         if ($source->currency_code === $destination->currency_code || $source->fund_ownership !== $destination->fund_ownership) {
             throw new DomainException('Currency exchange requires different currencies with matching fund ownership.');
         }
@@ -213,6 +229,8 @@ class TreasuryService
             }
 
             [$lockedSource, $lockedDestination] = $this->lockAccounts($source, $destination);
+            $sourceDenomination = SypDenomination::forCurrentOperation($lockedSource->currency_code, $sourceDenomination);
+            $destinationDenomination = SypDenomination::forCurrentOperation($lockedDestination->currency_code, $destinationDenomination);
             $sourceNormalized = $this->normalizedAmount($lockedSource->currency_code, $sourceAmount, $sourceDenomination);
             $destinationNormalized = $this->normalizedAmount($lockedDestination->currency_code, $destinationAmount, $destinationDenomination);
             $this->assertAvailable($lockedSource, $sourceNormalized);
@@ -305,6 +323,37 @@ class TreasuryService
             }
 
             $locked = TreasuryAccount::query()->lockForUpdate()->findOrFail($account->id);
+            $offsetAccount = Account::query()->with('children')->lockForUpdate()->findOrFail($offsetAccount->id);
+            if (! $offsetAccount->is_active || $offsetAccount->children->isNotEmpty()
+                || TreasuryAccount::query()->where('ledger_account_id', $offsetAccount->id)->exists()) {
+                throw new DomainException('الحساب المقابل غير صالح؛ استخدم التحويل بين الخزائن عند نقل الأموال.');
+            }
+            $protected = AccountingControlAccount::query()->where('account_id', $offsetAccount->id)->first()?->purpose->value;
+            if ($offsetAccount->is_control_account || $protected !== null) {
+                $authorized = false;
+                if ($source instanceof Payment && $source->exists) {
+                    $document = $source->payable;
+                    $authorized = ($direction === 'out' && $document instanceof SalesReturn && $document->status->value === 'posted' && $protected === ControlAccountPurpose::CustomerRefundsPayable->value)
+                        || ($direction === 'in' && $document instanceof PurchaseReturn && $document->status->value === 'posted' && $protected === ControlAccountPurpose::SupplierAdvances->value);
+                    if ($direction === 'out' && $protected === ControlAccountPurpose::CustomerAdvances->value && $source->refunded_settlement_payment_id !== null) {
+                        $advance = SettlementPayment::query()->lockForUpdate()->find($source->refunded_settlement_payment_id);
+                        $authorized = $advance !== null && $advance->status === 'posted' && ! $advance->allocations()->exists()
+                            && $advance->treasury_account_id === $locked->id && $advance->direction->value === 'receipt'
+                            && bccomp((string) $advance->unapplied_amount, (string) $advance->normalized_amount, 4) === 0
+                            && bccomp((string) $advance->normalized_amount, $amount, 4) === 0
+                            && $source->payable instanceof Order && $source->payable->status === OrderStatus::Cancelled
+                            && $source->payable->customer_id === $advance->party_id && $source->currency === $advance->currency_code
+                            && $source->direction === 'outgoing' && $source->method === PaymentMethod::ShamCash;
+                    }
+                }
+                if ($source instanceof DeliveryCompanySettlement && $source->exists && $direction === 'in') {
+                    $authorized = $protected === ControlAccountPurpose::DeliveryCompanyReceivables->value && $source->treasury_account_id === $locked->id;
+                }
+                if (! $authorized) {
+                    throw new DomainException('لا يمكن الإيداع أو السحب العام مقابل حساب رقابي؛ استخدم مستند التسوية المخصص.');
+                }
+            }
+            $denomination = SypDenomination::forCurrentOperation($locked->currency_code, $denomination);
             $normalized = $this->normalizedAmount($locked->currency_code, $amount, $denomination);
 
             if ($direction === 'out') {

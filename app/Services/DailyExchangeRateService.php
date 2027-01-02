@@ -26,6 +26,7 @@ class DailyExchangeRateService
         User $actor,
         ?string $correctionReason = null,
     ): array {
+        $denomination = SypDenomination::forCurrentOperation('SYP', $denomination);
         $normalized = $this->conversion->normalizeSyp($sypPerUsd, $denomination);
         if (bccomp($normalized, '0', 4) <= 0) {
             throw new DomainException('يجب أن يكون سعر الصرف بعد توحيد فئة الليرة أكبر من الصفر.');

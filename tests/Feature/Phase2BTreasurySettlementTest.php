@@ -10,6 +10,7 @@ use App\Enums\OpenItemType;
 use App\Enums\SettlementDirection;
 use App\Enums\SypDenomination;
 use App\Enums\TreasuryAccountType;
+use App\Enums\TreasuryMovementType;
 use App\Livewire\Admin\Customers\Show as CustomerShow;
 use App\Livewire\Admin\Treasury\Index as TreasuryIndex;
 use App\Models\Account;
@@ -23,6 +24,7 @@ use App\Models\TreasuryMovement;
 use App\Models\User;
 use App\Services\AccountingConfigurationService;
 use App\Services\AccountingControlAccountService;
+use App\Services\AccountingPostingService;
 use App\Services\ExchangeRateService;
 use App\Services\OpenItemService;
 use App\Services\PartyAccountSummaryService;
@@ -181,7 +183,20 @@ test('historical old SYP deposits preserve denomination while balances use new S
     $context = phase2bContext();
     $rate = phase2bRate('SYP', 'USD', '0.010000000000', $context['actor']);
 
-    $movement = app(TreasuryService::class)->deposit($context['syp_cash'], '10000.0000', '2026-05-10', $context['accounts']['capital'], $context['actor'], (string) Str::uuid(), $rate, SypDenomination::Old);
+    $key = (string) Str::uuid();
+    $movement = TreasuryMovement::query()->create([
+        'treasury_account_id' => $context['syp_cash']->id, 'type' => TreasuryMovementType::Deposit,
+        'direction' => 'in', 'original_amount' => '10000.0000', 'normalized_amount' => '100.0000',
+        'functional_amount' => '0.0000', 'balance_after' => '100.0000', 'functional_balance_after' => '1.0000',
+        'syp_denomination' => SypDenomination::Old, 'idempotency_key' => $key, 'occurred_on' => '2026-05-10',
+        'created_by' => $context['actor']->id, 'status' => 'draft', 'description' => 'Synthetic historical deposit fixture',
+    ]);
+    $entry = app(AccountingPostingService::class)->post($movement, 'treasury.deposit', '2026-05-10', 'Synthetic historical deposit fixture', [
+        ['account_id' => $context['syp_cash']->ledger_account_id, 'transaction_currency_code' => 'SYP', 'transaction_debit' => '10000.0000', 'syp_denomination' => 'old', 'exchange_rate_id' => $rate->id],
+        ['account_id' => $context['accounts']['capital']->id, 'transaction_currency_code' => 'SYP', 'transaction_credit' => '10000.0000', 'syp_denomination' => 'old', 'exchange_rate_id' => $rate->id],
+    ], $context['actor'], $key, allowControlAccountPosting: true);
+    $movement->update(['functional_amount' => '1.0000', 'journal_entry_id' => $entry->id, 'exchange_rate_id' => $rate->id, 'exchange_rate_snapshot' => $rate->rate, 'status' => 'posted']);
+    $context['syp_cash']->update(['balance' => '100.0000', 'functional_balance' => '1.0000']);
 
     expect($movement->original_amount)->toBe('10000.0000')
         ->and($movement->normalized_amount)->toBe('100.0000')
@@ -189,6 +204,7 @@ test('historical old SYP deposits preserve denomination while balances use new S
         ->and($movement->syp_denomination)->toBe(SypDenomination::Old)
         ->and($context['syp_cash']->refresh()->balance)->toBe('100.0000');
     expect(app(TreasuryService::class)->reconcile($context['syp_cash'])['ledger_matches_functional_balance'])->toBeTrue();
+    expect(fn () => app(TreasuryService::class)->deposit($context['syp_cash'], '10000.0000', '2026-05-10', $context['accounts']['capital'], $context['actor'], (string) Str::uuid(), $rate, SypDenomination::Old))->toThrow(DomainException::class);
 });
 
 test('customer receipts remain advances and can be partially allocated without recognizing new revenue', function () {

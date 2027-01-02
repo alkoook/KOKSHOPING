@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\DeliverySettlementReceiptController;
 use App\Http\Controllers\Admin\OrderShippingPrintController;
 use App\Http\Controllers\Admin\OrderThermalLabelController;
 use App\Http\Controllers\Admin\ThermalInvoicePrintController;
+use App\Http\Controllers\BranchReportingController;
 use App\Http\Controllers\ExpenseAttachmentController;
 use App\Http\Controllers\InvoiceDocumentAssetController;
 use App\Http\Controllers\SitemapController;
@@ -77,6 +78,9 @@ if (config('kokshoping.installation') === 'master') {
 
     return;
 }
+
+Route::get('/internal/master-report', [BranchReportingController::class, 'show'])
+    ->middleware('throttle:30,1')->name('internal.master-report');
 
 Route::livewire('/', Home::class)->name('storefront.home');
 Route::livewire('/categories/{category:slug}', CategoryPage::class)->name('storefront.categories.show');

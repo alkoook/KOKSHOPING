@@ -226,7 +226,8 @@ test('payables aging normalizes old Syrian pound purchase returns', function () 
     $variant = ProductVariant::factory()->create(['cost' => null, 'track_inventory' => true]);
     $variant->product->update(['track_inventory' => true]);
     $invoice = app(InvoiceCreationService::class)->createPurchase(Supplier::factory()->create(), $warehouse, today()->toDateString(), 'SYP',
-        [['variant_id' => $variant->id, 'quantity' => '2.0000', 'unit_cost' => '100000.0000']], $actor, sypDenomination: SypDenomination::Old);
+        [['variant_id' => $variant->id, 'quantity' => '2.0000', 'unit_cost' => '100000.0000']], $actor, sypDenomination: SypDenomination::New);
+    $invoice->update(['syp_denomination' => SypDenomination::Old]);
     app(PurchaseInvoiceService::class)->post($invoice, $actor, true);
     app(ReturnService::class)->postPurchaseReturn($invoice, [$invoice->items->first()->id => '1.0000'], $actor, 'Local test return', (string) Str::uuid());
 

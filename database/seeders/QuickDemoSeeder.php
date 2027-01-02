@@ -14,6 +14,7 @@ use App\Models\AccountingConfiguration;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\DeliveryCompany;
+use App\Models\DeliveryCompanyCollection;
 use App\Models\ExchangeRate;
 use App\Models\Order;
 use App\Models\Product;
@@ -208,7 +209,7 @@ class QuickDemoSeeder extends Seeder
                     }
                     if ($target === OrderStatus::Delivered) {
                         $receivables = app(DeliveryCompanyReceivableService::class);
-                        $collection = $receivables->collect($order, '6.0000', null, $actor, $this->key('collection'));
+                        $collection = DeliveryCompanyCollection::query()->where('order_id', $order->id)->firstOrFail();
                         $receivables->settle($company, $usdCash, '6.0000', null, [$collection->id => '6.0000'],
                             'QD-COD-RECEIPT-1', $actor, $this->key('settlement'));
                     }

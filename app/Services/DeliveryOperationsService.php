@@ -18,7 +18,6 @@ use App\Models\ExpenseCategory;
 use App\Models\InventoryLevel;
 use App\Models\Order;
 use App\Models\SalesInvoice;
-use App\Models\ShippingMethod;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -188,6 +187,8 @@ class DeliveryOperationsService
 
         return DB::transaction(function () use ($assignment, $actor, $outcome, $amount, $denomination, $notes, $scheduledAt, $proofPath): DeliveryAssignment {
             $locked = DeliveryAssignment::query()->with('order')->lockForUpdate()->findOrFail($assignment->id);
+            $denomination = SypDenomination::forCurrentOperation($locked->order->currency,
+                $denomination === null || $denomination === '' ? null : SypDenomination::from($denomination))?->value;
             if ($locked->status !== 'dispatched' || $locked->order->status !== OrderStatus::Shipped) {
                 throw new DomainException('هذا الطلب غير متاح لتسجيل نتيجة توصيل جديدة.');
             }
@@ -234,15 +235,6 @@ class DeliveryOperationsService
                     throw new DomainException('اعتماد التسليم يحتاج صلاحية ترحيل البيع.');
                 }
                 $order = $this->orders->transition($locked->order, OrderStatus::Delivered, $actor, $locked->outcome_notes);
-                if ($order->payment_method === PaymentMethod::CashOnDelivery && $locked->reported_amount !== null
-                    && $order->shipping_method_id !== null) {
-                    if (! ShippingMethod::query()->whereKey($order->shipping_method_id)->whereNotNull('delivery_company_id')->exists()) {
-                        throw new DomainException('اربط طريقة الشحن بشركة التوصيل في شاشة ذمم الشركات قبل اعتماد تحصيل COD.');
-                    }
-                    $this->companyReceivables->collect($order, (string) $locked->reported_amount,
-                        $locked->reported_denomination === null ? null : SypDenomination::from($locked->reported_denomination),
-                        $actor, Uuid::uuid5(Uuid::NAMESPACE_DNS, 'delivery-company-collection:'.$order->id)->toString());
-                }
                 $locked->update(['status' => 'confirmed', 'confirmed_at' => now(), 'confirmed_by' => $actor->id]);
             } else {
                 $this->orders->transition($locked->order, OrderStatus::FailedDelivery, $actor, $locked->outcome_notes);
@@ -295,6 +287,7 @@ class DeliveryOperationsService
 
     public function recordFinancialAdjustment(DeliveryBatch $batch, User $actor, string $kind, string $amount, string $currency, ?SypDenomination $denomination, string $reason, string $key, ?ExpenseCategory $category = null): CourierFinancialAdjustment
     {
+        $denomination = SypDenomination::forCurrentOperation($currency, $denomination);
         $this->authorize($actor, 'delivery.settle');
         if (! in_array($kind, ['fee', 'shortage', 'overcollection'], true) || ! Str::isUuid($key) || mb_strlen(trim($reason)) < 10
             || ($currency === 'SYP') !== ($denomination !== null) || ($kind === 'fee') !== ($category !== null)) {
@@ -394,6 +387,7 @@ class DeliveryOperationsService
     public function settle(DeliveryBatch $batch, TreasuryAccount $destination, string $amount, User $actor, string $key, string $reference, ?SypDenomination $denomination = null): CourierSettlement
     {
         $this->authorize($actor, 'delivery.settle');
+        $denomination ??= $destination->currency_code === 'SYP' ? SypDenomination::New : null;
         if (! Str::isUuid($key) || mb_strlen(trim($reference)) < 4) {
             throw new DomainException('يلزم مرجع تسوية ومفتاح عملية صالحان.');
         }
@@ -410,6 +404,7 @@ class DeliveryOperationsService
             }
             $locked = DeliveryBatch::query()->with('courier')->lockForUpdate()->findOrFail($batch->id);
             $target = TreasuryAccount::query()->lockForUpdate()->findOrFail($destination->id);
+            $denomination = SypDenomination::forCurrentOperation($target->currency_code, $denomination);
             if ($locked->status !== 'dispatched' || ! $target->is_active || $target->type === TreasuryAccountType::Courier || $target->fund_ownership !== FundOwnership::Platform) {
                 throw new DomainException('دفعة التوصيل أو الخزينة المستقبلة غير صالحة للتسوية.');
             }
@@ -426,7 +421,7 @@ class DeliveryOperationsService
                 throw new DomainException('لا توجد عهدة للمندوب بهذه العملة.');
             }
             $collected = $this->confirmedCollections($locked, $source, $denomination);
-            $settled = $locked->settlements()->where('currency_code', $target->currency_code)->where('syp_denomination', $denomination?->value)->sum('normalized_amount');
+            $settled = $locked->settlements()->where('currency_code', $target->currency_code)->sum('normalized_amount');
             $approvedFees = CourierFinancialAdjustment::query()->where('delivery_batch_id', $locked->id)->where('kind', 'fee')->where('status', 'approved')
                 ->where('currency_code', $target->currency_code)->where('syp_denomination', $denomination?->value)->sum('normalized_amount');
             if (bccomp($normalized, bcsub(bcsub($collected, (string) $settled, 4), (string) $approvedFees, 4), 4) > 0) {
@@ -458,7 +453,6 @@ class DeliveryOperationsService
             ->where('assignments.delivery_batch_id', $batch->id)->where('assignments.status', 'confirmed')
             ->where('payments.method', PaymentMethod::CashOnDelivery->value)
             ->where('settlements.treasury_account_id', $source->id)
-            ->where('settlements.syp_denomination', $denomination?->value)
             ->sum('settlements.normalized_amount');
 
         return bcadd((string) $amount, '0', 4);

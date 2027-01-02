@@ -96,7 +96,7 @@ class DailyBusinessSummaryService
             'operating_expenses' => $operatingExpenses,
             'shipping_income' => $shippingIncome,
             'net_profit' => $income['net_income'],
-            'payments' => SettlementPayment::query()->where('status', 'posted')->whereDate('paid_on', $businessDate)
+            'payments' => SettlementPayment::query()->whereIn('status', ['posted', 'partially_applied', 'applied', 'refunded'])->whereDate('paid_on', $businessDate)
                 ->selectRaw('direction, party_type, currency_code, SUM(normalized_amount) amount, SUM(functional_amount) functional_amount')
                 ->groupBy('direction', 'party_type', 'currency_code')->get()->toArray(),
             'cash_flow' => $this->reports->cashMovements($businessDate, $businessDate),
@@ -107,8 +107,8 @@ class DailyBusinessSummaryService
 
                     return [
                         'name' => $account->name, 'type' => $account->type->value, 'currency' => $account->currency_code,
-                        'opening' => (clone $movements)->whereDate('occurred_on', '<', $businessDate)->latest('occurred_on')->latest('id')->value('balance_after') ?? '0.0000',
-                        'closing' => (clone $movements)->whereDate('occurred_on', '<=', $businessDate)->latest('occurred_on')->latest('id')->value('balance_after') ?? '0.0000',
+                        'opening' => (string) ((clone $movements)->whereDate('occurred_on', '<', $businessDate)->selectRaw("COALESCE(SUM(CASE WHEN direction = 'in' THEN normalized_amount ELSE -normalized_amount END), 0) balance")->value('balance')),
+                        'closing' => (string) ((clone $movements)->whereDate('occurred_on', '<=', $businessDate)->selectRaw("COALESCE(SUM(CASE WHEN direction = 'in' THEN normalized_amount ELSE -normalized_amount END), 0) balance")->value('balance')),
                     ];
                 })->all(),
             'orders' => Order::query()->where('created_at', '>=', $startUtc)->where('created_at', '<', $endUtc)->selectRaw('status, COUNT(*) total')->groupBy('status')->pluck('total', 'status')->all(),
@@ -146,7 +146,7 @@ class DailyBusinessSummaryService
     private function moneyByCurrency(string $model, string $dateColumn, string $date, string $amount = 'grand_total'): array
     {
         return $model::query()->where('status', DocumentStatus::Posted->value)->whereDate($dateColumn, $date)
-            ->selectRaw('currency, COUNT(*) documents, SUM('.$amount.') amount')->groupBy('currency')->get()
+            ->selectRaw("currency, COUNT(*) documents, SUM(CASE WHEN currency = 'SYP' AND syp_denomination = 'old' THEN ".$amount.' / '.CurrencyConversionService::SYP_OLD_TO_NEW_RATIO.' ELSE '.$amount.' END) amount')->groupBy('currency')->get()
             ->mapWithKeys(fn ($row): array => [$row->currency => ['count' => (int) $row->documents, 'amount' => (string) $row->amount]])->all();
     }
 
@@ -155,7 +155,7 @@ class DailyBusinessSummaryService
     {
         return DB::table($returns.' as returns')->join($invoices.' as invoices', 'invoices.id', '=', 'returns.'.$invoiceKey)
             ->where('returns.status', DocumentStatus::Posted->value)->whereDate('returns.return_date', $date)
-            ->selectRaw('invoices.currency, COUNT(*) documents, SUM(returns.total) amount')->groupBy('invoices.currency')->get()
+            ->selectRaw("invoices.currency, COUNT(*) documents, SUM(CASE WHEN invoices.currency = 'SYP' AND invoices.syp_denomination = 'old' THEN returns.total / ".CurrencyConversionService::SYP_OLD_TO_NEW_RATIO.' ELSE returns.total END) amount')->groupBy('invoices.currency')->get()
             ->mapWithKeys(fn ($row): array => [$row->currency => ['count' => (int) $row->documents, 'amount' => (string) $row->amount]])->all();
     }
 
@@ -165,7 +165,7 @@ class DailyBusinessSummaryService
         return DB::table('sales_invoice_items as items')->join('sales_invoices as invoices', 'invoices.id', '=', 'items.sales_invoice_id')
             ->where('invoices.status', DocumentStatus::Posted->value)->whereDate('invoices.invoice_date', $date)
             ->whereNotNull('items.promotion_id')
-            ->selectRaw('invoices.currency, COUNT(DISTINCT invoices.id) documents, SUM(items.discount_total) amount')
+            ->selectRaw("invoices.currency, COUNT(DISTINCT invoices.id) documents, SUM(CASE WHEN invoices.currency = 'SYP' AND invoices.syp_denomination = 'old' THEN items.discount_total / ".CurrencyConversionService::SYP_OLD_TO_NEW_RATIO.' ELSE items.discount_total END) amount')
             ->groupBy('invoices.currency')->get()
             ->mapWithKeys(fn ($row): array => [$row->currency => ['count' => (int) $row->documents, 'amount' => (string) $row->amount]])->all();
     }

@@ -62,7 +62,7 @@ class Index extends Component
             'assignmentId' => ['required', 'integer', 'exists:delivery_assignments,id'],
             'outcome' => ['required', 'in:delivered,customer_unavailable,customer_refused,incorrect_address,rescheduled,returned_to_store,other'],
             'amount' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
-            'denomination' => ['nullable', 'in:new,old'],
+            'denomination' => ['nullable', 'in:new'],
             'notes' => ['required', 'string', 'min:4', 'max:1000'],
             'rescheduledFor' => ['nullable', 'required_if:outcome,rescheduled', 'date'],
             'proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],

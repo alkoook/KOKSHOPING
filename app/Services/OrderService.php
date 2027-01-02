@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\FulfillmentMode;
 use App\Enums\InventoryMovementType;
 use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
 use App\Models\Order;
 use App\Models\StockMovement;
 use App\Models\User;
@@ -21,16 +22,34 @@ class OrderService
         private InvoiceCreationService $invoices,
         private SalesInvoiceService $sales,
         private InventoryValuationService $valuation,
+        private OrderDeliveryCollectionService $collection,
     ) {}
 
     public function transition(Order $order, OrderStatus $status, User $actor, ?string $notes = null): Order
     {
+        if (! $actor->is_active || ! $actor->can('orders.update')) {
+            throw new DomainException('لا تملك صلاحية تعديل مرحلة الطلب.');
+        }
+
         return DB::transaction(function () use ($order, $status, $actor, $notes): Order {
             $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
             $previousStatus = $lockedOrder->status;
 
+            if ($status === OrderStatus::Delivered && ! $actor->can('sales.create')) {
+                throw new DomainException('تسليم الطلب يتطلب صلاحية اعتماد فاتورة البيع والتحصيل.');
+            }
+            if ($status === OrderStatus::Delivered && $previousStatus === OrderStatus::Delivered) {
+                $invoice = $lockedOrder->salesInvoice()->lockForUpdate()->first();
+                if ($invoice === null || $lockedOrder->payment_status !== PaymentStatus::Paid) {
+                    throw new DomainException('راجع الطلب المسلّم سابقاً من إجراء التسوية التاريخية.');
+                }
+                $this->collection->assertSettled($lockedOrder, $invoice);
+
+                return $lockedOrder;
+            }
+
             if (! $previousStatus->canTransitionTo($status)) {
-                throw new DomainException("Order cannot transition from {$previousStatus->value} to {$status->value}.");
+                throw new DomainException('لا يمكن نقل الطلب من مرحلته الحالية إلى المرحلة المطلوبة.');
             }
 
             $lockedOrder->load(['items.variant.product', 'warehouse']);
@@ -51,19 +70,14 @@ class OrderService
 
             $lockedOrder->update(['status' => $status, ...$timestamps]);
 
-            $requiresSalesInvoice = $lockedOrder->channel === 'storefront'
-                || ($lockedOrder->channel === 'admin' && $lockedOrder->order_source !== null);
-            if ($status === OrderStatus::Delivered && $requiresSalesInvoice && ! $lockedOrder->items()->exists()) {
+            if ($status === OrderStatus::Delivered && ! $lockedOrder->items()->exists()) {
                 throw new DomainException('لا يمكن تسليم طلب متجر بلا بنود وفاتورة مالية.');
             }
 
-            if ($status === OrderStatus::Delivered && $requiresSalesInvoice && $lockedOrder->items()->exists()) {
-                if (! $actor->can('sales.create')) {
-                    throw new DomainException('تسليم الطلب يتطلب صلاحية إنشاء فاتورة البيع.');
-                }
-
+            if ($status === OrderStatus::Delivered) {
                 $invoice = $this->invoices->createFromDeliveredOrder($lockedOrder, $actor);
-                $this->sales->post($invoice, $actor, true);
+                $invoice = $this->sales->post($invoice, $actor, true);
+                $this->collection->collect($lockedOrder, $invoice, $actor);
             }
 
             $lockedOrder->statusHistory()->create([

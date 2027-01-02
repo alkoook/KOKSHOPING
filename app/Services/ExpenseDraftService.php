@@ -53,7 +53,7 @@ class ExpenseDraftService
         }
 
         $currency = strtoupper($data['currency']);
-        $denomination = $data['syp_denomination'] ?? null;
+        $denomination = SypDenomination::forCurrentOperation($currency, $data['syp_denomination'] ?? null);
 
         if (! ExpenseCategory::query()->whereKey($data['category_id'])->where('is_active', true)->exists()
             || ! Currency::query()->whereKey($currency)->where('is_active', true)->exists()

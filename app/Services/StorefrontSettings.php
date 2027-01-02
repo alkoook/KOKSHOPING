@@ -101,6 +101,9 @@ class StorefrontSettings
 
     /** @var array<string, string> */
     private const SETTING_GROUPS = [
+        'orders.collection.treasury_usd' => 'finance',
+        'orders.collection.treasury_syp' => 'finance',
+        'orders.collection.method' => 'finance',
         'store.name' => 'company',
         'currency.default' => 'finance',
         'locale.default' => 'localization',
@@ -190,6 +193,9 @@ class StorefrontSettings
 
     /** @var list<string> */
     private const MANAGED_KEYS = [
+        'orders.collection.treasury_usd',
+        'orders.collection.treasury_syp',
+        'orders.collection.method',
         ...self::PUBLIC_KEYS,
         'brand.asset.primary_logo_path',
         'brand.asset.dark_logo_path',

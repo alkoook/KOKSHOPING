@@ -6,6 +6,8 @@ use App\Enums\ControlAccountPurpose;
 use App\Models\Account;
 use App\Models\AccountingAccountMapping;
 use App\Models\AccountingControlAccount;
+use App\Models\JournalEntryLine;
+use App\Models\TreasuryAccount;
 use App\Models\User;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +25,9 @@ class AccountingControlAccountService
         return DB::transaction(function () use ($purpose, $account, $actor): AccountingControlAccount {
             $lockedAccount = Account::query()->with('children')->lockForUpdate()->findOrFail($account->id);
             $this->validateAccount($purpose, $lockedAccount);
+            if (TreasuryAccount::query()->where('ledger_account_id', $lockedAccount->id)->exists()) {
+                throw new DomainException('الحساب مرتبط بخزينة مستقلة؛ لا يمكن استخدامه لغرض رقابي آخر.');
+            }
 
             if (AccountingAccountMapping::query()->where('account_id', $lockedAccount->id)->exists()) {
                 throw new DomainException('This account is already assigned to a non-control accounting purpose.');
@@ -42,6 +47,12 @@ class AccountingControlAccountService
             }
 
             $oldAccount = $existing?->account;
+            if ($oldAccount !== null) {
+                Account::query()->whereKey($oldAccount->id)->lockForUpdate()->firstOrFail();
+                if (JournalEntryLine::query()->where('account_id', $oldAccount->id)->whereHas('entry', fn ($query) => $query->whereIn('status', ['posted', 'reversed']))->exists()) {
+                    throw new DomainException('لا يمكن تغيير حساب رقابي سبق الترحيل إليه؛ يلزم نقل محاسبي معتمد ومطابقة الأرصدة أولاً.');
+                }
+            }
 
             if ($existing === null) {
                 $existing = AccountingControlAccount::query()->create([
@@ -68,7 +79,8 @@ class AccountingControlAccountService
 
     public function account(ControlAccountPurpose $purpose): Account
     {
-        $mapping = AccountingControlAccount::query()->with('account')->where('purpose', $purpose->value)->first();
+        $mapping = AccountingControlAccount::query()->with('account')->where('purpose', $purpose->value)
+            ->when(DB::transactionLevel() > 0, fn ($query) => $query->lockForUpdate())->first();
 
         if ($mapping === null) {
             throw new DomainException("The {$purpose->value} control account is not configured.");

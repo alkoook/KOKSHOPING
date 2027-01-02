@@ -26,6 +26,9 @@ class Index extends Component
 
     /** @var array<string, string> */
     private const STOREFRONT_KEYS = [
+        'collection_treasury_usd' => 'orders.collection.treasury_usd',
+        'collection_treasury_syp' => 'orders.collection.treasury_syp',
+        'collection_method' => 'orders.collection.method',
         'hero_headline' => 'storefront.hero_headline',
         'hero_subtitle' => 'storefront.hero_subtitle',
         'announcement' => 'storefront.announcement',
@@ -137,6 +140,7 @@ class Index extends Component
         foreach (self::STOREFRONT_KEYS as $property => $key) {
             $this->storefront[$property] = (string) ($values[$key] ?? (in_array($property, ['sham_cash_enabled', 'cod_enabled'], true) ? '1' : ''));
         }
+        $this->storefront['collection_method'] = $values['orders.collection.method'] ?? 'cash';
 
         $this->brand = [
             'name_ar' => (string) ($values['brand.name.ar'] ?? $values['store.name'] ?? 'كوكيلو'),
@@ -195,6 +199,9 @@ class Index extends Component
         $this->currency = strtoupper(trim($this->currency));
 
         $validated = $this->validate([
+            'storefront.collection_treasury_usd' => ['nullable', 'integer', 'exists:treasury_accounts,id'],
+            'storefront.collection_treasury_syp' => ['nullable', 'integer', 'exists:treasury_accounts,id'],
+            'storefront.collection_method' => ['required', Rule::in(['cash', 'card', 'bank_transfer', 'wallet', 'sham_cash'])],
             'storeName' => ['required', 'string', 'max:255'],
             'currency' => ['required', 'string', 'size:3', Rule::exists('currencies', 'code')->where('is_active', true)],
             'defaultLocale' => ['required', Rule::in(['ar', 'en'])], 'salesPrefix' => ['required', 'alpha_num', 'max:10'],
@@ -490,6 +497,8 @@ class Index extends Component
         $messages = [];
 
         foreach ([
+            'collection_treasury_usd' => 'USD',
+            'collection_treasury_syp' => 'SYP',
             'sham_cash_treasury_account_id_usd' => 'USD',
             'sham_cash_treasury_account_id_syp' => 'SYP',
         ] as $field => $currency) {

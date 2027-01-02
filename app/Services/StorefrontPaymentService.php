@@ -18,6 +18,7 @@ use App\Models\SalesInvoice;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use DomainException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 class StorefrontPaymentService
@@ -47,6 +48,10 @@ class StorefrontPaymentService
 
     public function verify(PaymentAttempt $attempt, User $actor): Payment
     {
+        if (! $actor->is_active || ! $actor->can('accounting.payments.manage')) {
+            throw new DomainException('لا تملك صلاحية اعتماد التحويلات المالية.');
+        }
+
         return DB::transaction(function () use ($attempt, $actor): Payment {
             $lockedAttempt = PaymentAttempt::query()->with('order.customer')->lockForUpdate()->findOrFail($attempt->id);
             $payment = Payment::query()->with('settlementPayment')->where('idempotency_key', $lockedAttempt->idempotency_key)->lockForUpdate()->first();
@@ -70,6 +75,30 @@ class StorefrontPaymentService
             }
 
             $treasuryAccount = $this->shamCashTreasuryAccount($lockedAttempt->currency);
+            $destination = trim((string) $this->settings->get('storefront.sham_cash_destination', ''));
+            $reference = self::normalizedReference((string) $lockedAttempt->reference);
+            if ($destination === '' || $reference === '' || mb_strlen($reference) > 120) {
+                throw new DomainException('حدد حساب استلام ShamCash ومرجع التحويل الصحيح قبل الاعتماد.');
+            }
+            $scope = self::receivingDestinationScope($destination);
+            DB::table('treasury_accounts')->where('id', $treasuryAccount->id)->lockForUpdate()->first();
+            if (DB::table('verified_external_payment_references')->where('provider', 'sham_cash')->where('account_scope', $scope)->where('normalized_reference', $reference)->exists()) {
+                throw new DomainException('تم اعتماد مرجع التحويل نفسه سابقاً؛ لا يمكن احتساب التحويل مرتين.');
+            }
+            $legacyDuplicate = PaymentAttempt::query()->where('method', PaymentMethod::ShamCash)->where('status', PaymentAttemptStatus::Verified)
+                ->whereKeyNot($lockedAttempt->id)->whereDoesntHave('externalReferenceClaim')
+                ->cursor()->contains(fn (PaymentAttempt $previous): bool => self::normalizedReference((string) $previous->reference) === $reference);
+            if ($legacyDuplicate) {
+                throw new DomainException('يوجد تحويل تاريخي معتمد بهذا المرجع؛ راجعه قبل اعتماد تحويل آخر.');
+            }
+            try {
+                DB::table('verified_external_payment_references')->insert([
+                    'provider' => 'sham_cash', 'account_scope' => $scope, 'normalized_reference' => $reference,
+                    'payment_attempt_id' => $lockedAttempt->id, 'treasury_account_id' => $treasuryAccount->id, 'created_at' => now(),
+                ]);
+            } catch (UniqueConstraintViolationException $exception) {
+                throw new DomainException('سبق اعتماد التحويل؛ حدّث الصفحة وراجع سجل الدفعات.', previous: $exception);
+            }
             $this->assertCustomerAdvancesAccount();
             $invoice = SalesInvoice::query()->where('order_id', $order->id)->lockForUpdate()->first();
             $paidAt = now()->toDateTimeString();
@@ -118,6 +147,16 @@ class StorefrontPaymentService
 
             return $payment;
         }, attempts: 3);
+    }
+
+    public static function normalizedReference(string $reference): string
+    {
+        return preg_replace('/^\s+|\s+$/u', '', $reference) ?? trim($reference);
+    }
+
+    public static function receivingDestinationScope(string $destination): string
+    {
+        return hash('sha256', trim($destination));
     }
 
     private function shamCashTreasuryAccount(string $currency): TreasuryAccount

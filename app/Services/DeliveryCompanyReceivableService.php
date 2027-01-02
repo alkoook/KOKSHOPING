@@ -25,6 +25,7 @@ use App\Models\SalesInvoice;
 use App\Models\ShippingMethod;
 use App\Models\TreasuryAccount;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -46,13 +47,17 @@ class DeliveryCompanyReceivableService
         private ExpensePostingService $expensePosting,
     ) {}
 
-    public function collect(Order $order, string $amount, ?SypDenomination $denomination, User $actor, string $key): DeliveryCompanyCollection
+    public function collect(Order $order, string $amount, ?SypDenomination $denomination, User $actor, string $key, ?string $collectedAt = null): DeliveryCompanyCollection
     {
         if (! $actor->can('delivery.confirm') || ! $actor->can('sales.create') || ! Str::isUuid($key)) {
             throw new DomainException('تأكيد تحصيل شركة التوصيل يتطلب صلاحية اعتماد التسليم وترحيل البيع ومفتاح عملية صالحاً.');
         }
 
-        return DB::transaction(function () use ($order, $amount, $denomination, $actor, $key): DeliveryCompanyCollection {
+        $collectedAt ??= now()->toDateTimeString();
+        $denomination ??= $order->currency === 'SYP' ? SypDenomination::New : null;
+        $collectedOn = CarbonImmutable::parse($collectedAt)->toDateString();
+
+        return DB::transaction(function () use ($order, $amount, $denomination, $actor, $key, $collectedAt, $collectedOn): DeliveryCompanyCollection {
             $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
             $original = $this->conversion->amount($amount);
             $existing = DeliveryCompanyCollection::query()->where('order_id', $lockedOrder->id)->lockForUpdate()->first();
@@ -65,6 +70,7 @@ class DeliveryCompanyReceivableService
             }
 
             $method = ShippingMethod::query()->with('deliveryCompany')->find($lockedOrder->shipping_method_id);
+            $denomination = SypDenomination::forCurrentOperation($lockedOrder->currency, $denomination);
             $company = $method?->deliveryCompany;
             $invoice = SalesInvoice::query()->where('order_id', $lockedOrder->id)->lockForUpdate()->first();
             if ($lockedOrder->status !== OrderStatus::Delivered || $lockedOrder->payment_method !== PaymentMethod::CashOnDelivery
@@ -105,13 +111,13 @@ class DeliveryCompanyReceivableService
                 : $this->conversion->proportion($normalized, (string) $customerItem->outstanding_amount, (string) $customerItem->outstanding_functional_amount);
             $rate = $lockedOrder->currency === $functionalCurrency ? null
                 : $this->rates->recordDerivedCarryingRate($lockedOrder->currency, $functionalCurrency,
-                    $this->conversion->impliedRate($functional, $normalized), today()->toDateString(),
+                    $this->conversion->impliedRate($functional, $normalized), $collectedOn,
                     'Delivery company receivable historical carrying rate', $actor);
             $lines = [
                 $this->line($companyAccount->id, $lockedOrder->currency, $original, true, $denomination, $rate),
                 $this->line($customerAccount->id, $lockedOrder->currency, $original, false, $denomination, $rate),
             ];
-            $entry = $this->posting->post($collection, 'delivery_company.collection', today()->toDateString(),
+            $entry = $this->posting->post($collection, 'delivery_company.collection', $collectedOn,
                 'نقل تحصيل COD للطلب '.$lockedOrder->order_number.' إلى ذمة '.$company->name,
                 $lines, $actor, $key, allowControlAccountPosting: true);
             $postedFunctional = (string) $entry->lines->firstWhere('account_id', $companyAccount->id)->debit;
@@ -142,13 +148,13 @@ class DeliveryCompanyReceivableService
             if (bccomp($paidTotal, (string) $invoice->grand_total, 4) > 0) {
                 throw new DomainException('سيصبح رصيد الفاتورة سالباً؛ راجع المدفوعات السابقة.');
             }
-            $status = bccomp($paidTotal, (string) $invoice->grand_total, 4) === 0 ? PaymentStatus::Paid : PaymentStatus::PartiallyPaid;
+            $status = bccomp($remaining, '0', 4) === 0 ? PaymentStatus::Paid : PaymentStatus::PartiallyPaid;
             $payment = $invoice->payments()->create([
                 'payment_number' => $this->numbers->next('payment', 'PAY'), 'direction' => 'incoming',
                 'method' => PaymentMethod::CashOnDelivery, 'status' => PaymentStatus::Completed,
                 'currency' => $invoice->currency, 'amount' => $invoiceAmount,
                 'reference' => 'شركة التوصيل: '.$company->name, 'idempotency_key' => $key,
-                'paid_at' => now(), 'created_by' => $actor->id,
+                'paid_at' => $collectedAt, 'created_by' => $actor->id,
                 'notes' => 'تحصيل مؤكّد لدى شركة التوصيل؛ لم تدخل خزينة المتجر بعد.',
             ]);
             $invoice->update(['paid_total' => $paidTotal, 'payment_status' => $status]);
@@ -166,6 +172,7 @@ class DeliveryCompanyReceivableService
     public function settle(DeliveryCompany $company, TreasuryAccount $destination, string $originalAmount, ?SypDenomination $denomination,
         array $amountsByCollectionId, string $reference, User $actor, string $key, ?ExpenseCategory $feeCategory = null, ?string $feeAmount = null): DeliveryCompanySettlement
     {
+        $denomination ??= $destination->currency_code === 'SYP' ? SypDenomination::New : null;
         if (! $actor->can('delivery.settle') || ! $actor->can('accounting.treasury.manage')
             || ! $actor->can('accounting.control-accounts.post') || ! Str::isUuid($key) || mb_strlen(trim($reference)) < 4) {
             throw new DomainException('تسوية شركة التوصيل تتطلب التفويض المالي ومرجع استلام صالحاً.');
@@ -193,6 +200,7 @@ class DeliveryCompanyReceivableService
                 return $existing;
             }
             $account = TreasuryAccount::query()->lockForUpdate()->findOrFail($destination->id);
+            $denomination = SypDenomination::forCurrentOperation($account->currency_code, $denomination);
             if (! $account->is_active || $account->fund_ownership !== FundOwnership::Platform
                 || $account->type === TreasuryAccountType::Courier || $account->ledgerAccount === null) {
                 throw new DomainException('اختر خزينة متجر نشطة ومملوكة للمتجر، لا عهدة مندوب.');

@@ -70,7 +70,7 @@ class StorefrontAdvanceApplicationService
         }
     }
 
-    public function apply(SalesInvoice $invoice, User $actor): void
+    public function apply(SalesInvoice $invoice, User $actor, ?string $allocatedOn = null): void
     {
         if ($invoice->order_id === null) {
             return;
@@ -127,7 +127,7 @@ class StorefrontAdvanceApplicationService
                 'payment_amount' => $amount,
                 'document_amount' => $amount,
                 'idempotency_key' => $allocationKey,
-            ]], now()->toDateString(), $actor);
+            ]], $allocatedOn ?? now()->toDateString(), $actor);
         }
     }
 }

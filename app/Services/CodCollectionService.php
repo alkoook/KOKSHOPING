@@ -22,22 +22,14 @@ use Ramsey\Uuid\Uuid;
 
 class CodCollectionService
 {
-    public function __construct(private PaymentService $payments, private AuditService $audit, private CurrencyConversionService $conversion, private OrderService $orders) {}
+    public function __construct(private PaymentService $payments, private AuditService $audit, private CurrencyConversionService $conversion) {}
 
     public function deliverAndCollectForStore(Order $order, TreasuryAccount $storeAccount, string $amount, User $actor, string $idempotencyKey, ?SypDenomination $denomination = null): Payment
     {
         return DB::transaction(function () use ($order, $storeAccount, $amount, $actor, $idempotencyKey, $denomination): Payment {
             $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
             if ($lockedOrder->status === OrderStatus::Shipped) {
-                if ($lockedOrder->deliveryAssignment()->whereNotNull('active_order_id')->exists()) {
-                    throw new DomainException('اعتمد نتيجة التوصيل المسجلة للمندوب أولاً، ثم أكّد قبض المتجر.');
-                }
-
-                if (! $actor->can('sales.create')) {
-                    throw new DomainException('يلزم تصريح ترحيل البيع لتأكيد التسليم والتحصيل معاً.');
-                }
-
-                $lockedOrder = $this->orders->transition($lockedOrder, OrderStatus::Delivered, $actor);
+                throw new DomainException('اعتمد التسليم من مسار الطلب لتسجيل تحصيل المتبقي تلقائياً؛ لا تسجل قبضاً منفصلاً قبل التسليم.');
             }
 
             return $this->collectForStore($lockedOrder, $storeAccount, $amount, $actor, $idempotencyKey, $denomination);
@@ -72,7 +64,7 @@ class CodCollectionService
                 $invoice,
                 $account,
                 $amount,
-                PaymentMethod::CashOnDelivery,
+                PaymentMethod::Cash,
                 $actor,
                 $paidAt,
                 $idempotencyKey,

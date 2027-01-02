@@ -340,10 +340,15 @@ class Index extends Component
 
     public function render(OrderShippingManifestService $manifests): View
     {
+        $selectedTotals = [];
+        foreach (Order::query()->whereKey(array_slice($this->selectedIds, 0, 500))->get(['currency', 'grand_total']) as $selectedOrder) {
+            $selectedTotals[$selectedOrder->currency] = bcadd($selectedTotals[$selectedOrder->currency] ?? '0.0000', (string) $selectedOrder->grand_total, 4);
+        }
         $orders = $manifests->query($this->activeFilters())->with('customer:id,name')->withCount('items')
             ->latest('id')->paginate(20);
 
         return view('livewire.admin.orders.index', [
+            'selectedTotals' => $selectedTotals,
             'orders' => $orders, 'statuses' => OrderStatus::cases(), 'paymentStatuses' => PaymentStatus::cases(),
             'areas' => ShippingArea::query()->orderBy('name')->get(['id', 'name']),
             'shippingMethods' => ShippingMethod::query()->orderBy('name')->get(['id', 'name']),

@@ -10,6 +10,7 @@ use App\Enums\NormalBalance;
 use App\Enums\OpenItemType;
 use App\Enums\PaymentMethod;
 use App\Enums\SettlementDirection;
+use App\Enums\SypDenomination;
 use App\Enums\TreasuryAccountType;
 use App\Models\Account;
 use App\Models\AccountingConfiguration;
@@ -316,13 +317,12 @@ class ExpensePostingService
                 throw new DomainException('تتطلب التسوية مصروفاً آجلاً مرحّلاً وخزينة شركة بنفس عملة الذمة.');
             }
 
-            $normalized = $lockedExpense->currency === 'SYP'
-                ? $this->conversion->normalizeSyp($this->conversion->amount($amount), $lockedExpense->syp_denomination)
-                : $this->conversion->amount($amount);
+            $paymentDenomination = SypDenomination::forCurrentOperation($treasury->currency_code);
+            $normalized = $this->conversion->amount($amount);
             $supplier = Supplier::query()->findOrFail($lockedExpense->supplier_id);
             $payment = $this->allocations->recordPayment(
                 SettlementDirection::Disbursement, $supplier, $treasury, $amount, $paidOn, $actor,
-                $requestKey, $exchangeRate, $lockedExpense->syp_denomination,
+                $requestKey, $exchangeRate, $paymentDenomination,
                 'تسوية مصروف آجل '.$lockedExpense->expense_number,
             );
 

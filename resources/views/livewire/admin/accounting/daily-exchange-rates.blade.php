@@ -4,7 +4,7 @@
         <form wire:submit="save" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
             <label class="kok-field"><span class="kok-label">تاريخ العمل</span><input type="date" wire:model.live="businessDate" class="kok-input" required></label>
             <label class="kok-field"><span class="kok-label">ليرة لكل دولار</span><input type="text" inputmode="decimal" wire:model="sypPerUsd" class="kok-input" dir="ltr" required></label>
-            <label class="kok-field"><span class="kok-label">فئة الليرة المدخلة</span><select wire:model="denomination" class="kok-input"><option value="new">الليرة الجديدة</option><option value="old">الليرة القديمة</option></select></label>
+
             <label class="kok-field"><span class="kok-label">مصدر السعر</span><input wire:model="source" class="kok-input" required></label>
             <button type="submit" class="kok-btn kok-btn-primary self-end">حفظ السعر</button>
             <label class="kok-field sm:col-span-2 xl:col-span-5"><span class="kok-label">سبب التصحيح عند وجود سعر لهذا اليوم</span><input wire:model="correctionReason" class="kok-input" placeholder="مطلوب عند تصحيح سعر مسجل"></label>

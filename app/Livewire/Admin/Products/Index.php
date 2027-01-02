@@ -6,7 +6,9 @@ use App\Enums\ProductStatus;
 use App\Models\Category;
 use App\Models\InventoryLevel;
 use App\Models\Product;
+use DomainException;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -40,7 +42,13 @@ class Index extends Component
             return;
         }
 
-        $product->delete();
+        try {
+            DB::transaction(fn () => $product->delete(), attempts: 3);
+        } catch (DomainException $exception) {
+            $this->addError('delete', $exception->getMessage());
+
+            return;
+        }
         session()->flash('success', 'تم حذف المنتج.');
         $this->dispatch('kok-toast', type: 'success', message: 'تم حذف المنتج.');
     }

@@ -177,7 +177,7 @@ class Form extends Component
             'supplierInvoiceNumber' => ['nullable', 'string', 'max:255'],
             'invoiceDate' => ['required', 'date'],
             'currency' => ['required', 'string', 'size:3'],
-            'sypDenomination' => ['nullable', 'string', Rule::enum(SypDenomination::class), Rule::requiredIf(strtoupper($this->currency) === 'SYP')],
+            'sypDenomination' => ['nullable', 'string', Rule::in([SypDenomination::New->value])],
             'notes' => ['nullable', 'string', 'max:5000'],
             'discountTotal' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
             'taxTotal' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
@@ -207,7 +207,7 @@ class Form extends Component
                 'paymentAmount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
                 'treasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
                 'paymentMethod' => ['required', Rule::enum(PaymentMethod::class), Rule::notIn([PaymentMethod::Credit->value, PaymentMethod::CashOnDelivery->value, PaymentMethod::Other->value])],
-                'paymentDenomination' => ['required', Rule::enum(SypDenomination::class)],
+                'paymentDenomination' => ['nullable', Rule::in([SypDenomination::New->value])],
                 'paymentDate' => ['required', 'date'],
                 'paymentReference' => ['nullable', 'string', 'max:255'],
                 'paymentNotes' => ['nullable', 'string', 'max:1000'],
@@ -250,7 +250,7 @@ class Form extends Component
                 $validated['discountTotal'],
                 $validated['taxTotal'],
                 $validated['shippingTotal'],
-                $validated['sypDenomination'] !== '' ? SypDenomination::from($validated['sypDenomination']) : null,
+                $validated['sypDenomination'] !== '' ? SypDenomination::New : null,
             ];
             $invoice = DB::transaction(function () use ($service, $purchases, $payments, $arguments, $shouldPost, $shouldPay): PurchaseInvoice {
                 $invoice = $this->editingInvoiceId === null
@@ -269,7 +269,7 @@ class Form extends Component
                             auth()->user(),
                             $this->paymentDate,
                             $this->paymentKey,
-                            $account->currency_code === 'SYP' ? SypDenomination::from($this->paymentDenomination) : null,
+                            $account->currency_code === 'SYP' ? SypDenomination::New : null,
                             $this->paymentReference ?: null,
                             $this->paymentNotes ?: null,
                         );

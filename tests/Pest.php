@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Tests\Support\UsesIsolatedMariaDb;
 use Tests\TestCase;
 
 /*
@@ -15,7 +16,7 @@ use Tests\TestCase;
 */
 
 pest()->extend(TestCase::class)
-    ->use(LazilyRefreshDatabase::class)
+    ->use(getenv('KOKILO_TEST_TRANSACTIONAL_SCHEMA') === '1' ? UsesIsolatedMariaDb::class : LazilyRefreshDatabase::class)
     ->in('Feature');
 
 /*

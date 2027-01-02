@@ -124,6 +124,7 @@ class PromotionPricingService
             $query->lockForUpdate();
         }
 
+        $candidates = [];
         foreach ($query->get() as $promotion) {
             $eligible = $lines->filter(function (array $line) use ($promotion, $quoted): bool {
                 $variant = $line['variant'];
@@ -161,11 +162,22 @@ class PromotionPricingService
             if ($currentPriority === $promotion->priority && bccomp($discount, $currentDiscount, 4) <= 0) {
                 continue;
             }
+            $candidates[] = compact('promotion', 'eligible', 'discount', 'gross');
+        }
+        usort($candidates, fn (array $first, array $second): int => ($second['promotion']->priority <=> $first['promotion']->priority)
+            ?: bccomp($second['discount'], $first['discount'], 4) ?: ($first['promotion']->id <=> $second['promotion']->id));
+        $used = [];
+        foreach ($candidates as $candidate) {
+            ['promotion' => $promotion, 'eligible' => $eligible, 'discount' => $discount, 'gross' => $gross] = $candidate;
+            if ($eligible->contains(fn (array $line): bool => isset($used[$line['variant']->id]))) {
+                continue;
+            }
             $remaining = $discount;
             $keys = $eligible->keys()->values();
             foreach ($keys as $index => $key) {
                 $line = $eligible->get($key);
                 $variant = $line['variant'];
+                $used[$variant->id] = true;
                 $lineGross = bcmul((string) $variant->effectivePrice($currency), (string) $line['quantity'], 4);
                 $share = $index === $keys->count() - 1 ? $remaining : bcdiv(bcmul($discount, $lineGross, 8), $gross, 4);
                 $remaining = bcsub($remaining, $share, 4);

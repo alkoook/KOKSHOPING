@@ -4,6 +4,7 @@ use App\Enums\ControlAccountPurpose;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Enums\TreasuryAccountType;
 use App\Enums\TreasuryMovementType;
 use App\Models\Customer;
 use App\Models\InventoryLevel;
@@ -37,9 +38,15 @@ function advanceApplyActor(): User
 {
     $actor = User::factory()->create();
     $context = PaymentIntegrationTestContext::configure($actor);
+    Permission::findOrCreate('orders.update', 'web');
+    $actor->givePermissionTo('orders.update');
     $advances = app(AccountingControlAccountService::class)->account(ControlAccountPurpose::CustomerAdvances);
 
+    foreach ([$context['usd_cash'], $context['syp_cash']] as $wallet) {
+        $wallet->update(['type' => TreasuryAccountType::Wallet]);
+    }
     app(StorefrontSettings::class)->update([
+        'storefront.sham_cash_destination' => 'SYNTHETIC-ACCOUNT-1',
         'storefront.sham_cash_treasury_account_id_usd' => (string) $context['usd_cash']->id,
         'storefront.sham_cash_treasury_account_id_syp' => (string) $context['syp_cash']->id,
         'storefront.customer_advances_account_id' => (string) $advances->id,

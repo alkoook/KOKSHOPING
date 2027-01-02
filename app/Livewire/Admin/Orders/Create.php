@@ -275,7 +275,7 @@ class Create extends Component
         foreach ($this->bundleCart as $id => $quantity) {
             if ($bundle = $selectedBundles->get($id)) {
                 $bundleQuotes[$id] = $bundleCatalog->quote($bundle, $quantity, $currency);
-                $subtotal = bcadd($subtotal, $bundleQuotes[$id]['standalone_total'], 4);
+                $subtotal = bcadd($subtotal, $bundleQuotes[$id]['pricing_subtotal'], 4);
                 $discount = bcadd($discount, $bundleQuotes[$id]['discount_total'], 4);
             }
         }

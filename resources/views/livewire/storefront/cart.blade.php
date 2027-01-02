@@ -1,6 +1,7 @@
 <div class="store-shell store-cart-page">
     <header class="store-page-heading store-page-heading-row"><div><h1>سلة التسوق</h1><p>راجع اختياراتك قبل إتمام الطلب.</p></div><span>{{ $items->sum('quantity') + $bundleItems->sum('quantity') }} عنصر</span></header>
     @error('cart')<div class="store-alert store-alert-danger" role="alert">{{ $message }}</div>@enderror
+    @if(session('cart_warning'))<div class="store-alert" role="status">{{ session('cart_warning') }}</div>@endif
 
     @if($items->isEmpty() && $bundleItems->isEmpty())
         <section class="store-prompt-state store-cart-empty" aria-labelledby="store-cart-empty-title"><x-storefront.icon name="cart" /><h2 id="store-cart-empty-title">سلتك فارغة</h2><p>ابدأ بتصفح المنتجات واختر ما يناسبك.</p><a href="{{ route('storefront.home') }}" wire:navigate class="store-btn store-btn-primary">تصفح المتجر <x-storefront.icon name="arrow" /></a></section>

@@ -13,8 +13,8 @@
         "dompdf/dompdf": "v3.1.6",
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
-        "livewire/livewire": "~4.4.8",
-        "mpdf/mpdf": "8.3",
+        "livewire/livewire": "~4.4.14",
+        "mpdf/mpdf": "8.4.0",
         "phpoffice/phpspreadsheet": "5.12.0",
         "spatie/laravel-permission": "8.3.0"
     },

@@ -102,6 +102,14 @@
             @endforeach
         </section>
 
+        <section class="kok-card grid gap-4 p-5 md:grid-cols-2" aria-label="إعدادات التحصيل التلقائي">
+            <div class="md:col-span-2"><h2 class="font-black">إعدادات التحصيل التلقائي</h2><p class="kok-muted text-sm">تأكيد التسليم يؤكد قبض المتبقي. تحصيل شركة التوصيل يبقى في ذمتها حتى التحويل الفعلي.</p></div>
+            @foreach(['syp' => 'بالليرة السورية', 'usd' => 'بالدولار'] as $code => $label)
+                <label class="kok-field"><span class="kok-label">خزينة التحصيل الافتراضية {{ $label }}</span><select wire:model="storefront.collection_treasury_{{ $code }}" class="kok-input"><option value="">اختر الخزينة</option>@foreach($treasuryAccounts->where('currency_code', strtoupper($code))->whereIn('type', [\App\Enums\TreasuryAccountType::Cashbox, \App\Enums\TreasuryAccountType::Wallet, \App\Enums\TreasuryAccountType::Bank]) as $account)<option value="{{ $account->id }}">{{ $account->name }}</option>@endforeach</select>@error('storefront.collection_treasury_'.$code)<small class="text-red-600">{{ $message }}</small>@enderror</label>
+            @endforeach
+            <label class="kok-field"><span class="kok-label">طريقة التحصيل الافتراضية</span><select wire:model="storefront.collection_method" class="kok-input">@foreach([\App\Enums\PaymentMethod::Cash, \App\Enums\PaymentMethod::ShamCash, \App\Enums\PaymentMethod::Wallet, \App\Enums\PaymentMethod::BankTransfer, \App\Enums\PaymentMethod::Card] as $method)<option value="{{ $method->value }}">{{ $method->label() }}</option>@endforeach</select>@error('storefront.collection_method')<small class="text-red-600">{{ $message }}</small>@enderror</label>
+        </section>
+
         <section id="marketing" class="kok-card grid gap-4 p-5 md:grid-cols-2">
             <div class="md:col-span-2"><h2 class="font-black">الظهور في محركات البحث</h2></div>
             <label class="kok-field"><span class="kok-label">عنوان SEO</span><input wire:model="storefront.seo_title" class="kok-input"></label>

@@ -25,7 +25,17 @@ class Product extends Model
 
     protected static function booted(): void
     {
+        static::deleting(function (self $product): void {
+            foreach ($product->variants()->withTrashed()->lockForUpdate()->get() as $variant) {
+                $variant->assertCanDelete();
+            }
+        });
         static::updating(function (self $product): void {
+            if ($product->isDirty('track_inventory') && ! $product->track_inventory) {
+                foreach ($product->variants()->withTrashed()->lockForUpdate()->get() as $variant) {
+                    $variant->assertCanDisableInventoryTracking();
+                }
+            }
             if ($product->isDirty('fulfillment_mode')) {
                 $product->assertCanChangeFulfillmentMode($product->fulfillment_mode ?? FulfillmentMode::StockOwned);
             }
@@ -86,6 +96,7 @@ class Product extends Model
     public function scopePublished(Builder $query): Builder
     {
         return $query
+            ->whereNull('products.deleted_at')
             ->whereHas('category', fn (Builder $categoryQuery): Builder => $categoryQuery->where('is_active', true))
             ->where(function (Builder $statusQuery): void {
                 $statusQuery

@@ -74,6 +74,7 @@ class StorefrontAdvanceRefundService
                 'direction' => 'outgoing', 'method' => PaymentMethod::ShamCash,
                 'status' => PaymentStatus::Completed, 'currency' => $settlement->currency_code,
                 'amount' => $attempt->amount, 'reference' => trim($externalReference),
+                'refunded_settlement_payment_id' => $settlement->id,
                 'idempotency_key' => $refundKey, 'paid_at' => now(),
                 'created_by' => $actor->id, 'notes' => 'استرداد مقدم بعد تأكيد التحويل الخارجي للطلب '.$lockedOrder->order_number,
             ]);
@@ -88,6 +89,7 @@ class StorefrontAdvanceRefundService
                 'استرداد مقدم طلب '.$lockedOrder->order_number.'؛ مرجع التحويل '.$externalReference,
                 $payment,
             );
+            $settlement->update(['status' => 'refunded', 'unapplied_amount' => '0.0000', 'unapplied_functional_amount' => '0.0000']);
             $lockedOrder->update(['payment_status' => PaymentStatus::Refunded]);
             $this->audit->record('storefront.advance_refunded_after_external_transfer', $payment, $actor, newValues: [
                 'order_id' => $lockedOrder->id, 'treasury_movement_id' => $movement->id,

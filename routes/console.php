@@ -9,6 +9,11 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 if (config('kokshoping.installation') === 'master') {
+    Schedule::call(function (): void {
+        $today = now(config('app.business_timezone'))->toDateString();
+        app(\App\Services\MasterReportingService::class)->dashboard($today, $today, true);
+    })->name('master-report-sync')->everyFiveMinutes()->withoutOverlapping(5);
+
     return;
 }
 

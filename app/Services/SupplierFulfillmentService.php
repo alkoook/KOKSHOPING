@@ -232,6 +232,9 @@ class SupplierFulfillmentService
             $currency = $this->activeCurrency($data['currency']);
             $unitCost = $this->conversion->amount($data['unit_cost']);
             $denomination = $currency->code === 'SYP' ? ($data['denomination'] ?? SypDenomination::New->value) : null;
+            if ($denomination === SypDenomination::Old->value) {
+                throw new DomainException('استخدم الليرة السورية الحالية لعمليات الشراء الجديدة من المورد.');
+            }
             if ($denomination !== null && SypDenomination::tryFrom($denomination) === null) {
                 throw new DomainException('فئة الليرة السورية غير صالحة.');
             }

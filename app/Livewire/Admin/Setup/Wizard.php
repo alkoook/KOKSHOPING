@@ -220,7 +220,7 @@ class Wizard extends Component
             'openingOffsetAccountId' => ['required', 'integer', 'exists:accounts,id'],
             'openingAmount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             'openingDate' => ['required', 'date'],
-            'openingDenomination' => ['nullable', Rule::in(['old', 'new'])],
+            'openingDenomination' => ['nullable', Rule::in(['new'])],
             'openingExchangeRateId' => ['nullable', 'integer', 'exists:exchange_rates,id'],
             'openingRequestKey' => ['required', 'uuid'],
             'confirmOpening' => ['accepted'],
@@ -245,12 +245,9 @@ class Wizard extends Component
                 if ($account->currency_code !== $functional && $rate === null) {
                     throw new DomainException(__('setup.errors.opening_rate'));
                 }
-                if ($account->currency_code === 'SYP' && blank($validated['openingDenomination'] ?? null)) {
-                    throw new DomainException(__('validation.required', ['attribute' => __('setup.fields.opening_denomination')]));
-                }
                 $treasury->deposit($account, (string) $validated['openingAmount'], $validated['openingDate'], $offset,
                     auth()->user(), $validated['openingRequestKey'], $rate,
-                    $account->currency_code === 'SYP' ? SypDenomination::from($validated['openingDenomination']) : null,
+                    $account->currency_code === 'SYP' ? SypDenomination::New : null,
                     __('setup.fields.opening_amount'));
             }, attempts: 3);
             $this->step = 6;

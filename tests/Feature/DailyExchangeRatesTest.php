@@ -1,9 +1,11 @@
 <?php
 
+use App\Enums\ExchangeRateType;
 use App\Enums\SypDenomination;
 use App\Livewire\Admin\Accounting\DailyExchangeRates;
 use App\Models\User;
 use App\Services\DailyExchangeRateService;
+use App\Services\ExchangeRateService;
 use Database\Seeders\RolePermissionSeeder;
 use Livewire\Livewire;
 
@@ -14,7 +16,12 @@ test('daily rate uses historical fallback but never a future rate', function () 
     $service = app(DailyExchangeRateService::class);
     expect($service->effectiveFor('2026-04-30'))->toBeNull();
 
-    $pair = $service->record('2026-05-01', '12000', SypDenomination::Old, 'مصدر موثق', $actor);
+    expect(fn () => $service->record('2026-05-01', '12000', SypDenomination::Old, 'مصدر موثق', $actor))->toThrow(DomainException::class);
+    $rates = app(ExchangeRateService::class);
+    $pair = [
+        'usd_to_syp' => $rates->record('USD', 'SYP', '120.000000000000', ExchangeRateType::Accounting, '2026-05-01', 'Historical normalized fixture', $actor, 'SYP_OLD:12000'),
+        'syp_to_usd' => $rates->record('SYP', 'USD', '0.008333333333', ExchangeRateType::Accounting, '2026-05-01', 'Historical normalized fixture', $actor, 'SYP_OLD:12000'),
+    ];
 
     expect($pair['usd_to_syp']->rate)->toBe('120.000000000000')
         ->and($pair['syp_to_usd']->rate)->toBe('0.008333333333')

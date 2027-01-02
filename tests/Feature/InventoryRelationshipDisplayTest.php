@@ -9,6 +9,7 @@ use App\Models\ProductVariant;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\Warehouse;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 
@@ -24,7 +25,7 @@ test('inventory remains visible when its product is archived without offering st
         'product_variant_id' => $variant->id,
         'quantity' => '3.0000',
     ]);
-    $variant->product->delete();
+    /* Historical soft-deleted fixture predates the new deletion guard. */ DB::table('products')->where('id', $variant->product_id)->update(['deleted_at' => now()]);
 
     Livewire::actingAs($user)->test(Index::class)
         ->assertSee($productName)
@@ -45,7 +46,7 @@ test('inventory remains visible when its variant is archived', function () {
         'product_variant_id' => $variant->id,
         'quantity' => '2.0000',
     ]);
-    $variant->delete();
+    /* Historical soft-deleted fixture predates the new deletion guard. */ DB::table('product_variants')->where('id', $variant->id)->update(['deleted_at' => now()]);
 
     Livewire::actingAs($user)->test(Index::class)
         ->assertSee($variant->product->name)
@@ -64,7 +65,7 @@ test('dashboard identifies archived products without dropping their low stock ba
         'reorder_point' => '3.0000',
     ]);
     $productName = $variant->product->name;
-    $variant->product->delete();
+    /* Historical soft-deleted fixture predates the new deletion guard. */ DB::table('products')->where('id', $variant->product_id)->update(['deleted_at' => now()]);
 
     Livewire::actingAs($user)->test(Dashboard::class)
         ->assertSee($productName)
@@ -87,7 +88,7 @@ test('movement report retains archived product identity and flags missing histor
         'quantity_after' => '1.0000',
         'occurred_at' => now(),
     ]);
-    $variant->delete();
+    /* Historical soft-deleted fixture predates the new deletion guard. */ DB::table('product_variants')->where('id', $variant->id)->update(['deleted_at' => now()]);
 
     Livewire::actingAs($user)->test(ReportsIndex::class)
         ->assertSee($productName)

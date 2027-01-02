@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\DocumentStatus;
 use App\Enums\InventoryMovementType;
+use App\Enums\OrderStatus;
 use App\Enums\PartyStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\SypDenomination;
@@ -264,6 +265,10 @@ class SalesInvoiceService
 
             if ($lockedInvoice->status === DocumentStatus::Cancelled) {
                 throw new DomainException('The sales invoice is already cancelled.');
+            }
+
+            if ($lockedInvoice->order_id !== null && $lockedInvoice->order()->where('status', OrderStatus::Delivered)->exists()) {
+                throw new DomainException('لا يمكن إلغاء فاتورة طلب تم تسليمه؛ استخدم مسار المرتجع المعتمد.');
             }
 
             if ($lockedInvoice->payments()->exists()

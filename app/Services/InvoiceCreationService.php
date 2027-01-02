@@ -97,9 +97,7 @@ class InvoiceCreationService
         return DB::transaction(function () use ($customer, $warehouse, $invoiceDate, $currency, $lines, $actor, $notes, $discountTotal, $taxTotal, $shippingTotal, $sypDenomination): SalesInvoice {
             $currency = strtoupper($currency);
 
-            if (($currency === 'SYP') !== ($sypDenomination !== null)) {
-                throw new DomainException('Select an explicit old or new SYP denomination only for SYP invoices.');
-            }
+            $sypDenomination = SypDenomination::forCurrentOperation($currency, $sypDenomination);
 
             if (! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
                 throw new DomainException('Sales invoices require an active configured currency.');
@@ -184,8 +182,9 @@ class InvoiceCreationService
             }
 
             $currency = strtoupper($currency);
-            if (($currency === 'SYP') !== ($sypDenomination !== null) || ! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
-                throw new DomainException('حدد عملة فعالة وتسمية الليرة عند الحاجة.');
+            $sypDenomination = SypDenomination::forCurrentOperation($currency, $sypDenomination);
+            if (! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
+                throw new DomainException('حدد عملة فعالة للعملية.');
             }
 
             $variants = $this->loadVariants($lines);
@@ -250,9 +249,7 @@ class InvoiceCreationService
         return DB::transaction(function () use ($supplier, $warehouse, $invoiceDate, $currency, $lines, $actor, $supplierNumber, $notes, $discountTotal, $taxTotal, $shippingTotal, $sypDenomination): PurchaseInvoice {
             $currency = strtoupper($currency);
 
-            if (($currency === 'SYP') !== ($sypDenomination !== null)) {
-                throw new DomainException('Select an explicit old or new SYP denomination only for SYP invoices.');
-            }
+            $sypDenomination = SypDenomination::forCurrentOperation($currency, $sypDenomination);
 
             if (! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
                 throw new DomainException('Purchase invoices require an active configured currency.');
@@ -337,8 +334,9 @@ class InvoiceCreationService
             }
 
             $currency = strtoupper($currency);
-            if (($currency === 'SYP') !== ($sypDenomination !== null) || ! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
-                throw new DomainException('حدد عملة فعالة وتسمية الليرة عند الحاجة.');
+            $sypDenomination = SypDenomination::forCurrentOperation($currency, $sypDenomination);
+            if (! Currency::query()->whereKey($currency)->where('is_active', true)->exists()) {
+                throw new DomainException('حدد عملة فعالة للعملية.');
             }
 
             $variants = $this->loadVariants($lines);

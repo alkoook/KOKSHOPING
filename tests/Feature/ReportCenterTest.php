@@ -1,25 +1,31 @@
 <?php
 
-use App\Enums\DocumentStatus;
 use App\Enums\PaymentMethod;
 use App\Jobs\GenerateReportExport;
 use App\Livewire\Admin\Reports\Center;
 use App\Models\BackgroundTask;
+use App\Models\Customer;
 use App\Models\InventoryLevel;
 use App\Models\ProductVariant;
-use App\Models\SalesInvoice;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\AccountingReportService;
 use App\Services\DeliveryManifestPdfService;
 use App\Services\FinancialExportWriter;
+use App\Services\InvoiceCreationService;
 use App\Services\OrderShippingCompanyExportService;
+use App\Services\PaymentService;
 use App\Services\ReportCenterService;
+use App\Services\SalesInvoiceService;
+use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use Tests\Support\PaymentIntegrationTestContext;
+use Tests\Support\ValuedInventoryFixture;
 
 test('all twenty report datasets are reachable and use real empty results', function () {
     $this->seed(RolePermissionSeeder::class);
@@ -204,18 +210,21 @@ test('warehouse filtering keeps report rows summaries comparisons and exports al
 });
 
 test('sales collections as of a historical report date exclude later payments', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-01-10'));
     $actor = User::factory()->create();
-    $invoice = SalesInvoice::factory()->create([
-        'invoice_date' => '2026-01-10', 'status' => DocumentStatus::Posted,
-        'grand_total' => '100.0000', 'subtotal' => '100.0000', 'paid_total' => '50.0000',
-        'created_by' => $actor->id,
-    ]);
+    $accounts = PaymentIntegrationTestContext::configure($actor);
+    $warehouse = Warehouse::factory()->create();
+    $variant = ProductVariant::factory()->create(['track_inventory' => true]);
+    $variant->product->update(['track_inventory' => true]);
+    $level = InventoryLevel::query()->create(['warehouse_id' => $warehouse->id, 'product_variant_id' => $variant->id,
+        'quantity' => '1.0000', 'valuation_quantity' => '1.0000', 'valuation_value' => '10.0000', 'valuation_currency_code' => 'USD']);
+    ValuedInventoryFixture::attach($level);
+    $invoice = app(InvoiceCreationService::class)->createSale(Customer::factory()->create(), $warehouse, '2026-01-10', 'USD',
+        [['variant_id' => $variant->id, 'quantity' => '1.0000', 'unit_price' => '100.0000']], $actor);
+    app(SalesInvoiceService::class)->post($invoice, $actor, true);
     foreach ([['2026-01-15 12:00:00', '30.0000'], ['2026-02-02 12:00:00', '20.0000']] as [$paidAt, $amount]) {
-        $invoice->payments()->create([
-            'payment_number' => 'PAY-'.str_replace([' ', ':', '-'], '', $paidAt),
-            'direction' => 'receipt', 'method' => PaymentMethod::Cash, 'status' => 'completed',
-            'currency' => 'USD', 'amount' => $amount, 'paid_at' => $paidAt, 'created_by' => $actor->id,
-        ]);
+        $this->travelTo(CarbonImmutable::parse($paidAt));
+        app(PaymentService::class)->registerInvoicePayment($invoice, $accounts['usd_cash'], $amount, PaymentMethod::Cash, $actor, $paidAt, (string) Str::uuid());
     }
     $service = app(ReportCenterService::class);
     $report = $service->report('sales', '2026-01-01', '2026-01-31', 'USD');

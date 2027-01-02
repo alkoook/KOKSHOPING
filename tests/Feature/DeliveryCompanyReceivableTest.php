@@ -45,8 +45,9 @@ use App\Services\ExchangeRateService;
 use App\Services\FinancialPeriodService;
 use App\Services\InventoryLayerService;
 use App\Services\InventoryService;
+use App\Services\InvoiceCreationService;
 use App\Services\MonetaryRevaluationService;
-use App\Services\OrderService;
+use App\Services\SalesInvoiceService;
 use App\Services\StorefrontPaymentAvailability;
 use App\Services\StorefrontSettings;
 use Carbon\CarbonImmutable;
@@ -82,7 +83,9 @@ function companyCodOrder(User $actor, DeliveryCompany $company, string $currency
         'product_name' => $variant->product->name, 'sku' => $variant->sku,
         'quantity' => '1.0000', 'unit_price' => $price, 'line_total' => $price,
     ]);
-    app(OrderService::class)->transition($order, OrderStatus::Delivered, $actor);
+    $order->update(['status' => OrderStatus::Delivered, 'fulfilled_at' => now()]);
+    $invoice = app(InvoiceCreationService::class)->createFromDeliveredOrder($order, $actor);
+    app(SalesInvoiceService::class)->post($invoice, $actor, true);
 
     return $order->fresh();
 }
@@ -270,7 +273,7 @@ test('confirming courier COD report creates one company receivable without couri
     $operations = app(DeliveryOperationsService::class);
     $operations->report($assignment, $actor, 'delivered', '20.0000', null, 'تم تسليم الطلب واستلام المبلغ');
     $method->update(['delivery_company_id' => null]);
-    expect(fn () => $operations->confirmReport($assignment, $actor))->toThrow(DomainException::class, 'اربط طريقة الشحن');
+    expect(fn () => $operations->confirmReport($assignment, $actor))->toThrow(DomainException::class, 'حدد عهدة');
     expect($order->fresh()->status)->toBe(OrderStatus::Shipped)
         ->and(DeliveryCompanyCollection::query()->count())->toBe(0)
         ->and(SalesInvoice::query()->where('order_id', $order->id)->count())->toBe(0);

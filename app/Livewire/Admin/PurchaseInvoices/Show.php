@@ -99,7 +99,7 @@ class Show extends Component
         $validated = $this->validate([
             'paymentAmount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             'treasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
-            'paymentDenomination' => ['required', Rule::enum(SypDenomination::class)],
+            'paymentDenomination' => ['nullable', Rule::in([SypDenomination::New->value])],
             'paymentMethod' => ['required', Rule::enum(PaymentMethod::class)],
             'paymentReference' => ['nullable', 'string', 'max:255'],
             'paymentNotes' => ['nullable', 'string', 'max:1000'],
@@ -117,7 +117,7 @@ class Show extends Component
                 auth()->user(),
                 $validated['paymentDate'],
                 $validated['paymentKey'],
-                $account->currency_code === 'SYP' ? SypDenomination::from($validated['paymentDenomination']) : null,
+                $account->currency_code === 'SYP' ? SypDenomination::New : null,
                 $validated['paymentReference'] ?: null,
                 $validated['paymentNotes'] ?: null,
             );

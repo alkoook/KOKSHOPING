@@ -97,11 +97,11 @@ class BatchShow extends Component
             'destinationId' => ['required', 'integer', 'exists:treasury_accounts,id'],
             'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             'reference' => ['required', 'string', 'min:4', 'max:255'],
-            'denomination' => ['nullable', 'in:new,old'],
+            'denomination' => ['nullable', 'in:new'],
             'settlementKey' => ['required', 'uuid'],
         ]);
         try {
-            $operations->settle($this->batch, TreasuryAccount::query()->findOrFail($data['destinationId']), $data['amount'], auth()->user(), $data['settlementKey'], $data['reference'], $data['denomination'] ? SypDenomination::from($data['denomination']) : null);
+            $operations->settle($this->batch, TreasuryAccount::query()->findOrFail($data['destinationId']), $data['amount'], auth()->user(), $data['settlementKey'], $data['reference'], $data['denomination'] ? SypDenomination::New : null);
             $this->reset('destinationId', 'amount', 'reference', 'denomination');
             $this->settlementKey = (string) Str::uuid();
             $this->dispatch('kok-toast', type: 'success', message: 'تم تحويل العهدة وتسجيل التسوية دون إعادة تسجيل المبيعات.');
@@ -151,14 +151,14 @@ class BatchShow extends Component
             'adjustmentKind' => ['required', 'in:fee,shortage,overcollection'],
             'adjustmentAmount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             'adjustmentCurrency' => ['required', 'in:USD,SYP'],
-            'adjustmentDenomination' => ['nullable', 'in:new,old'],
+            'adjustmentDenomination' => ['nullable', 'in:new'],
             'adjustmentCategoryId' => ['nullable', 'integer', 'exists:expense_categories,id'],
             'adjustmentReason' => ['required', 'string', 'min:10', 'max:1000'],
             'adjustmentKey' => ['required', 'uuid'],
         ]);
         try {
             $operations->recordFinancialAdjustment($this->batch, auth()->user(), $data['adjustmentKind'], $data['adjustmentAmount'], $data['adjustmentCurrency'],
-                $data['adjustmentDenomination'] ? SypDenomination::from($data['adjustmentDenomination']) : null,
+                $data['adjustmentDenomination'] ? SypDenomination::New : null,
                 $data['adjustmentReason'], $data['adjustmentKey'],
                 $data['adjustmentCategoryId'] ? ExpenseCategory::query()->findOrFail($data['adjustmentCategoryId']) : null);
             $this->reset('adjustmentKind', 'adjustmentAmount', 'adjustmentCurrency', 'adjustmentDenomination', 'adjustmentCategoryId', 'adjustmentReason');

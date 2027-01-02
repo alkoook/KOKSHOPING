@@ -5,6 +5,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\ExchangeRateType;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Enums\SettlementDirection;
 use App\Enums\SypDenomination;
 use App\Enums\TreasuryMovementType;
 use App\Livewire\Admin\Customers\Debts as CustomerDebts;
@@ -65,8 +66,11 @@ function integratedPaymentSale(User $actor, ?Customer $customer = null, string $
         $currency,
         [['variant_id' => $variant->id, 'quantity' => '1.0000', 'unit_price' => $amount]],
         $actor,
-        sypDenomination: $denomination,
+        sypDenomination: $denomination === SypDenomination::Old ? SypDenomination::New : $denomination,
     );
+    if ($denomination === SypDenomination::Old) {
+        $invoice->update(['syp_denomination' => SypDenomination::Old]);
+    }
 
     return app(SalesInvoiceService::class)->post($invoice, $actor, true);
 }
@@ -166,7 +170,7 @@ it('records full and partial customer receipts once and reconciles invoice, sett
     expect(fn () => $service->registerInvoicePayment($invoice, $context['usd_cash'], '39.0000', PaymentMethod::Cash, $actor, $firstDate, $firstKey, reference: 'RCPT-1'))
         ->toThrow(DomainException::class, 'idempotency key was reused');
 
-    $service->registerInvoicePayment($invoice, $context['usd_cash'], '60.0000', PaymentMethod::BankTransfer, $actor, today()->setTime(11, 0)->toDateTimeString(), (string) Str::uuid());
+    $service->registerInvoicePayment($invoice, $context['usd_cash'], '60.0000', PaymentMethod::Cash, $actor, today()->setTime(11, 0)->toDateTimeString(), (string) Str::uuid());
     $paymentEntry = JournalEntry::query()->where('source_type', $partial->settlementPayment->getMorphClass())->firstOrFail();
     $allocationEntry = $partial->settlementPayment->allocations()->firstOrFail()->journalEntry;
 
@@ -189,7 +193,7 @@ it('settles supplier payables in installments and prevents treasury overdrafts',
     $service = app(PaymentService::class);
 
     $service->registerInvoicePayment($invoice, $context['usd_cash'], '30.0000', PaymentMethod::Cash, $actor, today()->setTime(10, 0)->toDateTimeString(), (string) Str::uuid());
-    $service->registerInvoicePayment($invoice, $context['usd_cash'], '50.0000', PaymentMethod::BankTransfer, $actor, today()->setTime(11, 0)->toDateTimeString(), (string) Str::uuid());
+    $service->registerInvoicePayment($invoice, $context['usd_cash'], '50.0000', PaymentMethod::Cash, $actor, today()->setTime(11, 0)->toDateTimeString(), (string) Str::uuid());
 
     expect($invoice->fresh()->paid_total)->toBe('80.0000')
         ->and($invoice->fresh()->payment_status)->toBe(PaymentStatus::Paid)
@@ -240,16 +244,14 @@ it('preserves an old-SYP payment denomination while allocating normalized amount
     $invoice = integratedPaymentSale($actor, amount: '1.0000');
     $rate = paymentRate('SYP', 'USD', '0.010000000000', $actor);
 
-    $payment = app(PaymentService::class)->registerInvoicePayment(
-        $invoice,
-        $context['syp_cash'],
-        '10000.0000',
-        PaymentMethod::Cash,
-        $actor,
-        today()->setTime(10, 0)->toDateTimeString(),
-        (string) Str::uuid(),
-        SypDenomination::Old,
-    );
+    expect(fn () => app(PaymentService::class)->registerInvoicePayment($invoice, $context['syp_cash'], '10000.0000', PaymentMethod::Cash, $actor, now()->toDateTimeString(), (string) Str::uuid(), SypDenomination::Old))->toThrow(DomainException::class);
+    $key = (string) Str::uuid();
+    $settlement = app(PaymentAllocationService::class)->recordPayment(SettlementDirection::Receipt, $invoice->customer, $context['syp_cash'], '10000.0000', today()->toDateString(), $actor, $key, $rate, SypDenomination::Old, 'Synthetic historical receipt');
+    $payment = Payment::query()->create(['payable_type' => $invoice->customer->getMorphClass(), 'payable_id' => $invoice->customer_id,
+        'payment_number' => app(DocumentNumberService::class)->next('payment', 'PAY'), 'direction' => 'incoming', 'method' => PaymentMethod::Cash, 'status' => PaymentStatus::Completed,
+        'currency' => 'SYP', 'amount' => '10000.0000', 'idempotency_key' => $key, 'settlement_payment_id' => $settlement->id, 'paid_at' => now(), 'created_by' => $actor->id]);
+    $item = OpenItem::query()->where('source_type', $invoice->getMorphClass())->where('source_id', $invoice->id)->firstOrFail();
+    app(PaymentService::class)->allocateAdvance($settlement, [['open_item' => $item, 'payment_amount' => '100.0000', 'document_amount' => '1.0000', 'idempotency_key' => (string) Str::uuid(), 'settlement_rate' => $rate]], today()->toDateString(), $actor);
     $allocation = $payment->settlementPayment->allocations()->firstOrFail();
 
     expect($payment->amount)->toBe('10000.0000')

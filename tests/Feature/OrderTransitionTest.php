@@ -18,12 +18,15 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\ProductVariant;
 use App\Models\SalesInvoice;
+use App\Models\Setting;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\CodCollectionService;
 use App\Services\InventoryService;
+use App\Services\InvoiceCreationService;
 use App\Services\OrderService;
+use App\Services\SalesInvoiceService;
 use App\Services\TreasuryService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Support\Str;
@@ -35,6 +38,8 @@ use Tests\Support\ValuedInventoryFixture;
 
 test('valid order transitions are persisted with history', function () {
     $user = User::factory()->create();
+    Permission::findOrCreate('orders.update', 'web');
+    $user->givePermissionTo('orders.update');
     $order = Order::factory()->for($user, 'creator')->create();
 
     $transitioned = app(OrderService::class)->transition(
@@ -65,8 +70,8 @@ test('order details guide authorized operators through independent delivery and 
     $this->actingAs($admin);
     Livewire::test(OrderShow::class, ['order' => $order])
         ->assertSee('مسار الطلب')
-        ->assertSee('التسوية المالية')
-        ->assertSee('لا توجد فاتورة معتمدة بعد')
+        ->assertSee('جهة التحصيل')
+        ->assertSee('لم يسجّل تحصيل بعد')
         ->call('changeStatus', OrderStatus::Confirmed->value)
         ->assertHasNoErrors();
 
@@ -86,6 +91,10 @@ test('an order stage cannot be changed by a user without order update permission
 
 test('invalid order transitions are rejected without changing state', function () {
     $user = User::factory()->create();
+    Permission::findOrCreate('orders.update', 'web');
+    $user->givePermissionTo('orders.update');
+    Permission::findOrCreate('sales.create', 'web');
+    $user->givePermissionTo('sales.create');
     $order = Order::factory()->for($user, 'creator')->create([
         'status' => OrderStatus::Confirmed,
     ]);
@@ -100,6 +109,10 @@ test('invalid order transitions are rejected without changing state', function (
 test('delivering an owned-stock order posts one invoice, one inventory issue, revenue and historical COGS', function () {
     $actor = User::factory()->create();
     $accounts = SalesInvoiceAccountingTestContext::configure($actor);
+    Permission::findOrCreate('orders.update', 'web');
+    $actor->givePermissionTo('orders.update');
+    $treasuries = PaymentIntegrationTestContext::configure($actor);
+    Setting::query()->create(['key' => 'orders.collection.treasury_usd', 'value' => (string) $treasuries['usd_cash']->id, 'type' => 'string', 'group' => 'finance', 'is_public' => false]);
     $customer = Customer::factory()->create();
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create(['cost' => '6.0000', 'price' => '10.0000']);
@@ -150,7 +163,7 @@ test('delivering an owned-stock order posts one invoice, one inventory issue, re
     $this->assertDatabaseHas('journal_entry_lines', ['account_id' => $accounts['revenue']->id, 'credit' => '20.0000']);
 });
 
-test('merchant delivery leaves a receivable until actual store cash collection and retries do not duplicate it', function () {
+test('historical delivered receivable supports actual partial store collection while new delivery collects automatically', function () {
     $actor = User::factory()->create();
     $context = PaymentIntegrationTestContext::configure($actor);
     Permission::findOrCreate('orders.update', 'web');
@@ -178,7 +191,9 @@ test('merchant delivery leaves a receivable until actual store cash collection a
         'quantity' => '1.0000', 'unit_price' => '20.0000', 'line_total' => '20.0000',
     ]);
 
-    app(OrderService::class)->transition($order, OrderStatus::Delivered, $actor);
+    $order->update(['status' => OrderStatus::Delivered, 'fulfilled_at' => now()]);
+    $historical = app(InvoiceCreationService::class)->createFromDeliveredOrder($order, $actor);
+    app(SalesInvoiceService::class)->post($historical, $actor, true);
     $invoice = SalesInvoice::query()->where('order_id', $order->id)->firstOrFail();
     expect($invoice->paid_total)->toBe('0.0000')
         ->and($context['usd_cash']->fresh()->balance)->toBe('0.0000')
@@ -214,8 +229,9 @@ test('merchant delivery leaves a receivable until actual store cash collection a
         'quantity' => '1.0000', 'unit_price' => '10.0000', 'line_total' => '10.0000',
     ]);
     $combinedKey = (string) Str::uuid();
-    $service->deliverAndCollectForStore($combined, $context['usd_cash'], '10.0000', $actor, $combinedKey);
-    $service->deliverAndCollectForStore($combined, $context['usd_cash'], '10.0000', $actor, $combinedKey);
+    Setting::query()->create(['key' => 'orders.collection.treasury_usd', 'value' => (string) $context['usd_cash']->id, 'type' => 'string', 'group' => 'finance', 'is_public' => false]);
+    app(OrderService::class)->transition($combined, OrderStatus::Delivered, $actor);
+    app(OrderService::class)->transition($combined->fresh(), OrderStatus::Delivered, $actor);
     expect($combined->fresh()->status)->toBe(OrderStatus::Delivered)
         ->and($combined->fresh()->payment_status)->toBe(PaymentStatus::Paid)
         ->and(SalesInvoice::query()->where('order_id', $combined->id)->count())->toBe(1)
@@ -226,6 +242,8 @@ test('merchant delivery leaves a receivable until actual store cash collection a
 
 test('cancelling an undelivered order releases its reservation without reducing stock', function () {
     $actor = User::factory()->create();
+    Permission::findOrCreate('orders.update', 'web');
+    $actor->givePermissionTo('orders.update');
     $warehouse = Warehouse::factory()->create();
     $variant = ProductVariant::factory()->create();
     $level = InventoryLevel::query()->create([
@@ -303,7 +321,7 @@ test('failed delivery cannot release reserved stock without an authorized sellab
         ->and($order->fresh()->status)->toBe(OrderStatus::FailedDelivery);
 });
 
-test('COD collection remains in courier custody until an actual treasury transfer', function () {
+test('historical COD collection remains in courier custody until an actual treasury transfer', function () {
     $actor = User::factory()->create();
     $context = PaymentIntegrationTestContext::configure($actor);
     Permission::findOrCreate('orders.update', 'web');
@@ -338,7 +356,9 @@ test('COD collection remains in courier custody until an actual treasury transfe
         'quantity' => '1.0000', 'unit_price' => '20.0000', 'line_total' => '20.0000',
     ]);
 
-    app(OrderService::class)->transition($order, OrderStatus::Delivered, $actor);
+    $order->update(['status' => OrderStatus::Delivered, 'fulfilled_at' => now()]);
+    $historical = app(InvoiceCreationService::class)->createFromDeliveredOrder($order, $actor);
+    app(SalesInvoiceService::class)->post($historical, $actor, true);
     expect(fn () => app(CodCollectionService::class)->collectForAssignedCourier($order, $actor))
         ->toThrow(DomainException::class, 'لا يوجد تسليم مؤكد لمندوب نشط');
     $courierPerson = Courier::query()->create(['name' => 'مندوب التحصيل', 'phone' => '0933000000']);

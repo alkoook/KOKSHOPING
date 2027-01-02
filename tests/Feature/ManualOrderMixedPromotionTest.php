@@ -9,9 +9,11 @@ use App\Livewire\Admin\Promotions\Index as PromotionsIndex;
 use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\DeliveryCompany;
+use App\Models\DeliveryCompanyCollection;
 use App\Models\InventoryCostLayer;
 use App\Models\InventoryLevel;
 use App\Models\JournalEntry;
+use App\Models\OpenItem;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -20,6 +22,7 @@ use App\Models\Setting;
 use App\Models\ShippingArea;
 use App\Models\ShippingMethod;
 use App\Models\Supplier;
+use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\ExchangeRateService;
@@ -355,7 +358,7 @@ test('delivered mixed COD order posts one invoice with historical FIFO COGS and 
     $actor = User::factory()->create();
     PaymentIntegrationTestContext::configure($actor);
     $this->seed(RolePermissionSeeder::class);
-    $actor->givePermissionTo('orders.update');
+    $actor->givePermissionTo(['orders.update', 'delivery.confirm']);
     $this->actingAs($actor);
     Setting::query()->create(['key' => 'currency.default', 'value' => 'SYP', 'type' => 'string', 'group' => 'finance', 'is_public' => true]);
     app(ExchangeRateService::class)->record('SYP', 'USD', '0.010000000000', ExchangeRateType::Accounting, today()->toDateString(), 'Isolated scenario rate', $actor);
@@ -391,8 +394,11 @@ test('delivered mixed COD order posts one invoice with historical FIFO COGS and 
         ->and($invoice->grand_total)->toBe('2500.0000')
         ->and($invoice->cost_total)->toBe('1100.0000')
         ->and($invoice->profit_total)->toBe('1400.0000')
-        ->and($invoice->paid_total)->toBe('0.0000')
+        ->and($invoice->paid_total)->toBe('2500.0000')
         ->and($order->salesInvoice()->count())->toBe(1);
+    expect(OpenItem::query()->where('source_type', $invoice->getMorphClass())->where('source_id', $invoice->id)->value('outstanding_amount'))->toBe('0.0000');
+    expect(DeliveryCompanyCollection::query()->where('order_id', $order->id)->sum('normalized_amount'))->toBe('2500.0000');
+    expect(TreasuryAccount::query()->where('type', 'cashbox')->sum('balance'))->toBe('0.0000');
     foreach ($variants as $variant) {
         expect(InventoryLevel::query()->where('product_variant_id', $variant->id)->value('reserved_quantity'))->toBe('0.0000');
     }

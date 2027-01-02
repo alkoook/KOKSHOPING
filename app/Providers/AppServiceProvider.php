@@ -17,6 +17,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        if (! in_array(config('kokshoping.installation'), ['branch1', 'branch2', 'master'], true)) {
+            throw new \RuntimeException('Unknown installation identity.');
+        }
+
         $expectedInstallation = defined('KOKILO_EXPECTED_INSTALLATION')
             ? constant('KOKILO_EXPECTED_INSTALLATION')
             : (getenv('KOKILO_INSTALLATION') === 'master' ? 'master' : null);

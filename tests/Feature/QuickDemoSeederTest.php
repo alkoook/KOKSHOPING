@@ -45,13 +45,15 @@ test('quick demo uses real accounting workflows and remains unchanged on rerun',
     $delivered = Order::query()->where('status', OrderStatus::Delivered)->where('notes', 'like', 'KOKILO-QUICK-DEMO-ORDER-%')->firstOrFail();
     expect(SalesInvoice::query()->where('notes', 'KOKILO-QUICK-DEMO-SALE-1')->value('payment_status'))->toBe(PaymentStatus::Unpaid)
         ->and(SalesInvoice::query()->where('notes', 'KOKILO-QUICK-DEMO-SALE-2')->value('payment_status'))->toBe(PaymentStatus::Paid)
-        ->and(SalesInvoice::query()->where('order_id', $delivered->id)->value('payment_status'))->toBe(PaymentStatus::PartiallyPaid);
+        ->and(SalesInvoice::query()->where('order_id', $delivered->id)->value('payment_status'))->toBe(PaymentStatus::Paid);
     foreach (['QD-LAMP-STD' => ['13.0000', '109.0000'], 'QD-MUG-STD' => ['8.0000', '48.0000'], 'QD-TRAY-STD' => ['9.0000', '45.0000']] as $sku => [$quantity, $value]) {
         $level = InventoryLevel::query()->whereHas('variant', fn ($query) => $query->where('sku', $sku))->firstOrFail();
         expect($level->quantity)->toBe($quantity)->and($level->valuation_value)->toBe($value);
     }
     expect(OpenItem::query()->where('source_type', (new SalesInvoice)->getMorphClass())
-        ->where('source_id', $delivered->salesInvoice->id)->value('outstanding_amount'))->toBe('6.0000');
+        ->where('source_id', $delivered->salesInvoice->id)->value('outstanding_amount'))->toBe('0.0000');
+    expect(DeliveryCompanyCollection::query()->firstOrFail()->normalized_amount)->toBe('12.0000')
+        ->and(DeliveryCompanyCollection::query()->firstOrFail()->companyOpenItem->outstanding_amount)->toBe('6.0000');
     $sypPurchase = PurchaseInvoice::query()->where('supplier_invoice_number', 'QD-PI-2')->firstOrFail();
     expect(OpenItem::query()->where('source_type', $sypPurchase->getMorphClass())
         ->where('source_id', $sypPurchase->id)->value('outstanding_amount'))->toBe('48000.0000');

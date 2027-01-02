@@ -83,7 +83,7 @@ class Companies extends Component
             'companyId' => ['required', 'integer', Rule::exists('delivery_companies', 'id')],
             'treasuryId' => ['required', 'integer', Rule::exists('treasury_accounts', 'id')],
             'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
-            'denomination' => ['nullable', Rule::in(['new', 'old'])],
+            'denomination' => ['nullable', Rule::in(['new'])],
             'reference' => ['required', 'string', 'min:4', 'max:255'],
             'feeAmount' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],
             'feeCategoryId' => ['nullable', 'integer', Rule::exists('expense_categories', 'id')],
@@ -95,7 +95,7 @@ class Companies extends Component
         try {
             $service->settle(DeliveryCompany::query()->findOrFail((int) $data['companyId']),
                 TreasuryAccount::query()->findOrFail((int) $data['treasuryId']), (string) $data['amount'],
-                $data['denomination'] === '' ? null : SypDenomination::from($data['denomination']),
+                $data['denomination'] === '' ? null : SypDenomination::New,
                 $amounts, $data['reference'], auth()->user(), $data['settlementKey'],
                 $data['feeCategoryId'] ? ExpenseCategory::query()->findOrFail((int) $data['feeCategoryId']) : null,
                 $data['feeAmount'] ?: null);

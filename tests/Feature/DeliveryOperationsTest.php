@@ -33,7 +33,6 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\AccountingAccountMappingService;
 use App\Services\AccountingReportService;
-use App\Services\CodCollectionService;
 use App\Services\Code39Barcode;
 use App\Services\DeliveryOperationsService;
 use App\Services\ExchangeRateService;
@@ -441,10 +440,7 @@ test('fifteen mixed currency orders dispatch to two couriers with isolated custo
         $collected = $order->payment_method === PaymentMethod::CashOnDelivery ? (string) $order->grand_total : null;
         $operations->report($assignment, $admin, 'delivered', $collected, $order->currency === 'SYP' ? 'new' : null, 'تم تسليم الطلب واستلام المبلغ');
         $operations->confirmReport($assignment, $admin);
-        if ($order->payment_method === PaymentMethod::CashOnDelivery) {
-            $account = $assignment->courier->treasuryAccounts()->wherePivot('currency_code', $order->currency)->firstOrFail();
-            app(CodCollectionService::class)->collect($order->fresh(), $account, $admin, 'DLV-'.$assignment->id, $order->currency === 'SYP' ? SypDenomination::New : null, $collected);
-        }
+        expect($order->salesInvoice()->firstOrFail()->payments()->count())->toBe(1);
     }
     foreach (array_slice($orders, 10) as $order) {
         $assignment = $order->fresh()->deliveryAssignment;

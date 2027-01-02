@@ -251,7 +251,13 @@ class StorefrontCart
 
         $currency = $this->settings->get('currency.default', 'USD') ?: 'USD';
 
-        return collect($cart)->map(function (int $quantity, int $bundleId) use ($bundles, $currency): ?array {
+        $validCart = array_intersect_key($cart, $bundles->all());
+        if ($validCart !== $cart) {
+            session()->put(self::BUNDLE_SESSION_KEY, $validCart);
+            session()->flash('cart_warning', 'أزيلت باقة لم تعد متاحة؛ راجع الإجمالي قبل إتمام الطلب.');
+        }
+
+        return collect($validCart)->map(function (int $quantity, int $bundleId) use ($bundles, $currency): ?array {
             $bundle = $bundles->get($bundleId);
 
             if ($bundle === null) {
@@ -266,6 +272,7 @@ class StorefrontCart
                 'quantity' => $quantity,
                 'unit_price' => $quote['unit_price'],
                 'original_unit_price' => bccomp((string) $quantity, '0', 4) > 0 ? bcdiv($quote['standalone_total'], (string) $quantity, 4) : $quote['unit_price'],
+                'pricing_subtotal' => $quote['pricing_subtotal'],
                 'discount_total' => $quote['discount_total'],
                 'line_total' => $quote['line_total'],
                 'available' => $this->bundles->availableQuantity($bundle),
@@ -282,7 +289,7 @@ class StorefrontCart
         $discount = $items->reduce(fn (string $total, array $item): string => bcadd($total, $item['discount_total'], 4), '0.0000');
 
         foreach ($this->bundleItems() as $bundle) {
-            $subtotal = bcadd($subtotal, bcmul($bundle['original_unit_price'], (string) $bundle['quantity'], 4), 4);
+            $subtotal = bcadd($subtotal, $bundle['pricing_subtotal'], 4);
             $discount = bcadd($discount, $bundle['discount_total'], 4);
         }
 

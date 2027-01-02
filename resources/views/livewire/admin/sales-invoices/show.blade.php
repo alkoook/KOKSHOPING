@@ -129,7 +129,7 @@
                     <label class="kok-field"><span class="kok-label">حساب الخزينة</span><select wire:model.live="treasuryAccountId" class="kok-input" required>@foreach($treasuryAccounts as $account)<option value="{{ $account->id }}">{{ $account->name }} · {{ $account->currency_code }} · {{ $account->type->label() }}</option>@endforeach</select>@error('treasuryAccountId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
                     <label class="kok-field"><span class="kok-label">المبلغ المقبوض بعملة الحساب</span><input wire:model="paymentAmount" inputmode="decimal" dir="ltr" class="kok-input" required>@error('paymentAmount')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
                     @if($treasuryAccounts->firstWhere('id', (int) $treasuryAccountId)?->currency_code === 'SYP')
-                        <label class="kok-field"><span class="kok-label">تسمية الليرة المقبوضة</span><select wire:model="paymentDenomination" class="kok-input"><option value="new">الليرة الجديدة</option><option value="old">الليرة القديمة</option></select>@error('paymentDenomination')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+
                     @endif
                     <label class="kok-field"><span class="kok-label">طريقة القبض</span><select wire:model="paymentMethod" class="kok-input">@foreach($methods as $method)<option value="{{ $method->value }}">{{ $method->label() }}</option>@endforeach</select></label>
                     <label class="kok-field"><span class="kok-label">التاريخ والوقت</span><input type="datetime-local" wire:model="paymentDate" class="kok-input" required>@error('paymentDate')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>

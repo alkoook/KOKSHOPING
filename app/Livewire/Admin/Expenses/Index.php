@@ -97,7 +97,7 @@ class Index extends Component
             'currency' => ['required', 'string', 'size:3', 'exists:currencies,code'], 'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             'paymentMethod' => ['required', Rule::enum(PaymentMethod::class)], 'description' => ['required', 'string', 'max:255'], 'notes' => ['nullable', 'string', 'max:5000'],
             'supplierId' => [Rule::requiredIf(fn (): bool => $this->paymentMethod === PaymentMethod::Credit->value), 'nullable', 'integer', 'exists:suppliers,id'],
-            'sypDenomination' => [Rule::requiredIf(fn (): bool => strtoupper($this->currency) === 'SYP'), 'nullable', Rule::enum(SypDenomination::class)],
+            'sypDenomination' => ['nullable', Rule::in([SypDenomination::New->value])],
             'attachments' => ['array', 'max:10'],
             'attachments.*' => ['file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
         ]);
@@ -109,7 +109,7 @@ class Index extends Component
                 'amount' => (string) $validated['amount'],
                 'payment_method' => PaymentMethod::from($validated['paymentMethod']),
                 'supplier_id' => $validated['paymentMethod'] === PaymentMethod::Credit->value ? (int) $validated['supplierId'] : null,
-                'syp_denomination' => strtoupper($validated['currency']) === 'SYP' ? SypDenomination::from($validated['sypDenomination']) : null,
+                'syp_denomination' => strtoupper($validated['currency']) === 'SYP' ? SypDenomination::New : null,
                 'description' => $validated['description'],
                 'notes' => $validated['notes'] ?: null,
             ], $validated['attachments'] ?? [], auth()->user(), $this->requestKey);

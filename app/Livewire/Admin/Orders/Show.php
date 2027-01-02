@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\Supplier;
 use App\Models\TreasuryAccount;
 use App\Services\CodCollectionService;
+use App\Services\OrderDeliveryCollectionService;
 use App\Services\OrderDiscountAdjustmentService;
 use App\Services\OrderService;
 use App\Services\StorefrontAdvanceRefundService;
@@ -115,7 +116,7 @@ class Show extends Component
         $validated = $this->validate([
             'codAmount' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             'codTreasuryAccountId' => ['required', 'integer', 'exists:treasury_accounts,id'],
-            'codDenomination' => ['required', 'in:new,old'],
+            'codDenomination' => ['nullable', 'in:new'],
             'codRequestKey' => ['required', 'uuid'],
         ]);
 
@@ -125,7 +126,7 @@ class Show extends Component
                 ->where('currency_code', $this->order->currency)
                 ->where('is_active', true)
                 ->findOrFail((int) $validated['codTreasuryAccountId']);
-            $denomination = $this->order->currency === 'SYP' ? SypDenomination::from($validated['codDenomination']) : null;
+            $denomination = $this->order->currency === 'SYP' ? SypDenomination::New : null;
             $collections->deliverAndCollectForStore($this->order, $account, $validated['codAmount'], auth()->user(), $validated['codRequestKey'], $denomination);
             $this->order->refresh();
             $this->codRequestKey = (string) Str::uuid();
@@ -195,7 +196,7 @@ class Show extends Component
             $key.'.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             $key.'.unit_cost' => ['required', 'numeric', 'min:0', 'decimal:0,4'],
             $key.'.currency' => ['required', 'string', 'size:3', 'exists:currencies,code'],
-            $key.'.denomination' => ['nullable', 'in:old,new'],
+            $key.'.denomination' => ['nullable', 'in:new'],
             $key.'.supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
             $key.'.purchased_at' => ['required', 'date_format:Y-m-d\\TH:i'],
             $key.'.reference' => ['nullable', 'string', 'max:255'],
@@ -291,6 +292,7 @@ class Show extends Component
         }
 
         return view('livewire.admin.orders.show', [
+            'collectionSummary' => app(OrderDeliveryCollectionService::class)->summary($this->order),
             'pendingPaymentAttempts' => $this->order->paymentAttempts->where('status', PaymentAttemptStatus::PendingVerification),
             'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->get(['code', 'name']),
             'suppliers' => Supplier::query()->where('status', 'active')->orderBy('name')->get(['id', 'name']),

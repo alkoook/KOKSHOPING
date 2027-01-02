@@ -25,7 +25,7 @@
             <label class="kok-field"><span class="kok-label">التاريخ *</span><input type="date" wire:model="invoiceDate" class="kok-input"></label>
             <label class="kok-field"><span class="kok-label">العملة *</span><select wire:model.live="currency" class="kok-input">@foreach($currencies as $currencyOption)<option value="{{ $currencyOption->code }}">{{ $currencyOption->code }} · {{ $currencyOption->name }}</option>@endforeach</select></label>
             @if($currency === 'SYP')
-                <label class="kok-field"><span class="kok-label">تسمية الليرة *</span><select wire:model="sypDenomination" class="kok-input"><option value="">اختر التسمية التاريخية</option><option value="old">الليرة القديمة</option><option value="new">الليرة الجديدة</option></select>@error('sypDenomination')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
+
             @endif
         </section>
 
@@ -76,7 +76,7 @@
                     <label class="kok-field"><span class="kok-label">المبلغ المقبوض فعلياً *</span><input wire:model.live.debounce.250ms="paymentAmount" inputmode="decimal" dir="ltr" class="kok-input" required>@error('paymentAmount')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
                     <label class="kok-field"><span class="kok-label">الخزينة المستلمة *</span><select wire:model="treasuryAccountId" class="kok-input" required><option value="">اختر الخزينة</option>@foreach($treasuryAccounts as $account)<option value="{{ $account->id }}">{{ $account->name }} — {{ $account->currency_code }}</option>@endforeach</select>@error('treasuryAccountId')<span class="text-xs text-red-600">{{ $message }}</span>@enderror</label>
                     <label class="kok-field"><span class="kok-label">وسيلة القبض *</span><select wire:model="paymentMethod" class="kok-input">@foreach($paymentMethods as $method)<option value="{{ $method->value }}">{{ $method->label() }}</option>@endforeach</select></label>
-                    <label class="kok-field"><span class="kok-label">تسمية الليرة المقبوضة عند استخدام خزينة SYP</span><select wire:model="paymentDenomination" class="kok-input"><option value="new">الليرة الجديدة</option><option value="old">الليرة القديمة</option></select></label>
+
                     <label class="kok-field"><span class="kok-label">تاريخ القبض *</span><input type="datetime-local" wire:model="paymentDate" class="kok-input" required></label>
                     <label class="kok-field"><span class="kok-label">مرجع القبض</span><input wire:model="paymentReference" class="kok-input" maxlength="255"></label>
                     <label class="kok-field sm:col-span-2 xl:col-span-3"><span class="kok-label">ملاحظات القبض</span><input wire:model="paymentNotes" class="kok-input" maxlength="1000"></label>
